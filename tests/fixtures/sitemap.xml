@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{origin}/book/ch04-00-understanding-tallies.html</loc></url>
+  <url><loc>{origin}/book/ch04-01-what-is-a-tally.html</loc></url>
+  <url><loc>{origin}/book/ch04-02-counting-and-borrowing.html</loc></url>
+  <url><loc>{origin}/book/ch04-03-windows.html</loc></url>
+  <url><loc>{origin}/book/ch05-03-method-syntax.html</loc></url>
+  <url><loc>{origin}/book/ch08-02-labels.html</loc></url>
+  <url><loc>{origin}/book/ch10-03-lifetimes.html</loc></url>
+  <url><loc>{origin}/book/ch15-02-merging.html</loc></url>
+  <url><loc>{origin}/about.html</loc></url>
+</urlset>

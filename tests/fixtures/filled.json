@@ -1,0 +1,7 @@
+{
+  "paragraphs": [
+    "This paragraph is written by the page's script, from what the site sends it, long after the server has answered.",
+    "A reader that takes the page as the server sends it, without running its script, finds a heading and nothing under it.",
+    "With the script run, the page has its text, its paragraphs, and the commas a reader looks for in an article."
+  ]
+}

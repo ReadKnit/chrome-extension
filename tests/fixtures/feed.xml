@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>The Book's chapters</title>
+    <link>{origin}/book/</link>
+    <item><title>What Is a Tally?</title><link>{origin}/book/ch04-01-what-is-a-tally.html</link></item>
+    <item><title>Counting and Borrowing</title><link>{origin}/book/ch04-02-counting-and-borrowing.html</link></item>
+    <item><title>The Window Type</title><link>{origin}/book/ch04-03-windows.html</link></item>
+  </channel>
+</rss>

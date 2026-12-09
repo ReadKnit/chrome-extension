@@ -1,0 +1,7 @@
+node_modules
+/vendor
+/dist
+/extension/engine/generated
+/extension/plugins
+.DS_Store
+.claude

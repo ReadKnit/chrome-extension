@@ -1,0 +1,518 @@
+/* The styles of the extension's pages, light and dark. They follow the
+   system's appearance, use the icon's indigo for selected items and
+   actions, and use a serif font for a book's name. */
+
+:root {
+  color-scheme: light dark;
+  --text: #1b1c22;
+  --secondary: #5e5f6b;
+  --background: #ffffff;
+  --panel: #f5f5f8;
+  --raised: #ffffff;
+  --line: #e1e1e8;
+  --line-strong: #c9c9d3;
+  --accent: #3447d4;
+  --accent-solid: #3447d4;
+  --accent-text: #ffffff;
+  --selected: #e9ecfd;
+  --on-selected: #3447d4;
+  --track: #dcdce4;
+  --switch-off: #8e8f9c;
+  --ok: #1a7f37;
+  --warning: #9a5200;
+  --error: #c4251c;
+  --hover: rgb(0 0 0 / 0.05);
+  --shadow: 0 18px 44px rgb(24 26 48 / 0.18);
+  --serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--background);
+  accent-color: var(--accent-solid);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #f1f1f5;
+    --secondary: #a9aab6;
+    --background: #1b1c20;
+    --panel: #222328;
+    --raised: #2a2b32;
+    --line: #383942;
+    --line-strong: #50515d;
+    --accent: #a3aeff;
+    --accent-solid: #5263e8;
+    --selected: #3a4080;
+    --on-selected: #d0d5ff;
+    --track: #3c3d47;
+    --switch-off: #6a6b78;
+    --ok: #5bcb7b;
+    --warning: #e8a05a;
+    --error: #ff8479;
+    --hover: rgb(255 255 255 / 0.07);
+    --shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+  }
+}
+
+* { box-sizing: border-box; }
+/* The font size is set here because Chrome sets the body of an extension page to 75% */
+body { margin: 0; font-size: 13px; }
+h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 11.5px; margin: 14px 0 6px; font-weight: 600; color: var(--secondary); }
+p { margin: 4px 0; }
+hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--secondary); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--accent-text); font-weight: 600; }
+button.primary:hover:not(:disabled) { border-color: var(--accent-solid); filter: brightness(1.08); }
+button.destructive { color: var(--error); }
+button.small { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+button.link { min-height: 0; background: none; border: none; padding: 0; text-align: left; }
+/* A button that looks like text until it is hovered */
+button.quiet { background: none; border-color: transparent; }
+button.quiet:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
+
+input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select {
+  font: inherit;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 5px 9px;
+}
+select { padding: 5px 6px; }
+input::placeholder, textarea::placeholder { color: var(--secondary); }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+input[type="checkbox"], input[type="radio"] { flex: none; margin: 0; }
+label.toggle { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+/* A checkbox styled as a switch, for turning something on and off */
+input.switch { appearance: none; position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--switch-off); cursor: pointer; transition: background 0.15s ease; }
+input.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; transition: translate 0.15s ease; }
+input.switch:checked { background: var(--accent-solid); }
+input.switch:checked::before { translate: 14px 0; }
+input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input.switch:disabled { opacity: 0.45; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  input.switch, input.switch::before { transition: none; }
+}
+
+progress { appearance: none; width: 160px; height: 4px; vertical-align: middle; margin-right: 8px; border: none; border-radius: 2px; background: var(--track); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--track); }
+progress::-webkit-progress-value { background: var(--accent-solid); border-radius: 2px; }
+.meta { color: var(--secondary); font-size: 12px; }
+.hint { color: var(--secondary); }
+.ok { color: var(--ok); }
+.warning { color: var(--warning); }
+.error { color: var(--error); }
+.message { color: var(--secondary); }
+.spacer { flex: 1; }
+.working { display: flex; align-items: center; gap: 6px; color: var(--secondary); }
+.spinner {
+  display: inline-block; flex: none; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px;
+  border: 2px solid var(--track); border-top-color: var(--accent-solid); border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* The library page */
+
+body.library { display: flex; height: 100vh; overflow: hidden; }
+/* The library's sidebar slides away as it collapses. Its content keeps its width */
+#sidebar { width: 288px; flex: none; overflow: hidden; border-right: 1px solid var(--line); background: var(--panel); }
+.sidebar-inner { width: 288px; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+body.library-folded #sidebar { width: 0; border-right-color: transparent; visibility: hidden; }
+body.ready #sidebar { transition: width 0.24s ease, border-color 0.24s ease, visibility 0s; }
+body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 0.24s ease, visibility 0s 0.24s; }
+/* The sidebar's toggle: at its top while it is open, at the start of the book's toolbar while it is collapsed */
+.toggle-slot { display: flex; }
+.toggle-slot:empty { display: none; }
+.brand .toggle-slot { margin-left: auto; }
+@media (prefers-reduced-motion: reduce) {
+  body.ready #sidebar { transition: none; }
+}
+#view { flex: 1; min-width: 0; overflow: hidden; display: flex; }
+#view > section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.brand { flex: none; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; height: 52px; padding: 0 10px 0 16px; }
+.brand img { width: 26px; height: 26px; }
+.brand-section { color: var(--secondary); font-weight: 500; }
+/* The search field, above the books. Its results replace the list of books */
+.library-search { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 12px 8px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--secondary); }
+.library-search:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.library-search input.search-field { flex: 1; min-width: 0; padding: 0; border: none; outline: none; background: none; }
+.sidebar-notice { margin: 0 12px 8px; font-size: 12px; }
+.book-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; }
+.book-list > .hint { margin: 8px; }
+section.site-group + section.site-group { margin-top: 6px; }
+h2.site-name { margin: 10px 8px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-row { display: flex; gap: 10px; width: 100%; padding: 8px; align-items: flex-start; border-radius: 8px; cursor: pointer; }
+.book-row:hover { background: var(--hover); }
+.book-row.picked { background: color-mix(in srgb, var(--selected) 55%, transparent); }
+.book-row.selected { background: var(--selected); }
+.book-row.selected .meta, .book-row.selected .book-author { color: color-mix(in srgb, var(--text) 82%, var(--selected)); }
+.book-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.thumb { display: block; width: 36px; aspect-ratio: 2 / 3; border-radius: 3px; flex: none; box-shadow: 0 1px 2px rgb(0 0 0 / 0.28); }
+/* A book's cover in its row. Hovering the row shows Export on the cover,
+   faintly. Hovering the cover shows it at full opacity, together with the
+   mark that a click on the cover checks to select the book. While books
+   are selected, every cover shows its mark and none shows Export: the
+   selection's Export is above the footer. */
+.thumb-box { position: relative; flex: none; border-radius: 3px; cursor: pointer; }
+.pick-mark { position: absolute; top: 3px; left: 3px; display: none; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1.5px solid #ffffff; border-radius: 50%; background: rgb(0 0 0 / 0.35); color: transparent; }
+.pick-mark svg { width: 10px; height: 10px; stroke-width: 2.2; }
+.book-list.picking .pick-mark, .thumb-box:hover .pick-mark { display: flex; }
+.book-row.picked .pick-mark { display: flex; background: var(--accent-solid); color: #ffffff; }
+.book-list.picking button.thumb-export { display: none; }
+button.thumb-export { position: absolute; left: 50%; bottom: 3px; translate: -50% 0; width: 24px; min-height: 24px; height: 24px; padding: 0; border: none; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #ffffff; opacity: 0; transition: opacity 0.12s ease; }
+.book-row:hover button.thumb-export, .book-row:focus-within button.thumb-export { opacity: 0.55; }
+.thumb-box:hover button.thumb-export, button.thumb-export:focus-visible { opacity: 1; }
+button.thumb-export:hover:not(:disabled) { background: var(--accent-solid); }
+button.thumb-export svg { width: 14px; height: 14px; }
+/* The bar above the footer while books are selected: the number selected, and Export */
+.selection-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; border-top: 1px solid var(--line); background: var(--selected); font-size: 12px; }
+.selection-bar[hidden] { display: none; }
+.selection-actions { display: flex; align-items: center; gap: 2px; }
+.selection-actions button { color: var(--on-selected); }
+.selection-bar > button.primary { width: 100%; }
+.selection-count { font-size: 13px; font-weight: 600; }
+.book-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 1px; }
+.book-text .book-progress { width: 100%; margin: 4px 0 0; }
+.book-title { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 13px; line-height: 1.3; font-weight: 600; }
+.book-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+input.rename-field { width: 100%; padding: 1px 5px; font-weight: 600; }
+button.new-pages { flex: none; align-self: center; min-height: 20px; padding: 0 8px; border: none; border-radius: 999px; background: var(--accent-solid); color: var(--accent-text); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+button.new-pages:hover:not(:disabled) { filter: brightness(1.1); }
+/* The sidebar's footer: the sort orders, and the number of books */
+.library-foot { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 12px 0 8px; border-top: 1px solid var(--line); }
+button.foot-button { gap: 1px; min-height: 30px; min-width: 30px; padding: 0 5px; border: none; border-radius: 7px; background: none; color: var(--secondary); }
+button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+button.foot-button[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
+.foot-icon, .sort-way { display: inline-flex; }
+.sort-way svg { width: 11px; height: 11px; }
+
+.book-header { flex: none; border-bottom: 1px solid var(--line); background: var(--panel); }
+
+/* The toolbar over a book, like a window's toolbar: its buttons in groups, and the book's name in the middle */
+.book-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 12px; height: 52px; padding: 0 12px; }
+.toolbar-start, .toolbar-end { display: flex; align-items: center; gap: 8px; }
+.toolbar-end { justify-content: flex-end; }
+/* The book's name, and the chapter shown */
+.book-heading { display: flex; align-items: baseline; justify-content: center; min-width: 0; }
+.book-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-weight: 600; font-size: 16px; }
+.book-heading input.rename-field { width: min(420px, 36vw); font-family: var(--serif); font-size: 16px; text-align: center; }
+.book-place { flex: none; color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* A group of buttons in one capsule, used for the toolbar icons and for the reading tools */
+.tool-group { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+button.tool { gap: 6px; min-width: 34px; min-height: 0; height: 30px; padding: 0 10px; border: none; border-radius: 7px; background: none; color: var(--text); }
+button.tool:hover:not(:disabled) { background: var(--hover); }
+button.tool:active:not(:disabled) { background: var(--selected); }
+button.tool[aria-pressed="true"], button.tool[aria-haspopup][aria-expanded="true"] { background: var(--selected); color: var(--on-selected); }
+button.tool.icon-only { width: 30px; min-width: 30px; padding: 0; }
+button.tool[hidden] { display: none; }
+.tool-icon { display: inline-flex; flex: none; }
+.tool-icon svg { display: block; }
+/* The chapters button shows the chapter that is displayed */
+button.tool.chapters-button { max-width: 300px; padding: 0 8px; font-weight: 500; }
+.chapter-label { overflow: hidden; text-overflow: ellipsis; }
+.chapter-label:empty { display: none; }
+.chevron svg { width: 12px; height: 12px; }
+
+/* The running tasks and their results, one per line. A finished line can be dismissed */
+.status-lines { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 5px 16px; border-top: 1px solid var(--line); font-size: 12px; }
+.status-lines:empty { display: none; }
+.status-lines > p { display: flex; align-items: center; gap: 8px; min-height: 26px; margin: 0; }
+.status-lines progress { width: 120px; margin: 0; }
+/* The library's status area: each line starts with the name of its book */
+.task-name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+section.settings > .task-lines { margin: -12px 0 12px; border-top: none; }
+/* New pages at the book's source, which can be fetched */
+.status-lines > p.new-pages { font-size: 13px; }
+.status-lines > p.new-pages::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-solid); }
+button.dismiss { flex: none; width: 22px; min-height: 22px; height: 22px; margin-left: auto; padding: 0; border: none; border-radius: 5px; background: none; color: var(--secondary); }
+button.dismiss:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: transparent; }
+button.dismiss svg { width: 12px; height: 12px; }
+
+/* The chapter list: it opens over its button, in the footer */
+.book-body { flex: 1; display: flex; min-height: 0; position: relative; }
+.contents-anchor { position: relative; display: flex; min-width: 0; }
+.chapters-button .chevron { rotate: 180deg; }
+nav.contents { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; z-index: 20; width: 340px; max-height: min(560px, calc(100vh - 72px)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); overflow: hidden; }
+nav.contents[hidden] { display: none; }
+.contents-title { flex: none; padding: 10px 14px 9px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: 11.5px; font-weight: 600; }
+.chapter-rows { display: flex; flex-direction: column; gap: 1px; padding: 6px; overflow-y: auto; }
+/* A row keeps its height when there are more chapters than fit. The list scrolls */
+button.chapter { display: block; flex: none; width: 100%; min-height: 0; padding: 6px 12px; border: none; border-radius: 7px; background: none; text-align: left; font-size: 13px; font-weight: 400; line-height: 1.35; white-space: normal; }
+button.chapter:hover:not(:disabled) { background: var(--hover); }
+button.chapter.selected { background: var(--selected); color: var(--on-selected); font-weight: 600; }
+button.chapter:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+button.chapter.failed { color: var(--secondary); }
+button.chapter .failed-mark { color: var(--warning); margin-right: 5px; }
+button.chapter.pending { color: var(--secondary); }
+button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
+
+/* The reading tools, in a separate bar under the book's toolbar. Reading Tools opens and closes it */
+.reading-tools { display: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 24px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.reading-tools.open { display: flex; }
+/* A setting, with its name before its capsule */
+.tool-set { display: flex; align-items: center; gap: 8px; }
+.tool-label { color: var(--secondary); font-size: 11.5px; font-weight: 600; }
+
+/* Speak, under the preview: a bar of capsules, like the book's toolbar */
+.preview-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.speech-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.speech-bar[hidden] { display: none; }
+.swatch { display: block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); }
+button.tool[aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px var(--selected), 0 0 0 4px var(--accent-solid); }
+.sample { font-size: 14px; }
+button.tool.size-value { min-width: 50px; padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tool-group.bar-close { margin-left: auto; }
+select.voice-select { height: 36px; max-width: 280px; padding: 0 8px; border-color: var(--line); border-radius: 10px; }
+.bar-note { color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* The chapter's own stylesheet, light or dark, sets its colors */
+iframe.preview { flex: 1; border: none; background: var(--background); }
+/* The footer under the preview: the previous chapter; the chapters button, with the current chapter's position; and
+   the next chapter. A line along its top shows how far the chapter has been read. */
+.chapter-foot { position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--panel); }
+.chapter-foot > * { grid-row: 1; }
+.chapter-foot > button { grid-column: 1; min-width: 0; max-width: 100%; justify-self: start; font-size: 12.5px; }
+.chapter-foot > button.after { grid-column: 3; justify-self: end; }
+.chapter-foot > button[hidden] { display: none; }
+.chapter-foot > button > span:not(.tool-icon) { overflow: hidden; text-overflow: ellipsis; }
+.foot-middle { grid-column: 2; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.read-track { position: absolute; top: -1px; left: 0; right: 0; height: 2px; }
+.read-fill { width: 0; height: 100%; background: var(--accent-solid); opacity: 0.7; }
+/* The page's context menu, for a book or a chapter */
+.context-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: var(--shadow); }
+.context-menu[hidden] { display: none; }
+.context-menu button { justify-content: flex-start; min-height: 28px; border: none; background: none; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 400; }
+.context-menu button:hover:not(:disabled), .context-menu button:focus-visible { background: var(--selected); outline: none; }
+.context-menu hr { margin: 4px 2px; }
+dialog { box-shadow: var(--shadow); }
+dialog::backdrop { background: rgb(12 13 24 / 0.35); }
+dialog.sheet { border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--background); color: var(--text); width: 560px; }
+textarea.css { width: 100%; min-height: 240px; font-family: var(--mono); font-size: 12px; line-height: 1.5; margin: 8px 0; }
+.sheet-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+/* A note on what the sheet's button will do, placed before the buttons */
+.sheet-note { margin-right: auto; }
+label.field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; color: var(--secondary); font-size: 12px; }
+label.field input { color: var(--text); font-size: 13px; }
+
+/* The library page with no book selected */
+section.settings { padding: 10px 12px 24px; }
+section.settings > h1, section.settings > p { max-width: 520px; margin-left: 12px; }
+.empty-bar { margin-bottom: 24px; display: flex; align-items: center; height: 32px; }
+.empty-bar > .tool-group { margin-left: auto; }
+
+/* The popup */
+
+body.popup { width: 480px; }
+.popup-header { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); }
+.popup-header img { width: 24px; height: 24px; }
+.popup-header h1 { font-size: 15px; }
+.popup-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
+.popup-body > p { margin: 0; }
+/* The page the book is made from */
+.page-card { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--panel); }
+.page-tile { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--selected); color: var(--on-selected); font-family: var(--serif); font-size: 19px; font-weight: 600; }
+.page-line { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.page-line > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-line strong { font-family: var(--serif); font-size: 16px; line-height: 1.25; font-weight: 600; }
+.popup-body > p.intro { color: var(--secondary); }
+.toc-row { display: flex; gap: 6px; align-items: center; }
+.toc-row label.from { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.fetch-row label.downloads { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.fetch-row label.downloads input { width: 48px; min-height: 28px; }
+.how-it-works { display: flex; flex-direction: column; gap: 8px; }
+.how-it-works h2, .how-it-works p { margin: 0; }
+.how-it-works button { align-self: flex-start; margin-top: 4px; }
+select.candidates { flex: 1; min-width: 0; height: 34px; }
+.toc-row button.reload { flex: none; width: 34px; min-height: 34px; padding: 0; }
+.toc-row button.reload svg { display: block; margin: auto; }
+.outline-bar { display: flex; gap: 2px; align-items: center; }
+.outline-bar button { border-color: transparent; background: none; color: var(--accent); font-weight: 600; }
+.outline-bar button:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
+.popup-outline { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 10px 4px; margin-top: -4px; }
+/* A page of the book: its drag handle, its checkbox, and, while it is hovered, the buttons that add pages above and below it */
+.entry-row { position: relative; display: flex; align-items: center; border-radius: 6px; border-block: 2px solid transparent; }
+.entry-row:hover, .entry-row:focus-within { background: var(--hover); }
+.entry-row.dragged { opacity: 0.45; }
+.entry-row.drop-above { border-top-color: var(--accent); }
+.entry-row.drop-below { border-bottom-color: var(--accent); }
+.grip { flex: none; width: 18px; text-align: center; color: var(--secondary); cursor: grab; letter-spacing: -2px; user-select: none; }
+label.entry { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; min-height: 26px; padding: 2px 4px; }
+.entry-text { display: flex; flex-direction: column; min-width: 0; }
+.entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--selected); color: var(--on-selected); font-size: 11px; }
+/* A button that adds pages: a pill on the edge between two rows, which draws the line where the pages are inserted */
+button.insert { position: absolute; z-index: 1; right: 10px; min-height: 0; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--raised); color: var(--accent); visibility: hidden; }
+button.insert svg { display: block; width: 12px; height: 12px; margin: auto; stroke-width: 2; }
+button.insert.above { top: -9px; }
+button.insert.below { bottom: -9px; }
+.entry-row:hover button.insert, .entry-row:focus-within button.insert { visibility: visible; }
+.entry-row.dragged button.insert { visibility: hidden; }
+button.insert:hover, button.insert:focus-visible { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--accent-text); outline: none; }
+button.insert:hover::after, button.insert:focus-visible::after { content: ""; position: absolute; right: 100%; top: 50%; width: 100vw; height: 2px; margin-top: -1px; background: var(--accent-solid); }
+/* The row where links are added */
+.adding { display: flex; gap: 6px; align-items: flex-start; padding: 4px; }
+textarea.links { flex: 1; min-width: 0; resize: vertical; min-height: 28px; font-size: 12px; }
+.adding button { min-height: 28px; white-space: nowrap; }
+.option-row { display: flex; gap: 6px; align-items: center; }
+.option-row label.toggle { margin: 0; }
+.fetch-row { display: flex; gap: 8px; align-items: center; }
+.fetch-row button { min-height: 36px; }
+.fetch-row button.primary { flex: 1; }
+/* A mark that explains the control next to it, while it is hovered */
+.info { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--secondary); font-size: 11px; font-weight: 700; line-height: 1; cursor: help; user-select: none; }
+.info:hover, .info:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+.tip { position: fixed; z-index: 10; box-sizing: border-box; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--shadow); font-size: 12px; line-height: 1.4; pointer-events: none; }
+body.popup progress { width: 100%; margin: 6px 0 0; }
+section.fetches { display: flex; flex-direction: column; margin: 2px -16px -14px; padding: 2px 16px 6px; border-top: 1px solid var(--line); background: var(--panel); }
+.fetch-item { padding: 8px 0; }
+.fetch-item + .fetch-item { border-top: 1px solid var(--line); }
+.fetch-item p { margin: 4px 0 0; }
+.fetch-item > button { margin-top: 6px; }
+.fetch-head { display: flex; gap: 6px; align-items: center; }
+.fetch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fetch-head button.link { font-size: 16px; line-height: 1; color: var(--secondary); }
+
+/* The results of the library's search */
+.search-results { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+.result-book { margin: 10px 8px 2px; font-size: 11.5px; font-weight: 600; color: var(--secondary); }
+.result-book:first-child { margin-top: 0; }
+button.search-hit { flex-direction: column; align-items: stretch; gap: 2px; width: 100%; border: none; background: none; text-align: left; padding: 6px 8px; border-radius: 8px; white-space: normal; font-weight: 400; }
+button.search-hit:hover, button.search-hit.selected { background: var(--selected); }
+.hit-title { font-weight: 600; }
+.hit-excerpt { font-size: 12px; color: var(--secondary); line-height: 1.4; }
+.hit-excerpt mark { background: rgb(250 204 21 / 0.45); color: inherit; border-radius: 2px; }
+
+
+/* Sheets: their title, and a part that scrolls when the sheet is taller than the window */
+h2.sheet-title, .settings-pane > h2 { font-size: 18px; margin: 0 0 8px; color: var(--text); letter-spacing: -0.01em; }
+/* Export's dialog, in the middle of the window wherever it was opened from */
+dialog.export-sheet { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 20px 24px 16px; overflow: hidden; }
+dialog.export-sheet[open] { display: flex; flex-direction: column; gap: 12px; }
+dialog [hidden] { display: none !important; }
+dialog.export-sheet .export-form { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.export-form { display: flex; flex-direction: column; gap: 12px; }
+.export-form-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.export-form-head p { margin: 0; }
+label.export-select-all { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 30px; padding: 0 12px 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); cursor: pointer; white-space: nowrap; }
+.export-select-all-label { font-weight: 600; }
+/* The groups, stacked vertically */
+.export-groups { display: flex; flex-direction: column; gap: 14px; }
+section.export-group { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--background); }
+label.export-group-head { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+.export-group-title { font-weight: 600; flex: 1; }
+.export-group-hint { font-size: 11.5px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.export-group-items { display: flex; flex-direction: column; padding: 4px; }
+label.export-format-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 7px; cursor: pointer; }
+label.export-format-row:hover { background: var(--hover); }
+label.export-format-row input { margin-top: 3px; }
+.export-format-icon { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.export-format-text { display: flex; flex-direction: column; min-width: 0; }
+.export-format-title { font-weight: 600; }
+.export-format-desc { font-size: 11.5px; color: var(--secondary); }
+.plugin-options { margin: 2px 4px 6px 32px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.plugin-options fieldset.option-group { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.plugin-options fieldset.option-group + fieldset.option-group { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.plugin-options legend { padding: 0; margin-bottom: 2px; font-size: 12px; font-weight: 600; color: var(--secondary); }
+.plugin-options fieldset.option-group > * { flex: 1 1 100%; min-width: 0; }
+.plugin-options fieldset.option-group > label.option-number { flex: 1 1 calc(50% - 10px); }
+.plugin-options label.field { margin: 6px 0; }
+.plugin-options label.field input { width: 100%; }
+.plugin-options select.candidates { flex: none; }
+.plugin-updates p button { margin-left: 4px; }
+.plugin-update { margin: 6px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel); }
+.plugin-update p { margin: 0 0 4px; }
+.export-group .reservation { margin: 6px 0 0; }
+.plugin-update ul { margin: 0 0 8px; padding-left: 18px; }
+/* The Settings button, while Settings has something new to show */
+button.tool.marked { position: relative; }
+button.tool.marked::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #2a7ab0); }
+.field-row { display: flex; gap: 10px; }
+.field-row > label.field { flex: 1; min-width: 0; }
+.field-row > label.field input { width: 100%; }
+.tokenizer-details { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin: 4px 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--background); }
+.tokenizer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.badge { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--secondary); }
+.badge.ok { color: var(--ok); border-color: currentColor; }
+
+/* Settings: a pane for each tab. The selected pane scrolls, and the window is resizable */
+dialog.settings-sheet { width: min(760px, calc(100vw - 32px)); height: min(700px, calc(100vh - 32px)); min-width: 560px; min-height: 360px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--background); color: var(--text); resize: both; overflow: hidden; }
+dialog.settings-sheet[open] { display: flex; flex-direction: column; }
+.settings-tabs { flex: none; display: flex; justify-content: center; gap: 4px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.settings-tabs button { gap: 8px; min-height: 32px; border: none; background: none; padding: 0 14px; border-radius: 8px; color: var(--secondary); }
+.settings-tabs button:hover { background: var(--hover); color: var(--text); }
+.settings-tabs button[aria-selected="true"] { background: var(--selected); color: var(--on-selected); font-weight: 600; }
+.settings-content { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 28px; }
+.settings-pane h3 { font-size: 14px; margin: 24px 0 4px; }
+.settings-pane h3:first-of-type { margin-top: 12px; }
+.settings-pane > p.meta { font-size: 12.5px; text-wrap: pretty; }
+.settings-footer { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel); }
+.settings-footer .settings-message { flex: 1; margin: 0; }
+.settings-footer .sheet-actions { margin-left: auto; }
+.settings-footer button, dialog.sheet .sheet-actions button { min-height: 34px; }
+/* The resets: a description of each, and its button. The ones that delete are set apart */
+.reset-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin: 10px 0; }
+.reset-row p.meta { margin: 2px 0 0; text-wrap: pretty; }
+.reset-row button { flex: none; }
+.danger-zone { margin: 16px 0 8px; padding: 4px 14px; border: 1px solid var(--error); border-radius: 10px; }
+.danger-zone .danger-title { margin: 8px 0 0; color: var(--error); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.danger-zone button.destructive { border-color: var(--error); }
+.settings-pane code.command { display: block; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-family: var(--mono); font-size: 12px; user-select: all; overflow-wrap: anywhere; }
+.settings-pane p.meta a { color: var(--accent); }
+.library-status { display: flex; align-items: center; gap: 8px; }
+.watch-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; min-height: 36px; }
+.watch-row label.toggle { margin: 0; }
+.interval { display: inline-flex; align-items: center; gap: 6px; }
+input.interval-amount { width: 64px; }
+ul.site-list { list-style: none; margin: 8px 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+ul.site-list li { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 12px; }
+ul.site-list li + li { border-top: 1px solid var(--line); }
+ul.site-list li.hint { padding: 0 12px; }
+ul.site-list li button { border-color: transparent; background: none; color: var(--accent); font-weight: 600; }
+.site-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.add-row { display: flex; gap: 8px; align-items: center; }
+.add-row input { flex: 1; min-width: 0; max-width: 280px; }
+ul.plugin-list { list-style: none; margin: 12px 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
+ul.plugin-list li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; }
+ul.plugin-list li + li { border-top: 1px solid var(--line); }
+ul.plugin-list li.hint { min-height: 40px; }
+ul.plugin-list label.toggle { margin: 0; flex: none; flex-direction: row-reverse; color: var(--secondary); font-size: 11.5px; }
+ul.plugin-list li button { min-height: 26px; border-color: transparent; background: none; color: var(--error); }
+.plugin-icon { width: 30px; height: 30px; flex: none; border-radius: 7px; }
+span.plugin-icon { background: var(--selected); }
+.plugin-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.plugin-name { font-weight: 600; }
+.plugin-version { font-weight: 400; font-size: 11.5px; color: var(--secondary); }
+.plugin-desc { font-size: 11.5px; color: var(--secondary); }
+.plugin-shipped { flex: none; font-size: 11.5px; color: var(--secondary); }
+.plugin-approval { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+ul.plugin-approvals { margin: 6px 0; padding-left: 18px; }
+ul.plugin-approvals li { margin: 4px 0; }
+ul.plugin-approvals select, ul.plugin-approvals input { width: 100%; }
+.site-styles { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 10px; }
+.site-style { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.site-style .add-row button { margin-left: auto; border-color: transparent; background: none; color: var(--error); }
+.site-style textarea.css { min-height: 110px; margin: 8px 0 0; }
+.watch-choices { display: flex; flex-direction: column; margin: 10px 0; }
+.watch-choices label.toggle { min-height: 30px; }
+.watch-status { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 12px; margin: 6px 0 12px; border-radius: 8px; background: var(--panel); }
+.watch-status p { margin: 2px 0; }

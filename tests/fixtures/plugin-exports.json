@@ -1,0 +1,1417 @@
+{
+ "epub, the handbook": {
+  "filename": "The Tally Handbook.epub",
+  "files": {
+   "Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
+   "Texts/file-2.html": "1a3a308e24684825780f",
+   "Texts/file-3.html": "334e94a99acc3f6212b7",
+   "Texts/file-4.html": "53aff5abe05fc9e3dbd7",
+   "Texts/file-5.html": "cab9e79ca7b834079cda",
+   "Texts/file-6.html": "af79876f7ed9966ce842",
+   "Texts/file-7.html": "49191006b0ebdd9445fc",
+   "Texts/file-8.html": "937d3bfd539de1465fd9",
+   "content.opf": "b87f1c1c13d31d9b857b",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "509b4ffc3ec7a6093149",
+   "toc.ncx": "6cc9d480930b901102c7"
+  }
+ },
+ "epub, the handbook, with the book's CSS and its cover": {
+  "filename": "The Tally Handbook.epub",
+  "files": {
+   "Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
+   "Texts/file-2.html": "1a3a308e24684825780f",
+   "Texts/file-3.html": "334e94a99acc3f6212b7",
+   "Texts/file-4.html": "53aff5abe05fc9e3dbd7",
+   "Texts/file-5.html": "cab9e79ca7b834079cda",
+   "Texts/file-6.html": "af79876f7ed9966ce842",
+   "Texts/file-7.html": "49191006b0ebdd9445fc",
+   "Texts/file-8.html": "937d3bfd539de1465fd9",
+   "content.opf": "be35fbda5b244f23079d",
+   "cover.png": "26ad7467a54fb3408b1a",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "509b4ffc3ec7a6093149",
+   "toc.ncx": "6cc9d480930b901102c7"
+  }
+ },
+ "epub, the formulas": {
+  "filename": "Formulas.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "e3b2c4ed446caa91d707",
+   "Texts/file-2.html": "7bc69ed837aa24e945e9",
+   "Texts/file-3.html": "16526d1aaa1687401771",
+   "Texts/file-4.html": "417c5587a520b5d7ec34",
+   "Texts/file-5.html": "1eea5c09b670af7260c6",
+   "content.opf": "622d41999aa23ea4f91e",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "54bd1bcffd2ac91b0605",
+   "toc.ncx": "f7f612d6bcee229cd6d1"
+  }
+ },
+ "epub, the formulas, with the book's CSS and its cover": {
+  "filename": "Formulas.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "e3b2c4ed446caa91d707",
+   "Texts/file-2.html": "7bc69ed837aa24e945e9",
+   "Texts/file-3.html": "16526d1aaa1687401771",
+   "Texts/file-4.html": "417c5587a520b5d7ec34",
+   "Texts/file-5.html": "1eea5c09b670af7260c6",
+   "content.opf": "bfa0cdf4fd01f22814f0",
+   "cover.png": "26ad7467a54fb3408b1a",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "54bd1bcffd2ac91b0605",
+   "toc.ncx": "f7f612d6bcee229cd6d1"
+  }
+ },
+ "epub, every kind of markup": {
+  "filename": "Every kind.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "565d4fb1c2b528201e2e",
+   "content.opf": "c82b0059e1eb3167c527",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "a6d34998ff6b7401cf3f",
+   "toc.ncx": "d25a010c293617da87d6"
+  }
+ },
+ "epub, every kind of markup, with the book's CSS and its cover": {
+  "filename": "Every kind.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "565d4fb1c2b528201e2e",
+   "content.opf": "7e535c65b4074c6d38b1",
+   "cover.png": "26ad7467a54fb3408b1a",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "a6d34998ff6b7401cf3f",
+   "toc.ncx": "d25a010c293617da87d6"
+  }
+ },
+ "epub, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "90ba22d26cc779b88a67",
+   "content.opf": "d1bca9dce1cb41db5ff3",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "9b7f1f2c923368c21566",
+   "toc.ncx": "49dfbb356424461741a3"
+  }
+ },
+ "epub, a page of every script, with the book's CSS and its cover": {
+  "filename": "Ünïcode- a-b -c--.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "90ba22d26cc779b88a67",
+   "content.opf": "869cb4447f5fca803d2f",
+   "cover.png": "26ad7467a54fb3408b1a",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "9b7f1f2c923368c21566",
+   "toc.ncx": "49dfbb356424461741a3"
+  }
+ },
+ "epub, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….epub",
+  "files": {
+   "Images/chart.png": "4c4b6a3be1314ab86138",
+   "Images/noext": "4c4b6a3be1314ab86138",
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "More/chart.png": "4c4b6a3be1314ab86138",
+   "Other/chart.png": "4c4b6a3be1314ab86138",
+   "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "2edfda06b5ac41267370",
+   "Texts/file-2.html": "d1b95e9cec83ab0bd9ab",
+   "Texts/file-3.html": "bcac0360252540059496",
+   "Texts/file-4.html": "22934a7ecc451a82532a",
+   "Texts/file-5.html": "17cd8efbff1a472052d0",
+   "X/noext": "4c4b6a3be1314ab86138",
+   "content.opf": "22da1218b90b3f800d16",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "e7826dba00fc0d07af1c",
+   "toc.ncx": "a6b1aa5296b92b5ce1be"
+  }
+ },
+ "epub, a document of edge cases, with the book's CSS and its cover": {
+  "filename": "a-b- -Edge- - Book….epub",
+  "files": {
+   "Images/chart.png": "4c4b6a3be1314ab86138",
+   "Images/noext": "4c4b6a3be1314ab86138",
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "More/chart.png": "4c4b6a3be1314ab86138",
+   "Other/chart.png": "4c4b6a3be1314ab86138",
+   "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "2edfda06b5ac41267370",
+   "Texts/file-2.html": "d1b95e9cec83ab0bd9ab",
+   "Texts/file-3.html": "bcac0360252540059496",
+   "Texts/file-4.html": "22934a7ecc451a82532a",
+   "Texts/file-5.html": "17cd8efbff1a472052d0",
+   "X/noext": "4c4b6a3be1314ab86138",
+   "content.opf": "56ec490421120785e781",
+   "cover.png": "26ad7467a54fb3408b1a",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "e7826dba00fc0d07af1c",
+   "toc.ncx": "a6b1aa5296b92b5ce1be"
+  }
+ },
+ "epub, a document of one empty section": {
+  "filename": "Book.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "b2a8e5577b84678a435c",
+   "content.opf": "7220dcc9facd36c9c278",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "24c9c044a2c87b7bdb67",
+   "toc.ncx": "f0d06a043eaa4c24306e"
+  }
+ },
+ "epub, a document of one empty section, with the book's CSS and its cover": {
+  "filename": "Book.epub",
+  "files": {
+   "META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Texts/file-1.html": "b2a8e5577b84678a435c",
+   "content.opf": "e53a9802eb00ef0397fe",
+   "cover.png": "26ad7467a54fb3408b1a",
+   "mimetype": "e468e350d1143eb648f6",
+   "nav.xhtml": "24c9c044a2c87b7bdb67",
+   "toc.ncx": "f0d06a043eaa4c24306e"
+  }
+ },
+ "markdown, the handbook": {
+  "filename": "The Tally Handbook.markdown.zip",
+  "files": {
+   "The Tally Handbook/01-understanding-tallies-the-tally-handbook.md": "21bdef6b0a68ec63220f",
+   "The Tally Handbook/02-what-is-a-tally-the-tally-handbook.md": "894646eb0e708941fc47",
+   "The Tally Handbook/03-counting-and-borrowing-the-tally-handbook.md": "91aaef270ddae147d43a",
+   "The Tally Handbook/04-the-window-type-the-tally-handbook.md": "fbdf99f039516403f914",
+   "The Tally Handbook/05-method-syntax-the-tally-handbook.md": "92899a229b6f10ef0127",
+   "The Tally Handbook/06-storing-labels-as-utf-8-text.md": "9e807c0199756865996a",
+   "The Tally Handbook/07-how-long-a-count-lives.md": "b440e462905e37044692",
+   "The Tally Handbook/08-merging-tallies-with-the-add-trait.md": "1953190027f68dff414e",
+   "The Tally Handbook/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "The Tally Handbook/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "The Tally Handbook/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "The Tally Handbook/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "The Tally Handbook/README.md": "524d2db14530fd1bd245"
+  }
+ },
+ "markdown, the tutorials": {
+  "filename": "Tutorials- a -set-.markdown.zip",
+  "files": {
+   "Tutorials- a -set-/01-building-a-metronome-with-combine.md": "89f61853c61df88309c0",
+   "Tutorials- a -set-/02-a-tree-of-recipes-in-swift.md": "04bea5e9abb64eff857c",
+   "Tutorials- a -set-/03-pinning-a-server-certificate.md": "0538350979b671c7521a",
+   "Tutorials- a -set-/04-a-document-based-sketchbook.md": "ae7a027fdbce28d10bc8",
+   "Tutorials- a -set-/05-reading-receipts-with-vision.md": "a9ad68e624af61ebb1b8",
+   "Tutorials- a -set-/06-getting-started-with-swift-packages.md": "71729ab3d05545adefb5",
+   "Tutorials- a -set-/07-testing-view-models.md": "10dbcdba83c6fc4a3955",
+   "Tutorials- a -set-/08-a-first-look-at-file-providers.md": "32d2c493e22380c93905",
+   "Tutorials- a -set-/09-syncing-notes-with-cloudkit.md": "9865b0e9d5ff19ce4bc6",
+   "Tutorials- a -set-/10-drawing-a-pie-chart.md": "996190b0f48b23c8c160",
+   "Tutorials- a -set-/Images/0d7b14d39311b487.png": "9dc3357747778288e197",
+   "Tutorials- a -set-/Images/1aa9a0edb1bb0bbb.webp": "f0ed8a2e67661becc94c",
+   "Tutorials- a -set-/Images/3c8317cb28bff324.png": "3e3466b5afce0b9cb9f7",
+   "Tutorials- a -set-/Images/75a0bd8465b75ef3.png": "cb76e486f484e367180a",
+   "Tutorials- a -set-/Images/832a78f30530d7db.jpg": "a452733e30c8a291bbde",
+   "Tutorials- a -set-/Images/86cd9f22ea4a8d1a.jpg": "aedb0c907066b2be479a",
+   "Tutorials- a -set-/Images/b4da6aaccb8c097f.jpg": "7a2687591ca1dab1996a",
+   "Tutorials- a -set-/Images/c1d4f07f5c844bbf.png": "938d750cb21bcd36bf7a",
+   "Tutorials- a -set-/Images/c4f61109dd41470c.gif": "b7b5dd39932b2814fcd8",
+   "Tutorials- a -set-/Images/cc37f2f2e552aaa6.png": "ef5302b6cbe0c8e95028",
+   "Tutorials- a -set-/Images/e1578d370ef3e8c1.png": "4bfeb9637a90a35f79c2",
+   "Tutorials- a -set-/README.md": "f96c8045c37ebe7fe3ed"
+  }
+ },
+ "markdown, the formulas": {
+  "filename": "Formulas.markdown.zip",
+  "files": {
+   "Formulas/01-a-note-on-variance-notes-example.md": "d8b69616eead7a581d59",
+   "Formulas/02-inside-a-recurrent-cell-notes-example.md": "99fecd1d355d37b20adc",
+   "Formulas/03-scoring-attention-notes-example.md": "077f4b2e01e1e6bd09a0",
+   "Formulas/04-splitting-a-batch-across-workers-notes-example.md": "6c1616f97d9dda30affd",
+   "Formulas/05-harmonic-mean-notes-wiki.md": "8975e9b94329dc98af44",
+   "Formulas/README.md": "b7913cc3ff3368d5239e"
+  }
+ },
+ "markdown, every kind of markup": {
+  "filename": "Every kind.markdown.zip",
+  "files": {
+   "Every kind/01-every-kind-of-content.md": "d3574f948f8d0fcaa511",
+   "Every kind/README.md": "6e8d03cb6175608ebbb4"
+  }
+ },
+ "markdown, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.markdown.zip",
+  "files": {
+   "Ünïcode- a-b -c--/01-ünïcode-σοφιασ.md": "484624d104b80dc0b338",
+   "Ünïcode- a-b -c--/README.md": "d761b2f00c9b355c1548"
+  }
+ },
+ "markdown, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….markdown.zip",
+  "files": {
+   "a-b- -Edge- - Book…/01-chapter.md": "0ef467d97bdc15b29bf2",
+   "a-b- -Edge- - Book…/02-part-2.md": "9ecb7d92bde5f7e0a56a",
+   "a-b- -Edge- - Book…/03-gone.md": "569dc01cd54e7f42635a",
+   "a-b- -Edge- - Book…/04-again.md": "e93381915c50a8e7649a",
+   "a-b- -Edge- - Book…/05-mailto.md": "ec08c27957166b694af3",
+   "a-b- -Edge- - Book…/Images/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/Images/noext": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/More/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/Other/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/README.md": "a60aad4ccbce80190cde",
+   "a-b- -Edge- - Book…/X/noext": "4c4b6a3be1314ab86138"
+  }
+ },
+ "markdown, a document of one empty section": {
+  "filename": "Book.markdown.zip",
+  "files": {
+   "Book/01-only.md": "59d6c89c30c01589e32d",
+   "Book/README.md": "0df2ec4ca055cfb4d4d1"
+  }
+ },
+ "jsonl, the handbook": {
+  "filename": "The Tally Handbook.jsonl",
+  "files": {
+   "The Tally Handbook.jsonl": "12a01eab17ffd5d23d57"
+  }
+ },
+ "jsonl, the tutorials": {
+  "filename": "Tutorials- a -set-.jsonl",
+  "files": {
+   "Tutorials- a -set-.jsonl": "bf3a9279ae755ad03911"
+  }
+ },
+ "jsonl, the formulas": {
+  "filename": "Formulas.jsonl",
+  "files": {
+   "Formulas.jsonl": "7f4ebfdc3d6a0ff5dd40"
+  }
+ },
+ "jsonl, every kind of markup": {
+  "filename": "Every kind.jsonl",
+  "files": {
+   "Every kind.jsonl": "e35019f88ee4bd8d2423"
+  }
+ },
+ "jsonl, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.jsonl": "6e71d1cb72a52b7132c1"
+  }
+ },
+ "jsonl, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….jsonl",
+  "files": {
+   "a-b- -Edge- - Book….jsonl": "b346e5a0a98c66378b82"
+  }
+ },
+ "jsonl, a document of one empty section": {
+  "filename": "Book.jsonl",
+  "files": {
+   "Book.jsonl": "d439c71249cc8b15a95d"
+  }
+ },
+ "chunks, the handbook": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "edd88e0fd6095fbaa918"
+  }
+ },
+ "chunks, the handbook, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "80e78f98f8640316d236"
+  }
+ },
+ "chunks, the handbook, with a WordPiece tokenizer, of small sizes": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "c00beb2f769a3b77e127"
+  }
+ },
+ "chunks, the handbook, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "cf87d196670b5c2bee22"
+  }
+ },
+ "chunks, the handbook, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "2e162fff72b28f5144a6"
+  }
+ },
+ "chunks, the handbook, with a BPE tokenizer, of small sizes": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "2d474a8b8a07ccc7368c"
+  }
+ },
+ "chunks, the handbook, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "83110681f2cffb284c0d"
+  }
+ },
+ "chunks, the handbook, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "dedee24558f5ca506107"
+  }
+ },
+ "chunks, the handbook, with a Unigram tokenizer, of small sizes": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "dfabf16620ed46c28f05"
+  }
+ },
+ "chunks, the handbook, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "58dd846009220997bced"
+  }
+ },
+ "chunks, the handbook, counted with a tiktoken Settings chose": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "c99545fb048fa7af0eac"
+  }
+ },
+ "chunks, the handbook, counted with a tokenizer.json Settings chose": {
+  "filename": "The Tally Handbook.chunks.jsonl",
+  "files": {
+   "The Tally Handbook.chunks.jsonl": "d9e40255cb953934f0bd"
+  }
+ },
+ "chunks, the tutorials": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "63985bdcddaa10c9ad39"
+  }
+ },
+ "chunks, the tutorials, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "3237ef955bbb030626ba"
+  }
+ },
+ "chunks, the tutorials, with a WordPiece tokenizer, of small sizes": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "570755cb739100bf9700"
+  }
+ },
+ "chunks, the tutorials, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "cb7d16ee9241055dab5d"
+  }
+ },
+ "chunks, the tutorials, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "e8912be648223d1646b3"
+  }
+ },
+ "chunks, the tutorials, with a BPE tokenizer, of small sizes": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "ae89aaa7902e0a51dcfb"
+  }
+ },
+ "chunks, the tutorials, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "fb153d9e583b3374c13d"
+  }
+ },
+ "chunks, the tutorials, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "fa98a11fb2dbcaca8b88"
+  }
+ },
+ "chunks, the tutorials, with a Unigram tokenizer, of small sizes": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "329122a8465f6452b86f"
+  }
+ },
+ "chunks, the tutorials, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "f2eaa750952794baffbd"
+  }
+ },
+ "chunks, the tutorials, counted with a tiktoken Settings chose": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "a8175f749291cbd2ce51"
+  }
+ },
+ "chunks, the tutorials, counted with a tokenizer.json Settings chose": {
+  "filename": "Tutorials- a -set-.chunks.jsonl",
+  "files": {
+   "Tutorials- a -set-.chunks.jsonl": "2d9df425eebc5dbfde4e"
+  }
+ },
+ "chunks, the formulas": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "af7448a00894e0276c4a"
+  }
+ },
+ "chunks, the formulas, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "e6dfa9458a85c880a742"
+  }
+ },
+ "chunks, the formulas, with a WordPiece tokenizer, of small sizes": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "3a11a7b3cdacfa31b311"
+  }
+ },
+ "chunks, the formulas, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "5d699463c0bde9bde731"
+  }
+ },
+ "chunks, the formulas, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "6091efd79a0413981539"
+  }
+ },
+ "chunks, the formulas, with a BPE tokenizer, of small sizes": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "424c57d1c34bdbec2843"
+  }
+ },
+ "chunks, the formulas, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "6292aa36c726e2666fe7"
+  }
+ },
+ "chunks, the formulas, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "a06a5d7d222e540c05cd"
+  }
+ },
+ "chunks, the formulas, with a Unigram tokenizer, of small sizes": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "2c991eabb0b642798dca"
+  }
+ },
+ "chunks, the formulas, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "4ca24d21ed78e2279f8d"
+  }
+ },
+ "chunks, the formulas, counted with a tiktoken Settings chose": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "b9dc18e03f72c3be74e0"
+  }
+ },
+ "chunks, the formulas, counted with a tokenizer.json Settings chose": {
+  "filename": "Formulas.chunks.jsonl",
+  "files": {
+   "Formulas.chunks.jsonl": "bfe94b1bfd2459604219"
+  }
+ },
+ "chunks, every kind of markup": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "658d903dbf96ddc1bf05"
+  }
+ },
+ "chunks, every kind of markup, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "2c546b67c93755287f4f"
+  }
+ },
+ "chunks, every kind of markup, with a WordPiece tokenizer, of small sizes": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "8ea2685e28ae7a6e40ef"
+  }
+ },
+ "chunks, every kind of markup, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "4bb9c5275dfbe959a6d6"
+  }
+ },
+ "chunks, every kind of markup, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "c82f93f9bb7778b942ca"
+  }
+ },
+ "chunks, every kind of markup, with a BPE tokenizer, of small sizes": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "ff6a0599fdb04ae780c7"
+  }
+ },
+ "chunks, every kind of markup, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "b982879ab4ccb11d072b"
+  }
+ },
+ "chunks, every kind of markup, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "e79d61c1f616f6287384"
+  }
+ },
+ "chunks, every kind of markup, with a Unigram tokenizer, of small sizes": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "d682a75f056d8ada9368"
+  }
+ },
+ "chunks, every kind of markup, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "1e96359c787d8dde6193"
+  }
+ },
+ "chunks, every kind of markup, counted with a tiktoken Settings chose": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "187df0838a2fc37e2f26"
+  }
+ },
+ "chunks, every kind of markup, counted with a tokenizer.json Settings chose": {
+  "filename": "Every kind.chunks.jsonl",
+  "files": {
+   "Every kind.chunks.jsonl": "f603cca46a842c9f9090"
+  }
+ },
+ "chunks, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "f6702886d9a460f01da9"
+  }
+ },
+ "chunks, a page of every script, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "c038322579c8aab59ae5"
+  }
+ },
+ "chunks, a page of every script, with a WordPiece tokenizer, of small sizes": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "1c1dbef2c2326c378efd"
+  }
+ },
+ "chunks, a page of every script, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "a9028f65950ed6a1126d"
+  }
+ },
+ "chunks, a page of every script, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "ee0c55be09aa1b76da4f"
+  }
+ },
+ "chunks, a page of every script, with a BPE tokenizer, of small sizes": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "f8c3a5a6e503dce2f009"
+  }
+ },
+ "chunks, a page of every script, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "6ac707aa36d32683cb64"
+  }
+ },
+ "chunks, a page of every script, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "005d146d53eaf232f1db"
+  }
+ },
+ "chunks, a page of every script, with a Unigram tokenizer, of small sizes": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "5b4822222d087f85eb8b"
+  }
+ },
+ "chunks, a page of every script, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "50689242cc484643d25f"
+  }
+ },
+ "chunks, a page of every script, counted with a tiktoken Settings chose": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "b276d4ae9603e6749eda"
+  }
+ },
+ "chunks, a page of every script, counted with a tokenizer.json Settings chose": {
+  "filename": "Ünïcode- a-b -c--.chunks.jsonl",
+  "files": {
+   "Ünïcode- a-b -c--.chunks.jsonl": "93f5dcf09aa775fe346d"
+  }
+ },
+ "chunks, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "b63905260c1cd3d17ce3"
+  }
+ },
+ "chunks, a document of edge cases, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "1cef46f9406895c362f3"
+  }
+ },
+ "chunks, a document of edge cases, with a WordPiece tokenizer, of small sizes": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "dc0bd116cc4976eb134b"
+  }
+ },
+ "chunks, a document of edge cases, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "3994c147d40f5d545559"
+  }
+ },
+ "chunks, a document of edge cases, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "9e74295dfa853bcc6467"
+  }
+ },
+ "chunks, a document of edge cases, with a BPE tokenizer, of small sizes": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "ce7eadc19f522048c22f"
+  }
+ },
+ "chunks, a document of edge cases, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "dcc76753ea5873bcd3d7"
+  }
+ },
+ "chunks, a document of edge cases, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "e1f813d87caea7654b3a"
+  }
+ },
+ "chunks, a document of edge cases, with a Unigram tokenizer, of small sizes": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "df2594b0510f63aaf4b1"
+  }
+ },
+ "chunks, a document of edge cases, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "00629565aafee5d4d67a"
+  }
+ },
+ "chunks, a document of edge cases, counted with a tiktoken Settings chose": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "8bbb1f3dfa55ba0bed92"
+  }
+ },
+ "chunks, a document of edge cases, counted with a tokenizer.json Settings chose": {
+  "filename": "a-b- -Edge- - Book….chunks.jsonl",
+  "files": {
+   "a-b- -Edge- - Book….chunks.jsonl": "c95d8eae8df7086f25bb"
+  }
+ },
+ "chunks, a document of one empty section": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a WordPiece tokenizer, of Settings' first sizes": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a WordPiece tokenizer, of small sizes": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a WordPiece tokenizer, without heading paths or image descriptions": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a BPE tokenizer, of Settings' first sizes": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a BPE tokenizer, of small sizes": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a BPE tokenizer, without heading paths or image descriptions": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a Unigram tokenizer, of Settings' first sizes": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a Unigram tokenizer, of small sizes": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, with a Unigram tokenizer, without heading paths or image descriptions": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, counted with a tiktoken Settings chose": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "chunks, a document of one empty section, counted with a tokenizer.json Settings chose": {
+  "filename": "Book.chunks.jsonl",
+  "files": {
+   "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
+  }
+ },
+ "obsidian, the handbook": {
+  "filename": "The Tally Handbook.obsidian.zip",
+  "files": {
+   "The Tally Handbook/01 Understanding Tallies - The Tally Handbook.md": "19388120dcb3a1e76d7d",
+   "The Tally Handbook/02 What Is a Tally- - The Tally Handbook.md": "3ccf600a2947f0d29c75",
+   "The Tally Handbook/03 Counting and Borrowing - The Tally Handbook.md": "98756be4823d9f7985e7",
+   "The Tally Handbook/04 The Window Type - The Tally Handbook.md": "5d1f50fa0be6c50eb4ed",
+   "The Tally Handbook/05 Method Syntax - The Tally Handbook.md": "7800161faa1d111f52c8",
+   "The Tally Handbook/06 Storing Labels as UTF-8 Text.md": "7d74e5b7742e6b7f690d",
+   "The Tally Handbook/07 How Long a Count Lives.md": "de124866d3e7aae51594",
+   "The Tally Handbook/08 Merging Tallies with the Add Trait.md": "ab0562e54271a99abfee",
+   "The Tally Handbook/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "The Tally Handbook/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "The Tally Handbook/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "The Tally Handbook/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "The Tally Handbook/_Index.md": "ec45aeb662f60055a545"
+  }
+ },
+ "obsidian, the tutorials": {
+  "filename": "Tutorials- a -set-.obsidian.zip",
+  "files": {
+   "Tutorials- a -set-/01 Building a Metronome with Combine.md": "b37548ee102be3712008",
+   "Tutorials- a -set-/02 A Tree of Recipes in Swift.md": "8b7f21332259c46ea224",
+   "Tutorials- a -set-/03 Pinning a Server Certificate.md": "7a59434dc8264ce0a9ae",
+   "Tutorials- a -set-/04 A Document-Based Sketchbook.md": "2819bc684ae50bf08e4a",
+   "Tutorials- a -set-/05 Reading Receipts with Vision.md": "a7a2e949f532f5b6ca24",
+   "Tutorials- a -set-/06 Getting Started with Swift Packages.md": "887b655fa10593b0fb12",
+   "Tutorials- a -set-/07 Testing View Models.md": "6fc46c45340c094cb4ee",
+   "Tutorials- a -set-/08 A First Look at File Providers.md": "3048d3c649f1245ea695",
+   "Tutorials- a -set-/09 Syncing Notes with CloudKit.md": "1b9c96a3091197bacf8a",
+   "Tutorials- a -set-/10 Drawing a Pie Chart.md": "fda1343bcac45ba95903",
+   "Tutorials- a -set-/Images/0d7b14d39311b487.png": "9dc3357747778288e197",
+   "Tutorials- a -set-/Images/1aa9a0edb1bb0bbb.webp": "f0ed8a2e67661becc94c",
+   "Tutorials- a -set-/Images/3c8317cb28bff324.png": "3e3466b5afce0b9cb9f7",
+   "Tutorials- a -set-/Images/75a0bd8465b75ef3.png": "cb76e486f484e367180a",
+   "Tutorials- a -set-/Images/832a78f30530d7db.jpg": "a452733e30c8a291bbde",
+   "Tutorials- a -set-/Images/86cd9f22ea4a8d1a.jpg": "aedb0c907066b2be479a",
+   "Tutorials- a -set-/Images/b4da6aaccb8c097f.jpg": "7a2687591ca1dab1996a",
+   "Tutorials- a -set-/Images/c1d4f07f5c844bbf.png": "938d750cb21bcd36bf7a",
+   "Tutorials- a -set-/Images/c4f61109dd41470c.gif": "b7b5dd39932b2814fcd8",
+   "Tutorials- a -set-/Images/cc37f2f2e552aaa6.png": "ef5302b6cbe0c8e95028",
+   "Tutorials- a -set-/Images/e1578d370ef3e8c1.png": "4bfeb9637a90a35f79c2",
+   "Tutorials- a -set-/_Index.md": "b0ec5f06154fb3eea4f5"
+  }
+ },
+ "obsidian, the formulas": {
+  "filename": "Formulas.obsidian.zip",
+  "files": {
+   "Formulas/01 A Note on Variance · Notes Example.md": "6beea4db0e957ce5bc57",
+   "Formulas/02 Inside a Recurrent Cell · Notes Example.md": "625fe38eb63d8402edf3",
+   "Formulas/03 Scoring Attention · Notes Example.md": "e947fbcfb1c6dc7bfbdc",
+   "Formulas/04 Splitting a Batch Across Workers · Notes Example.md": "c04922fb5a185bb26e05",
+   "Formulas/05 Harmonic mean - Notes Wiki.md": "a026172cd2e77c8be182",
+   "Formulas/_Index.md": "8e7e156cc5be0d6f644f"
+  }
+ },
+ "obsidian, every kind of markup": {
+  "filename": "Every kind.obsidian.zip",
+  "files": {
+   "Every kind/01 Every kind of content.md": "c5979db2c96f82bf22da",
+   "Every kind/_Index.md": "74fc6f2d70f182907612"
+  }
+ },
+ "obsidian, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.obsidian.zip",
+  "files": {
+   "Ünïcode- a-b -c--/01 Ünïcode ΣΟΦΙΑΣ.md": "76ed95733a29c2b9296d",
+   "Ünïcode- a-b -c--/_Index.md": "8260baa0e1d0a99a5d76"
+  }
+ },
+ "obsidian, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….obsidian.zip",
+  "files": {
+   "a-b- -Edge- - Book…/01 Chapter.md": "c7e8478055344ff98f2b",
+   "a-b- -Edge- - Book…/02 Part 2.md": "e8ff245c86e3dde72789",
+   "a-b- -Edge- - Book…/03 Gone.md": "726866978d0cf10785a7",
+   "a-b- -Edge- - Book…/04 Again.md": "a3a295bb231b01b4e4ad",
+   "a-b- -Edge- - Book…/05 Mailto.md": "9bb67b1db1e3a4da7539",
+   "a-b- -Edge- - Book…/Images/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/Images/noext": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/More/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/Other/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/X/noext": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/_Index.md": "98593ff7ddb54edb9a72"
+  }
+ },
+ "obsidian, a document of one empty section": {
+  "filename": "Book.obsidian.zip",
+  "files": {
+   "Book/01 Only.md": "87986a3acdfb24735386",
+   "Book/_Index.md": "c491d2c9e5bfe22d7f81"
+  }
+ },
+ "textpack, the handbook": {
+  "filename": "The Tally Handbook.textpack",
+  "files": {
+   "assets/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "assets/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "assets/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "assets/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "info.json": "45f42d76a1c00eb0573b",
+   "text.md": "1a288548f898e98668a2"
+  }
+ },
+ "textpack, the tutorials": {
+  "filename": "Tutorials- a -set-.textpack",
+  "files": {
+   "assets/0d7b14d39311b487.png": "9dc3357747778288e197",
+   "assets/1aa9a0edb1bb0bbb.webp": "f0ed8a2e67661becc94c",
+   "assets/3c8317cb28bff324.png": "3e3466b5afce0b9cb9f7",
+   "assets/75a0bd8465b75ef3.png": "cb76e486f484e367180a",
+   "assets/832a78f30530d7db.jpg": "a452733e30c8a291bbde",
+   "assets/86cd9f22ea4a8d1a.jpg": "aedb0c907066b2be479a",
+   "assets/b4da6aaccb8c097f.jpg": "7a2687591ca1dab1996a",
+   "assets/c1d4f07f5c844bbf.png": "938d750cb21bcd36bf7a",
+   "assets/c4f61109dd41470c.gif": "b7b5dd39932b2814fcd8",
+   "assets/cc37f2f2e552aaa6.png": "ef5302b6cbe0c8e95028",
+   "assets/e1578d370ef3e8c1.png": "4bfeb9637a90a35f79c2",
+   "info.json": "106523340c606ddf5e0a",
+   "text.md": "d5e63c3138bbd20cf749"
+  }
+ },
+ "textpack, the formulas": {
+  "filename": "Formulas.textpack",
+  "files": {
+   "info.json": "afae68220df8307b2759",
+   "text.md": "16551bb11c24821fe72d"
+  }
+ },
+ "textpack, every kind of markup": {
+  "filename": "Every kind.textpack",
+  "files": {
+   "info.json": "5ff7bad323de6f14344b",
+   "text.md": "82fc320d1fab0558b877"
+  }
+ },
+ "textpack, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.textpack",
+  "files": {
+   "info.json": "ac6dbcd2ee9abdb243a2",
+   "text.md": "0c8f6a4fae56b2ed6014"
+  }
+ },
+ "textpack, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….textpack",
+  "files": {
+   "assets/chart-2.png": "4c4b6a3be1314ab86138",
+   "assets/chart-3.png": "4c4b6a3be1314ab86138",
+   "assets/chart.png": "4c4b6a3be1314ab86138",
+   "assets/noext": "4c4b6a3be1314ab86138",
+   "assets/noext-2": "4c4b6a3be1314ab86138",
+   "info.json": "81ec5283a9ba9a74a4f3",
+   "text.md": "50cd3ae8e90bc0bf04aa"
+  }
+ },
+ "textpack, a document of one empty section": {
+  "filename": "Book.textpack",
+  "files": {
+   "info.json": "81ec5283a9ba9a74a4f3",
+   "text.md": "4442373195e0c38e7050"
+  }
+ },
+ "logseq, the handbook": {
+  "filename": "The Tally Handbook.logseq.zip",
+  "files": {
+   "The Tally Handbook/assets/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "The Tally Handbook/assets/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "The Tally Handbook/assets/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "The Tally Handbook/assets/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "The Tally Handbook/pages/The Tally Handbook.md": "4c06c72d4200c3612a81",
+   "The Tally Handbook/pages/The Tally Handbook___01 Understanding Tallies - The Tally Handbook.md": "10fbb4791e412d28093f",
+   "The Tally Handbook/pages/The Tally Handbook___02 What Is a Tally- - The Tally Handbook.md": "e863ee8e54f746c4762a",
+   "The Tally Handbook/pages/The Tally Handbook___03 Counting and Borrowing - The Tally Handbook.md": "1d1aaebd1c4629ee4f47",
+   "The Tally Handbook/pages/The Tally Handbook___04 The Window Type - The Tally Handbook.md": "4b1b2632bc2828cbfb6c",
+   "The Tally Handbook/pages/The Tally Handbook___05 Method Syntax - The Tally Handbook.md": "c4dd648526e11fb2d72a",
+   "The Tally Handbook/pages/The Tally Handbook___06 Storing Labels as UTF-8 Text.md": "edcc72bb8db12348e6ca",
+   "The Tally Handbook/pages/The Tally Handbook___07 How Long a Count Lives.md": "05c972b5ebb2fab4741f",
+   "The Tally Handbook/pages/The Tally Handbook___08 Merging Tallies with the Add Trait.md": "6120ff4f3d68cc588dcc"
+  }
+ },
+ "logseq, the tutorials": {
+  "filename": "Tutorials- a -set-.logseq.zip",
+  "files": {
+   "Tutorials- a -set-/assets/Images/0d7b14d39311b487.png": "9dc3357747778288e197",
+   "Tutorials- a -set-/assets/Images/1aa9a0edb1bb0bbb.webp": "f0ed8a2e67661becc94c",
+   "Tutorials- a -set-/assets/Images/3c8317cb28bff324.png": "3e3466b5afce0b9cb9f7",
+   "Tutorials- a -set-/assets/Images/75a0bd8465b75ef3.png": "cb76e486f484e367180a",
+   "Tutorials- a -set-/assets/Images/832a78f30530d7db.jpg": "a452733e30c8a291bbde",
+   "Tutorials- a -set-/assets/Images/86cd9f22ea4a8d1a.jpg": "aedb0c907066b2be479a",
+   "Tutorials- a -set-/assets/Images/b4da6aaccb8c097f.jpg": "7a2687591ca1dab1996a",
+   "Tutorials- a -set-/assets/Images/c1d4f07f5c844bbf.png": "938d750cb21bcd36bf7a",
+   "Tutorials- a -set-/assets/Images/c4f61109dd41470c.gif": "b7b5dd39932b2814fcd8",
+   "Tutorials- a -set-/assets/Images/cc37f2f2e552aaa6.png": "ef5302b6cbe0c8e95028",
+   "Tutorials- a -set-/assets/Images/e1578d370ef3e8c1.png": "4bfeb9637a90a35f79c2",
+   "Tutorials- a -set-/pages/Tutorials- a -set.md": "b1fe8612ab2ba4a04c90",
+   "Tutorials- a -set-/pages/Tutorials- a -set___01 Building a Metronome with Combine.md": "6718ac2000cf94e8b3b1",
+   "Tutorials- a -set-/pages/Tutorials- a -set___02 A Tree of Recipes in Swift.md": "6b0f0943ac2599d23c93",
+   "Tutorials- a -set-/pages/Tutorials- a -set___03 Pinning a Server Certificate.md": "5b18fb6564c8bc3c658d",
+   "Tutorials- a -set-/pages/Tutorials- a -set___04 A Document-Based Sketchbook.md": "6e397d6ff8bd47568b79",
+   "Tutorials- a -set-/pages/Tutorials- a -set___05 Reading Receipts with Vision.md": "41a73d0222da29f30514",
+   "Tutorials- a -set-/pages/Tutorials- a -set___06 Getting Started with Swift Packages.md": "2bed5ac67d54fd073d1a",
+   "Tutorials- a -set-/pages/Tutorials- a -set___07 Testing View Models.md": "f50de5b7e30ab6044c63",
+   "Tutorials- a -set-/pages/Tutorials- a -set___08 A First Look at File Providers.md": "401f605a8ce8c14b6634",
+   "Tutorials- a -set-/pages/Tutorials- a -set___09 Syncing Notes with CloudKit.md": "50583ba23bf06c31beb4",
+   "Tutorials- a -set-/pages/Tutorials- a -set___10 Drawing a Pie Chart.md": "c5ef7d13c1ce2d043f64"
+  }
+ },
+ "logseq, the formulas": {
+  "filename": "Formulas.logseq.zip",
+  "files": {
+   "Formulas/pages/Formulas.md": "d6303f5cfb8ccb8fe885",
+   "Formulas/pages/Formulas___01 A Note on Variance · Notes Example.md": "0dcfb62e505618629633",
+   "Formulas/pages/Formulas___02 Inside a Recurrent Cell · Notes Example.md": "bc9dd5035bba3eb6d85c",
+   "Formulas/pages/Formulas___03 Scoring Attention · Notes Example.md": "57c93a0a032fefa1deee",
+   "Formulas/pages/Formulas___04 Splitting a Batch Across Workers · Notes Example.md": "00a786a00717742005c2",
+   "Formulas/pages/Formulas___05 Harmonic mean - Notes Wiki.md": "1f1ef2771ef4cfec70f3"
+  }
+ },
+ "logseq, every kind of markup": {
+  "filename": "Every kind.logseq.zip",
+  "files": {
+   "Every kind/pages/Every kind.md": "51211d8d477ac4d7106a",
+   "Every kind/pages/Every kind___01 Every kind of content.md": "7471acb5accd622d75de"
+  }
+ },
+ "logseq, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.logseq.zip",
+  "files": {
+   "Ünïcode- a-b -c--/pages/Ünïcode- a-b -c.md": "0f3f6c2a838686fa5e5e",
+   "Ünïcode- a-b -c--/pages/Ünïcode- a-b -c___01 Ünïcode ΣΟΦΙΑΣ.md": "c357956215e92321d2b1"
+  }
+ },
+ "logseq, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….logseq.zip",
+  "files": {
+   "a-b- -Edge- - Book…/assets/Images/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/assets/Images/noext": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/assets/More/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/assets/Other/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/assets/X/noext": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book….md": "aca028d55d8cb8d4a712",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___01 Chapter.md": "4826ef2198f131ede1bd",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___02 Part 2.md": "601d7df67360cd0c9a91",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___03 Gone.md": "66870d77aa8846b69be5",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___04 Again.md": "ab26183e111da93eca2f",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___05 Mailto.md": "4d011464164125247f71"
+  }
+ },
+ "logseq, a document of one empty section": {
+  "filename": "Book.logseq.zip",
+  "files": {
+   "Book/pages/ReadKnit Book.md": "be0ee021bf4ad37475e2",
+   "Book/pages/ReadKnit Book___01 Only.md": "061b536cf175f56f6e3b"
+  }
+ },
+ "roam, the handbook": {
+  "filename": "The Tally Handbook.roam.json",
+  "files": {
+   "The Tally Handbook.roam.json": "f03f47ff71f3b64a6901"
+  }
+ },
+ "roam, the tutorials": {
+  "filename": "Tutorials- a -set-.roam.json",
+  "files": {
+   "Tutorials- a -set-.roam.json": "5d6dcab24ae4862d1044"
+  }
+ },
+ "roam, the formulas": {
+  "filename": "Formulas.roam.json",
+  "files": {
+   "Formulas.roam.json": "b80fa96494408ba5bdde"
+  }
+ },
+ "roam, every kind of markup": {
+  "filename": "Every kind.roam.json",
+  "files": {
+   "Every kind.roam.json": "800e1b2b2de7612458f4"
+  }
+ },
+ "roam, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.roam.json",
+  "files": {
+   "Ünïcode- a-b -c--.roam.json": "2984fd462c429bdd7ae0"
+  }
+ },
+ "roam, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….roam.json",
+  "files": {
+   "a-b- -Edge- - Book….roam.json": "afb6bc60ff3572f35024"
+  }
+ },
+ "roam, a document of one empty section": {
+  "filename": "Book.roam.json",
+  "files": {
+   "Book.roam.json": "d094a21fa3291719d4b1"
+  }
+ },
+ "notion, the handbook": {
+  "filename": "The Tally Handbook.notion.zip",
+  "files": {
+   "The Tally Handbook.md": "96233346ed6140597ca4",
+   "The Tally Handbook/01 Understanding Tallies - The Tally Handbook.md": "d5e2c439edd24c394768",
+   "The Tally Handbook/02 What Is a Tally- - The Tally Handbook.md": "455d7a126049a2ef7805",
+   "The Tally Handbook/03 Counting and Borrowing - The Tally Handbook.md": "0bca53e3990c39b36cb6",
+   "The Tally Handbook/04 The Window Type - The Tally Handbook.md": "6eef5cecf1d2ffd22407",
+   "The Tally Handbook/05 Method Syntax - The Tally Handbook.md": "ac9a4de36501242b4bd8",
+   "The Tally Handbook/06 Storing Labels as UTF-8 Text.md": "4cb3b23046e629f6e82d",
+   "The Tally Handbook/07 How Long a Count Lives.md": "341aceb81ec8aacfefec",
+   "The Tally Handbook/08 Merging Tallies with the Add Trait.md": "240b436f78d226f36186",
+   "The Tally Handbook/Chapters.csv": "617d1b5771910458b1a2",
+   "The Tally Handbook/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "The Tally Handbook/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "The Tally Handbook/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "The Tally Handbook/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942"
+  }
+ },
+ "notion, the tutorials": {
+  "filename": "Tutorials- a -set-.notion.zip",
+  "files": {
+   "Tutorials- a -set.md": "c70eac046c2295b91a37",
+   "Tutorials- a -set/01 Building a Metronome with Combine.md": "266b61382cd31607c0c6",
+   "Tutorials- a -set/02 A Tree of Recipes in Swift.md": "925894a11f1bc8950f1a",
+   "Tutorials- a -set/03 Pinning a Server Certificate.md": "bff9a996f70cafd515d0",
+   "Tutorials- a -set/04 A Document-Based Sketchbook.md": "f2c3d1c06e5085b492dc",
+   "Tutorials- a -set/05 Reading Receipts with Vision.md": "01eff3dbe538b43902b0",
+   "Tutorials- a -set/06 Getting Started with Swift Packages.md": "279eb68352592cb9f65e",
+   "Tutorials- a -set/07 Testing View Models.md": "3a15acf67f85dfbf7674",
+   "Tutorials- a -set/08 A First Look at File Providers.md": "e47a092d00618c893390",
+   "Tutorials- a -set/09 Syncing Notes with CloudKit.md": "4c1bedb4b8de65f44188",
+   "Tutorials- a -set/10 Drawing a Pie Chart.md": "04cde686a7cbf3852db9",
+   "Tutorials- a -set/Chapters.csv": "038e5bd2128c6335c94a",
+   "Tutorials- a -set/Images/0d7b14d39311b487.png": "9dc3357747778288e197",
+   "Tutorials- a -set/Images/1aa9a0edb1bb0bbb.webp": "f0ed8a2e67661becc94c",
+   "Tutorials- a -set/Images/3c8317cb28bff324.png": "3e3466b5afce0b9cb9f7",
+   "Tutorials- a -set/Images/75a0bd8465b75ef3.png": "cb76e486f484e367180a",
+   "Tutorials- a -set/Images/832a78f30530d7db.jpg": "a452733e30c8a291bbde",
+   "Tutorials- a -set/Images/86cd9f22ea4a8d1a.jpg": "aedb0c907066b2be479a",
+   "Tutorials- a -set/Images/b4da6aaccb8c097f.jpg": "7a2687591ca1dab1996a",
+   "Tutorials- a -set/Images/c1d4f07f5c844bbf.png": "938d750cb21bcd36bf7a",
+   "Tutorials- a -set/Images/c4f61109dd41470c.gif": "b7b5dd39932b2814fcd8",
+   "Tutorials- a -set/Images/cc37f2f2e552aaa6.png": "ef5302b6cbe0c8e95028",
+   "Tutorials- a -set/Images/e1578d370ef3e8c1.png": "4bfeb9637a90a35f79c2"
+  }
+ },
+ "notion, the formulas": {
+  "filename": "Formulas.notion.zip",
+  "files": {
+   "Formulas.md": "428edc2771f841c57f6f",
+   "Formulas/01 A Note on Variance · Notes Example.md": "69fabf8f9bec79de23f5",
+   "Formulas/02 Inside a Recurrent Cell · Notes Example.md": "938c23cd288640244a07",
+   "Formulas/03 Scoring Attention · Notes Example.md": "5883b8c960045f9849ff",
+   "Formulas/04 Splitting a Batch Across Workers · Notes Example.md": "0881bd3980848a30fc72",
+   "Formulas/05 Harmonic mean - Notes Wiki.md": "1497f30c027975f84c5a",
+   "Formulas/Chapters.csv": "812db1dd1e3df16c48b6"
+  }
+ },
+ "notion, every kind of markup": {
+  "filename": "Every kind.notion.zip",
+  "files": {
+   "Every kind.md": "0938ba28a5db3959e543",
+   "Every kind/01 Every kind of content.md": "c5525b2079d933840d28",
+   "Every kind/Chapters.csv": "6de1be93d2475e26711f"
+  }
+ },
+ "notion, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.notion.zip",
+  "files": {
+   "Ünïcode- a-b -c.md": "045bbbf49b54f6057b06",
+   "Ünïcode- a-b -c/01 Ünïcode ΣΟΦΙΑΣ.md": "64cd6e8a6daa5d343aaf",
+   "Ünïcode- a-b -c/Chapters.csv": "da1926aa9d77729513cf"
+  }
+ },
+ "notion, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….notion.zip",
+  "files": {
+   "a-b- -Edge- - Book….md": "339ce79e47e46be3d2db",
+   "a-b- -Edge- - Book…/01 Chapter.md": "6fa4a4a658d74137106e",
+   "a-b- -Edge- - Book…/01 Chapter/02 Part 2.md": "e6e897ce58a9684b5269",
+   "a-b- -Edge- - Book…/03 Gone.md": "e201a93aebc8d5f58b47",
+   "a-b- -Edge- - Book…/04 Again.md": "7c9ff13cfc8d1930834b",
+   "a-b- -Edge- - Book…/05 Mailto.md": "3bd822726901b944c44a",
+   "a-b- -Edge- - Book…/Chapters.csv": "beeef05643a87554aedd",
+   "a-b- -Edge- - Book…/Images/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/Images/noext": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/More/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/Other/chart.png": "4c4b6a3be1314ab86138",
+   "a-b- -Edge- - Book…/X/noext": "4c4b6a3be1314ab86138"
+  }
+ },
+ "notion, a document of one empty section": {
+  "filename": "Book.notion.zip",
+  "files": {
+   "ReadKnit Book.md": "d81720a07b47b321d8fa",
+   "ReadKnit Book/01 Only.md": "14f1a4435c90e0270f34",
+   "ReadKnit Book/Chapters.csv": "ee9413eaec27a6d312dc"
+  }
+ },
+ "html, the handbook": {
+  "filename": "The Tally Handbook.html",
+  "files": {
+   "The Tally Handbook.html": "caf111af01baf3f16669"
+  }
+ },
+ "html, the tutorials": {
+  "filename": "Tutorials- a -set-.html",
+  "files": {
+   "Tutorials- a -set-.html": "d2019e59df030d56c37f"
+  }
+ },
+ "html, the formulas": {
+  "filename": "Formulas.html",
+  "files": {
+   "Formulas.html": "c3a20051085787cbbce5"
+  }
+ },
+ "html, every kind of markup": {
+  "filename": "Every kind.html",
+  "files": {
+   "Every kind.html": "507846610741e8b21039"
+  }
+ },
+ "html, a page of every script": {
+  "filename": "Ünïcode- a-b -c--.html",
+  "files": {
+   "Ünïcode- a-b -c--.html": "bdd32c0e0d5ebc815a9b"
+  }
+ },
+ "html, a document of edge cases": {
+  "filename": "a-b- -Edge- - Book….html",
+  "files": {
+   "a-b- -Edge- - Book….html": "8e02e1ee3a7a44afa5ae"
+  }
+ },
+ "html, a document of one empty section": {
+  "filename": "Book.html",
+  "files": {
+   "Book.html": "c20d076f61541aba826c"
+  }
+ },
+ "together: epub, markdown, jsonl, chunks, obsidian, textpack, logseq, roam, notion, html": {
+  "filename": "The Tally Handbook-all-formats.zip",
+  "files": {
+   "cloud-docs/The Tally Handbook.html": "caf111af01baf3f16669",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook.md": "96233346ed6140597ca4",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/01 Understanding Tallies - The Tally Handbook.md": "d5e2c439edd24c394768",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/02 What Is a Tally- - The Tally Handbook.md": "455d7a126049a2ef7805",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/03 Counting and Borrowing - The Tally Handbook.md": "0bca53e3990c39b36cb6",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/04 The Window Type - The Tally Handbook.md": "6eef5cecf1d2ffd22407",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/05 Method Syntax - The Tally Handbook.md": "ac9a4de36501242b4bd8",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/06 Storing Labels as UTF-8 Text.md": "4cb3b23046e629f6e82d",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/07 How Long a Count Lives.md": "341aceb81ec8aacfefec",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/08 Merging Tallies with the Add Trait.md": "240b436f78d226f36186",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Chapters.csv": "617d1b5771910458b1a2",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "embedding/The Tally Handbook.chunks.jsonl": "edd88e0fd6095fbaa918",
+   "embedding/The Tally Handbook.jsonl": "12a01eab17ffd5d23d57",
+   "pkb/The Tally Handbook.roam.json": "f03f47ff71f3b64a6901",
+   "pkb/The Tally Handbook.textpack > assets/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "pkb/The Tally Handbook.textpack > assets/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "pkb/The Tally Handbook.textpack > assets/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "pkb/The Tally Handbook.textpack > assets/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "pkb/The Tally Handbook.textpack > info.json": "45f42d76a1c00eb0573b",
+   "pkb/The Tally Handbook.textpack > text.md": "1a288548f898e98668a2",
+   "pkb/logseq/assets/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "pkb/logseq/assets/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "pkb/logseq/assets/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "pkb/logseq/assets/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "pkb/logseq/pages/The Tally Handbook.md": "4c06c72d4200c3612a81",
+   "pkb/logseq/pages/The Tally Handbook___01 Understanding Tallies - The Tally Handbook.md": "10fbb4791e412d28093f",
+   "pkb/logseq/pages/The Tally Handbook___02 What Is a Tally- - The Tally Handbook.md": "e863ee8e54f746c4762a",
+   "pkb/logseq/pages/The Tally Handbook___03 Counting and Borrowing - The Tally Handbook.md": "1d1aaebd1c4629ee4f47",
+   "pkb/logseq/pages/The Tally Handbook___04 The Window Type - The Tally Handbook.md": "4b1b2632bc2828cbfb6c",
+   "pkb/logseq/pages/The Tally Handbook___05 Method Syntax - The Tally Handbook.md": "c4dd648526e11fb2d72a",
+   "pkb/logseq/pages/The Tally Handbook___06 Storing Labels as UTF-8 Text.md": "edcc72bb8db12348e6ca",
+   "pkb/logseq/pages/The Tally Handbook___07 How Long a Count Lives.md": "05c972b5ebb2fab4741f",
+   "pkb/logseq/pages/The Tally Handbook___08 Merging Tallies with the Add Trait.md": "6120ff4f3d68cc588dcc",
+   "pkb/obsidian/01 Understanding Tallies - The Tally Handbook.md": "19388120dcb3a1e76d7d",
+   "pkb/obsidian/02 What Is a Tally- - The Tally Handbook.md": "3ccf600a2947f0d29c75",
+   "pkb/obsidian/03 Counting and Borrowing - The Tally Handbook.md": "98756be4823d9f7985e7",
+   "pkb/obsidian/04 The Window Type - The Tally Handbook.md": "5d1f50fa0be6c50eb4ed",
+   "pkb/obsidian/05 Method Syntax - The Tally Handbook.md": "7800161faa1d111f52c8",
+   "pkb/obsidian/06 Storing Labels as UTF-8 Text.md": "7d74e5b7742e6b7f690d",
+   "pkb/obsidian/07 How Long a Count Lives.md": "de124866d3e7aae51594",
+   "pkb/obsidian/08 Merging Tallies with the Add Trait.md": "ab0562e54271a99abfee",
+   "pkb/obsidian/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "pkb/obsidian/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "pkb/obsidian/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "pkb/obsidian/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "pkb/obsidian/_Index.md": "ec45aeb662f60055a545",
+   "reading/The Tally Handbook.epub > Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "reading/The Tally Handbook.epub > Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "reading/The Tally Handbook.epub > Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "reading/The Tally Handbook.epub > Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "reading/The Tally Handbook.epub > META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "reading/The Tally Handbook.epub > Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "reading/The Tally Handbook.epub > Styles/reader.css": "02dc428c12629b0a6439",
+   "reading/The Tally Handbook.epub > Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
+   "reading/The Tally Handbook.epub > Texts/file-2.html": "1a3a308e24684825780f",
+   "reading/The Tally Handbook.epub > Texts/file-3.html": "334e94a99acc3f6212b7",
+   "reading/The Tally Handbook.epub > Texts/file-4.html": "53aff5abe05fc9e3dbd7",
+   "reading/The Tally Handbook.epub > Texts/file-5.html": "cab9e79ca7b834079cda",
+   "reading/The Tally Handbook.epub > Texts/file-6.html": "af79876f7ed9966ce842",
+   "reading/The Tally Handbook.epub > Texts/file-7.html": "49191006b0ebdd9445fc",
+   "reading/The Tally Handbook.epub > Texts/file-8.html": "937d3bfd539de1465fd9",
+   "reading/The Tally Handbook.epub > content.opf": "be35fbda5b244f23079d",
+   "reading/The Tally Handbook.epub > cover.png": "26ad7467a54fb3408b1a",
+   "reading/The Tally Handbook.epub > mimetype": "e468e350d1143eb648f6",
+   "reading/The Tally Handbook.epub > nav.xhtml": "509b4ffc3ec7a6093149",
+   "reading/The Tally Handbook.epub > toc.ncx": "6cc9d480930b901102c7",
+   "reading/markdown/01-understanding-tallies-the-tally-handbook.md": "21bdef6b0a68ec63220f",
+   "reading/markdown/02-what-is-a-tally-the-tally-handbook.md": "894646eb0e708941fc47",
+   "reading/markdown/03-counting-and-borrowing-the-tally-handbook.md": "91aaef270ddae147d43a",
+   "reading/markdown/04-the-window-type-the-tally-handbook.md": "fbdf99f039516403f914",
+   "reading/markdown/05-method-syntax-the-tally-handbook.md": "92899a229b6f10ef0127",
+   "reading/markdown/06-storing-labels-as-utf-8-text.md": "9e807c0199756865996a",
+   "reading/markdown/07-how-long-a-count-lives.md": "b440e462905e37044692",
+   "reading/markdown/08-merging-tallies-with-the-add-trait.md": "1953190027f68dff414e",
+   "reading/markdown/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "reading/markdown/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "reading/markdown/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "reading/markdown/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "reading/markdown/README.md": "524d2db14530fd1bd245"
+  }
+ },
+ "together: epub, obsidian, chunks": {
+  "filename": "The Tally Handbook-export.zip",
+  "files": {
+   "embedding/The Tally Handbook.chunks.jsonl": "edd88e0fd6095fbaa918",
+   "pkb/obsidian/01 Understanding Tallies - The Tally Handbook.md": "19388120dcb3a1e76d7d",
+   "pkb/obsidian/02 What Is a Tally- - The Tally Handbook.md": "3ccf600a2947f0d29c75",
+   "pkb/obsidian/03 Counting and Borrowing - The Tally Handbook.md": "98756be4823d9f7985e7",
+   "pkb/obsidian/04 The Window Type - The Tally Handbook.md": "5d1f50fa0be6c50eb4ed",
+   "pkb/obsidian/05 Method Syntax - The Tally Handbook.md": "7800161faa1d111f52c8",
+   "pkb/obsidian/06 Storing Labels as UTF-8 Text.md": "7d74e5b7742e6b7f690d",
+   "pkb/obsidian/07 How Long a Count Lives.md": "de124866d3e7aae51594",
+   "pkb/obsidian/08 Merging Tallies with the Add Trait.md": "ab0562e54271a99abfee",
+   "pkb/obsidian/Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "pkb/obsidian/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "pkb/obsidian/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "pkb/obsidian/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "pkb/obsidian/_Index.md": "ec45aeb662f60055a545",
+   "reading/The Tally Handbook.epub > Images/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
+   "reading/The Tally Handbook.epub > Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
+   "reading/The Tally Handbook.epub > Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
+   "reading/The Tally Handbook.epub > Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
+   "reading/The Tally Handbook.epub > META-INF/container.xml": "2c4ac940a2259acfcfb2",
+   "reading/The Tally Handbook.epub > Styles/book_stylesheet.css": "6355fd93af457f90dbad",
+   "reading/The Tally Handbook.epub > Styles/reader.css": "02dc428c12629b0a6439",
+   "reading/The Tally Handbook.epub > Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
+   "reading/The Tally Handbook.epub > Texts/file-2.html": "1a3a308e24684825780f",
+   "reading/The Tally Handbook.epub > Texts/file-3.html": "334e94a99acc3f6212b7",
+   "reading/The Tally Handbook.epub > Texts/file-4.html": "53aff5abe05fc9e3dbd7",
+   "reading/The Tally Handbook.epub > Texts/file-5.html": "cab9e79ca7b834079cda",
+   "reading/The Tally Handbook.epub > Texts/file-6.html": "af79876f7ed9966ce842",
+   "reading/The Tally Handbook.epub > Texts/file-7.html": "49191006b0ebdd9445fc",
+   "reading/The Tally Handbook.epub > Texts/file-8.html": "937d3bfd539de1465fd9",
+   "reading/The Tally Handbook.epub > content.opf": "be35fbda5b244f23079d",
+   "reading/The Tally Handbook.epub > cover.png": "26ad7467a54fb3408b1a",
+   "reading/The Tally Handbook.epub > mimetype": "e468e350d1143eb648f6",
+   "reading/The Tally Handbook.epub > nav.xhtml": "509b4ffc3ec7a6093149",
+   "reading/The Tally Handbook.epub > toc.ncx": "6cc9d480930b901102c7"
+  }
+ }
+}
