@@ -1,11 +1,8 @@
-// Creates a zip of files, each stored without compression. The exports of
-// several books are saved together in this format. The engine zips what
-// the plugins write for one book, but it has no call that zips the exports
-// of several books. Most of those exports are already archives, so nothing
-// is compressed again here.
+// Uncompressed ZIP writer used when bundling multiple books into one download.
+// The engine zips multi-file output for a single book, but batch multi-book
+// exports are assembled here without re-compressing already-archived files.
 
-/** The CRC-32 table: the checksum of each byte value, as the zip format
- * defines it. */
+/** Standard ZIP CRC-32 lookup table. */
 const CRC = Uint32Array.from({ length: 256 }, (_, byte) => {
   let value = byte;
   for (let bit = 0; bit < 8; bit += 1) {
@@ -22,9 +19,8 @@ function crcOf(bytes) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
-/** Returns `name`, or `name (2)`, `name (3)`… (the number goes before the
- * extension): the first of these that is not in `taken`. The returned name
- * is added to `taken`. */
+/** Deduplicates `name` against `taken` by appending ` (2)`, ` (3)`, etc.
+ * before the extension, then records the chosen name in `taken`. */
 function named(name, taken) {
   const dot = name.lastIndexOf('.');
   const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
@@ -36,8 +32,7 @@ function named(name, taken) {
   return free;
 }
 
-/** Returns the bytes of a header's fields, little-endian. Each field is
- * `[size in bytes, value]`. */
+/** Encodes `[byteWidth, value]` header fields as little-endian bytes. */
 function fields(...values) {
   const bytes = new Uint8Array(values.reduce((length, [size]) => length + size, 0));
   const view = new DataView(bytes.buffer);
@@ -53,9 +48,8 @@ function fields(...values) {
   return bytes;
 }
 
-/** Returns a zip of `files` (`[[name, bytes]]`) as bytes. Each file is
- * stored without compression, with its name in UTF-8. Files with the same
- * name are distinguished by a number. */
+/** Bundles `[name, bytes]` pairs into an uncompressed UTF-8 ZIP archive,
+ * deduplicating conflicting filenames with numeric suffixes. */
 export function zipOf(files) {
   const now = new Date();
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
@@ -67,7 +61,7 @@ export function zipOf(files) {
   for (const [name, data] of files) {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const path = new TextEncoder().encode(named(name, taken));
-    // Version 2.0, UTF-8 names, stored; then the time and date, the checksum, the sizes, and the name's length.
+    // Version 2.0, UTF-8 flag, STORE method, DOS time/date, CRC-32, sizes, filename length, extra length.
     const about = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, date], [4, crcOf(bytes)], [4, bytes.length], [4, bytes.length], [2, path.length], [2, 0]];
     parts.push(fields([4, 0x04034b50], ...about), path, bytes);
     directory.push(fields([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]), path);

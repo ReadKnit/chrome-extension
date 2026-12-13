@@ -1,12 +1,11 @@
-// The page's context menu: the actions for the item that was right-clicked.
-// Only one menu is open at a time. It closes on a click elsewhere, Escape,
-// the window losing focus (a click in the preview's frame), scrolling or
-// resizing. Up and Down move through its items.
+// Shared context menu for right-clicked items. Only one menu stays open at a
+// time; it closes on clicks outside, Escape, window blur (such as clicking
+// inside the preview iframe), scrolling, or resizing. Arrow Up/Down navigate items.
 
 import { h, fill } from './dom.js';
 
-/** A menu item is `{ label, act, disabled, title, destructive }`.
- * `SEPARATOR` goes between groups of items. */
+/** Menu item shape: `{ label, act, disabled, title, destructive }`.
+ * Insert `SEPARATOR` between groups of items. */
 export const SEPARATOR = 'separator';
 
 class Menu {
@@ -24,7 +23,7 @@ class Menu {
     return !this.element.hidden;
   }
 
-  /** Opens the menu with `items`, named `name`, at the point `x`, `y`. */
+  /** Opens the menu with `items` and accessible label `name` at `(x, y)`. */
   open(items, { name = 'Menu', x = 0, y = 0 } = {}) {
     this.close();
     this.element.setAttribute('aria-label', name);
@@ -66,5 +65,5 @@ class Menu {
   }
 }
 
-/** The page's menu. */
+/** Shared page context menu instance. */
 export const menu = new Menu();

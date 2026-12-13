@@ -1,28 +1,19 @@
-// The page where plugins run: the extension's sandboxed page (the
-// manifest's `sandbox`), in a frame of the engine's document
-// (plugin-host.js). It has its own origin. Its content security policy
-// lets it run a plugin's script and access nothing else: no network, no
-// extension API, and none of the extension's storage. The engine's document
-// asks it questions: a plugin's description of itself, or its rendering of
-// a book. Each question is answered by a separate worker, which runs the
-// plugin's script from scratch. The worker is terminated when it takes too
-// long, so a plugin that never returns blocks nothing.
+// Sandboxed iframe page (`manifest.json` `sandbox`) hosted by `plugin-host.js`.
+// Runs on an opaque origin with a strict CSP allowing script evaluation inside
+// blob Web Workers but blocking network requests, extension APIs, and storage.
+// Each `describe` or `render` call runs in a fresh Web Worker with a hard
+// timeout so hung plugins can never stall the extension.
 //
-// A plugin renders according to ReadKnit's contract (`ReadKnitPlugin`):
-// `render(document, capabilities, output)`. It receives the book as the
-// library stores it, the assets the user approved for it (downloaded by the
-// extension, as data), and an output whose writes go back to the engine.
+// Plugins follow the `ReadKnitPlugin` contract (`render(document, capabilities,
+// output)`), receiving the book document, approved assets as data, and an
+// output collector whose files are sent back to the engine.
 
-/** The time a plugin may take, in ms: to describe itself, and to render a book. */
+/** Execution timeouts in milliseconds for `describe` and `render`. */
 const TIME = { describe: 5_000, render: 60_000 };
 
-/** The worker's code. A plugin's script is the body of a function of
- * `module`, `exports` and `require`, which sets `module.exports`. So is
- * each module of the library that the extension provides to plugins
- * (`library`, scripts by name, which arrive with the question).
- * `require("readknit/<name>")` returns a module of the library, which is
- * run once. `require("readknit-chrome")` returns what the extension itself
- * provides to a plugin when it renders (`extension`). */
+/** Worker entry point serialized into a blob script. Evaluates plugins and
+ * shared `readknit/*` modules inside a CommonJS wrapper `(module, exports,
+ * require)`, and exposes `readknit-chrome` during `render`. */
 function runner() {
   let library = {};
   const modules = new Map();
@@ -34,7 +25,7 @@ function runner() {
   function require(name) {
     if (!modules.has(name)) {
       if (!Object.prototype.hasOwnProperty.call(library, name)) {
-        throw new Error(`ReadKnit provides plugins no module ${JSON.stringify(name)}`);
+        throw new Error(`Unknown ReadKnit plugin module ${JSON.stringify(name)}`);
       }
       modules.set(name, load(library[name]));
     }
@@ -48,17 +39,17 @@ function runner() {
       }
       const plugin = load(source);
       if (typeof plugin?.metadata !== 'object' || plugin.metadata === null || typeof plugin.render !== 'function') {
-        throw new Error('the script sets no plugin: a plugin sets module.exports to its metadata and its render function');
+        throw new Error('Script does not export a valid plugin (expected module.exports = { metadata, render })');
       }
       if (ask === 'describe') {
-        // The plugin may or may not export a manifest for this extension.
+        // Return engine metadata alongside the optional Chrome extension manifest.
         postMessage({ value: { metadata: plugin.metadata, chrome: plugin.chrome ?? null } });
         return;
       }
       const capabilities = {
         downloader(id) {
           if (!Object.prototype.hasOwnProperty.call(assets, id)) {
-            throw new Error(`The plugin depends on no ${JSON.stringify(id)}`);
+            throw new Error(`Plugin did not declare asset dependency ${JSON.stringify(id)}`);
           }
           return { download: () => assets[id].slice() };
         },
@@ -78,7 +69,7 @@ function runner() {
 
 const script = URL.createObjectURL(new Blob([`(${runner})()`], { type: 'text/javascript' }));
 
-/** Returns the answer to `question`, `{value}` or `{error}`, from a separate worker. */
+/** Runs a single `describe` or `render` request in an isolated worker with timeout. */
 function answer({ ask, source, document, assets, extension, library }) {
   const worker = new Worker(script);
   return new Promise((resolve) => {
@@ -88,13 +79,13 @@ function answer({ ask, source, document, assets, extension, library }) {
       resolve(reply);
     };
     const timer = setTimeout(
-      () => done({ error: `${ask === 'describe' ? 'its script' : 'it'} didn't finish in ${TIME[ask] / 1000} s` }),
+      () => done({ error: `${ask === 'describe' ? 'Plugin script' : 'Plugin'} timed out after ${TIME[ask] / 1000} s` }),
       TIME[ask],
     );
     worker.onmessage = ({ data }) => done(data);
     worker.onerror = (event) => {
       event.preventDefault();
-      done({ error: event.message || 'it failed' });
+      done({ error: event.message || 'Plugin execution failed' });
     };
     worker.postMessage({ ask, source, document, assets, extension, library });
   });

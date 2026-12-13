@@ -1,10 +1,8 @@
 #!/bin/bash
-# Packages the extension for the Chrome Web Store. It zips extension/, with
-# the engine installed (scripts/fetch_engine.sh) and the plugins that ship
-# with it (scripts/fetch_plugins.sh), as dist/readknit-<version>.zip. The
-# version is the manifest's. The zip includes the license, the notices, and
-# the licenses of the engine's dependencies, as the engine's package
-# provides them.
+# Packages extension/ (with the installed WebAssembly engine and built-in
+# plugins) into dist/readknit-<version>.zip for the Chrome Web Store, using the
+# version from manifest.json. Also bundles LICENSE and the engine's
+# THIRD-PARTY-LICENSES.md.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,8 +22,8 @@ rm -f "${zip}"
 zip -qr "${zip}" . -x '.DS_Store' -x '*/.DS_Store'
 licenses="${root}/node_modules/rknit-wasm/THIRD-PARTY-LICENSES.md"
 if [ ! -f "${licenses}" ]; then
-  echo "The engine installed carries no THIRD-PARTY-LICENSES.md: install one that does (scripts/fetch_engine.sh)" >&2
+  echo "The installed engine package is missing THIRD-PARTY-LICENSES.md; re-run scripts/fetch_engine.sh" >&2
   exit 1
 fi
-(cd "${root}" && zip -q "${zip}" LICENSE NOTICE.md && zip -qj "${zip}" "${licenses}")
+(cd "${root}" && zip -q "${zip}" LICENSE && zip -qj "${zip}" "${licenses}")
 echo "Packed dist/readknit-${version}.zip"

@@ -1,15 +1,5 @@
-// Settings, in a window with a pane for each tab:
-// - Content Updates: how often the books' sources are checked for new pages
-//   by default, the sites excluded from that, and each site's default CSS.
-//   Under Advanced are the resets: ReadKnit's settings, its books, or
-//   everything.
-// - MCP: how an assistant accesses the books. It has the library shared
-//   with ReadKnit on this computer, and the command its MCP client runs.
-// - Plugins: the export formats written by others. A plugin is added from
-//   its script once its dependencies are approved, and can be enabled,
-//   disabled and removed.
-// This file also has the dialogs for a book's own settings: its title and
-// author, its Custom CSS, and how often its source is checked.
+// Settings dialog (Content Updates, MCP, Plugins, plus Debugging on unpacked
+// builds) and per-book settings dialogs (Details, Custom CSS, Watch for New Pages).
 
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
@@ -24,16 +14,15 @@ import { engine } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
 import { PLUGINS_REPOSITORY, PLUGINS_UPDATE, providedPlugins } from './plugin-repository.js';
 
-/** The tooltip of the Settings button, wherever the button is. */
-export const SETTINGS_TITLE = 'Settings: an assistant\'s way to the books over MCP, how sources are watched and styled, and plugins';
+/** Tooltip for the Settings toolbar button. */
+export const SETTINGS_TITLE = 'Settings: content updates, MCP library sharing, and export plugins';
 
-/** The later version of ReadKnit's plugins that is available to install, if
- * any. While there is one, the buttons that open Settings are marked, and
- * their tooltips say so. */
+/** Pending update for ReadKnit's built-in plugins, if any. While an update is
+ * available, Settings buttons show a badge and mention the new version. */
 let available = null;
 function mark(button) {
   button.classList.toggle('marked', Boolean(available));
-  button.title = available ? `${SETTINGS_TITLE}. Version ${available.version} of ReadKnit's plugins is available` : SETTINGS_TITLE;
+  button.title = available ? `${SETTINGS_TITLE}. Version ${available.version} of ReadKnit's plugins is available.` : SETTINGS_TITLE;
 }
 function marked(record) {
   available = record?.available ?? null;
@@ -46,20 +35,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-/** Returns `button`, which opens Settings, registered to be marked when an
- * update is available. */
+/** Registers a Settings button to display an update badge whenever a built-in
+ * plugin update is available. */
 export function markingUpdates(button) {
   button.dataset.opens = 'settings';
   mark(button);
   return button;
 }
 
-/** Returns a time formatted for the user: "8 Dec 2026, 23:00". */
+/** Formats a Unix timestamp (seconds) for display (for example, "Dec 8, 2026, 11:00 PM"). */
 const when = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Returns a field for how often something is checked: a number of hours
- * or days. `value()` returns the hours, or throws the reason the field has
- * no valid value. */
+/** Builds a numeric + unit (hours/days) interval input; `value()` returns total
+ * hours or throws a validation error. */
 function intervalField(hours, name) {
   const inDays = !hours || hours % 24 === 0;
   const amount = h('input.interval-amount', {
@@ -78,17 +66,16 @@ function intervalField(hours, name) {
       const n = Number(amount.value);
       if (!Number.isInteger(n) || n < 1) {
         amount.focus();
-        throw new Error(`${name}: enter a whole number of ${unit.selectedOptions[0].text}, 1 or more.`);
+        throw new Error(`${name}: enter a whole number of ${unit.selectedOptions[0].text} (1 or more).`);
       }
       return n * Number(unit.value);
     },
   };
 }
 
-// The Sources pane
+// Content Updates pane
 
-/** Returns an editable list of sites, to which the user adds a site by
- * typing it. `sites()` returns the list. */
+/** Builds an editable domain list (used for muted sources). */
 function siteList(sites, { addLabel, removeLabel, suggestions }) {
   const list = h('ul.site-list');
   const field = h('input', { placeholder: 'example.com', list: suggestions.id, 'aria-label': addLabel });
@@ -101,7 +88,7 @@ function siteList(sites, { addLabel, removeLabel, suggestions }) {
     const site = siteOfAddress(field.value);
     message.hidden = Boolean(site);
     if (!site) {
-      message.textContent = 'Enter a site, as example.com or an address on it.';
+      message.textContent = 'Enter a domain such as example.com, or a URL on that site.';
       return;
     }
     if (!sites.includes(site)) {
@@ -124,8 +111,7 @@ function siteList(sites, { addLabel, removeLabel, suggestions }) {
   };
 }
 
-/** Returns the editor of each site's default CSS. `css()` returns
- * `{ site: css }`, or throws the reason it cannot be saved. */
+/** Builds the per-site CSS editor; `css()` validates entries and returns `{ [site]: css }`. */
 function siteStyles(css, suggestions) {
   const entries = h('div.site-styles');
   const add = (site = '', text = '') => {
@@ -150,11 +136,11 @@ function siteStyles(css, suggestions) {
         const site = siteOfAddress(siteField.value);
         if (!site) {
           siteField.focus();
-          throw new Error(`Site Styles: “${siteField.value}” is not a site; enter one as example.com.`);
+          throw new Error(`Site Styles: “${siteField.value}” is not a valid site. Enter a domain such as example.com.`);
         }
         if (site in kept) {
           siteField.focus();
-          throw new Error(`Site Styles: ${site} is there twice; keep its CSS in one place.`);
+          throw new Error(`Site Styles: ${site} is listed more than once. Combine its CSS into a single entry.`);
         }
         if (editor.value.trim()) {
           kept[site] = editor.value;
@@ -165,19 +151,17 @@ function siteStyles(css, suggestions) {
   };
 }
 
-// Advanced
+// Advanced reset actions
 
-/** Returns the resets, under Content Updates: restore ReadKnit's settings
- * to their defaults, delete its books, or restore everything to its state
- * at installation. Each asks for confirmation before it runs. The page is
- * reloaded afterwards, so that it shows what is actually stored. */
+/** Builds the confirmed reset actions under Content Updates (Reset All Settings,
+ * Delete All Content, Reset Everything), reloading the page on completion. */
 function advanced() {
   const message = h('p.error', { hidden: true });
   const action = (label, { asks, does, destructive = false }) => {
     const button = h(destructive ? 'button.destructive' : 'button', {
       type: 'button',
       onclick: async () => {
-        // The shared library's books are deleted too. The confirmation says so.
+        // Warn explicitly when library sharing is active because shared books are also deleted.
         if (!confirm(await asks())) {
           return;
         }
@@ -195,33 +179,33 @@ function advanced() {
     }, label);
     return button;
   };
-  /** Deletes the books. If some books of a shared library could not be deleted, throws after the rest is done. */
+  /** Deletes all books (and optional browser data), throwing if shared-library deletion fails. */
   const deleteAll = async (everything, then = async () => {}) => {
     const { failed } = await engine('deleteAll', { everything });
     await forgetBooks();
     await then();
     if (failed) {
-      throw new Error(`the rest is done, but the books of ReadKnit's library on this computer couldn't be deleted (${failed}). Read this page again to go on.`);
+      throw new Error(`${everything ? 'Browser data was cleared, ' : 'The browser library was cleared, '}but books in ReadKnit's local library on this computer couldn't be deleted (${failed}). Reload this page to continue.`);
     }
   };
   const resetSettings = async () => {
     await resetWatching();
     await resetPluginOptions();
-    // What every page stores about its use: the number of parallel downloads,
-    // the formats last exported, and how a book is shown and read aloud.
+    // Clear page-level UI state: concurrent download limit, export format selection,
+    // Reading Tools preferences, and Speak voice/speed.
     localStorage.clear();
   };
-  const books = async () => (await isLibraryShared()
-    ? 'every book, those of ReadKnit\'s library on this computer too, which the Mac app and rknit also work on'
-    : 'every book in the library');
+  const sharedWarning = async () => (await isLibraryShared()
+    ? '\n\nYour library is shared, so books in ReadKnit\'s local library on this computer (used by the Mac app and rknit) will also be deleted.'
+    : '');
   return [
     h('h3', {}, 'Advanced'),
     h('div.reset-row',
       h('div', {},
         h('strong', {}, 'Reset All Settings'),
-        h('p.meta', {}, 'Sets back how often sources are checked (the default, each book\'s own interval and the muted sources), what you set of the export formats\' options, how many downloads run at once, and how books are shown and read aloud. Your books, your CSS and your plugins stay.')),
+        h('p.meta', {}, 'Restores defaults for source watch schedules, muted sites, export format options, concurrent downloads, reading tools, and Speak settings. Keeps your books, custom CSS, and plugins.')),
       action('Reset All Settings', {
-        asks: async () => 'Reset all settings to how they come?\n\nYour books, your CSS and your plugins stay.',
+        asks: async () => 'Reset all settings to their defaults?\n\nYour books, custom CSS, and plugins will be kept.',
         does: resetSettings,
       })),
     h('div.danger-zone', { role: 'group', 'aria-label': 'Danger zone' },
@@ -229,19 +213,19 @@ function advanced() {
       h('div.reset-row',
         h('div', {},
           h('strong', {}, 'Delete All Content'),
-          h('p.meta', {}, 'Deletes every book in the library, with its chapters and images. This can\'t be undone. Files you exported stay where they are, and your settings stay.')),
+          h('p.meta', {}, 'Deletes all books in the active library, including their chapters and images. This cannot be undone. Exported files and your settings are not affected.')),
         action('Delete All Content…', {
           destructive: true,
-          asks: async () => `Delete ${await books()}?\n\nThis can't be undone. Files you exported stay where they are.`,
+          asks: async () => `Delete every book in the library?${await sharedWarning()}\n\nThis cannot be undone. Exported files will not be affected.`,
           does: () => deleteAll(false),
         })),
       h('div.reset-row',
         h('div', {},
           h('strong', {}, 'Reset Everything'),
-          h('p.meta', {}, 'Leaves ReadKnit as it was when it was installed: every book deleted, every setting set back, and your CSS for sites and books, the plugins you added, the tokenizers you downloaded and the sharing of the library removed. This can\'t be undone.')),
+          h('p.meta', {}, 'Returns ReadKnit to its freshly installed state. Deletes all books, resets all settings, turns off library sharing, and removes custom CSS, added plugins, and cached tokenizers. This cannot be undone.')),
         action('Reset Everything…', {
           destructive: true,
-          asks: async () => `Reset everything? This deletes ${await books()}, your settings, your CSS, the plugins you added and the tokenizers you downloaded.\n\nThis can't be undone.`,
+          asks: async () => `Reset everything? This deletes every book in the library, your settings, custom CSS, added plugins, and cached tokenizers.${await sharedWarning()}\n\nThis cannot be undone.`,
           does: () => deleteAll(true, async () => {
             await chrome.storage.local.clear();
             localStorage.clear();
@@ -252,15 +236,11 @@ function advanced() {
   ];
 }
 
-// The MCP pane
+// MCP pane
 
-/** Returns the MCP pane: how an assistant accesses the books. Access goes
- * through ReadKnit's MCP server on this computer, which works on its
- * library file. The pane is therefore where the library is shared with
- * ReadKnit on this computer, which moves the browser's books into that
- * file. It also shows the command that an assistant's client runs, with
- * the file it names. Sharing takes effect immediately, like a change to a
- * plugin. */
+/** Builds the MCP tab for opting into local shared-library storage with `rknit`
+ * and displaying the exact MCP server command for AI assistant clients. Changes
+ * take effect immediately. */
 function mcpPane() {
   const status = h('p.library-status', { hidden: true });
   const say = (text, { error = false, working = false } = {}) => {
@@ -269,14 +249,14 @@ function mcpPane() {
     status.hidden = !text;
   };
   const assistant = h('div');
-  /** Draws the command that an assistant's client runs, once there is a shared library for it. */
+  /** Renders the MCP command once library sharing is enabled. */
   const drawAssistant = async () => {
     try {
       const path = await engine('sharedLibraryPath');
       fill(assistant, path === null
-        ? h('p.meta', {}, 'Once the library is shared, the command an assistant\'s MCP client runs shows here, with the library file it works on.')
+        ? h('p.meta', {}, 'Once library sharing is enabled, the MCP server command for your shared library file will appear here.')
         : [
-          h('p.meta', {}, 'Have the assistant\'s MCP client run this command. It names the library file this browser shares: without --library, rknit works on the library it finds itself, which may be another, and the assistant would not see these books.'),
+          h('p.meta', {}, 'Configure your AI assistant\'s MCP client to run this command. Passing --library explicitly ensures the assistant opens the exact library file shared by Chrome.'),
           h('code.command', {}, assistantCommand(path)),
         ]);
     } catch (error) {
@@ -296,13 +276,15 @@ function mcpPane() {
           await libraryShared(moved, !failed);
           const books = Object.keys(moved).length;
           if (failed) {
-            throw new Error(`${books ? `${count(books, 'book')} moved to the shared library, and the next` : 'A book'} couldn't be: ${failed}`);
+            throw new Error(books
+              ? `${count(books, 'book')} moved to the shared library, and the next couldn't be moved: ${failed}`
+              : `Couldn't move a book to the shared library: ${failed}`);
           }
-          say(`The books are kept in ReadKnit's library on this computer${books ? `: ${count(books, 'book')} of this browser moved there` : ''}.`);
+          say(`Library sharing is on${books ? ` — moved ${count(books, 'book')} to ReadKnit's local library` : ''}.`);
         } else {
           await engine('unshareLibrary');
           await libraryUnshared();
-          say('The books are kept in this browser again. Those of the shared library stay in it.');
+          say('Library sharing is off. Chrome is using its local browser library again; books already in the shared library remain there.');
         }
       } catch (error) {
         say(error.message, { error: true });
@@ -319,31 +301,28 @@ function mcpPane() {
   drawAssistant();
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
-    h('p.meta', {}, 'An assistant lists, searches and reads your books, those fetched here with your sign-ins too, through ReadKnit\'s MCP server, which works on the library of ReadKnit on this computer: the one the Mac app and rknit on the command line work on. ReadKnit keeps its books in this browser, where the extension alone reaches them, until the library is shared: then they are kept in that library instead, and a book any of them fetched is in all of them. Pages are still fetched here, and exports are still written here.'),
-    h('h3', {}, 'Share the Library with ReadKnit on This Computer'),
-    h('p.meta', {}, '1. In a terminal, install ReadKnit with cargo, which comes with Rust (',
-      h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), ' installs it); skip this when the rknit command is there already:'),
+    h('p.meta', {}, 'Connect an AI assistant to your books—including pages fetched in Chrome with your sign-ins—through ReadKnit\'s MCP server, which uses the local library shared with the Mac app and the rknit CLI. By default, Chrome keeps books inside the browser; enabling sharing moves them into that shared local library. Books fetched or exported in Chrome are still fetched and exported by the browser.'),
+    h('h3', {}, 'Share Library with ReadKnit on This Computer'),
+    h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
+      h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Skip this step if rknit is already installed:'),
     h('code.command', {}, INSTALL_COMMAND),
-    h('p.meta', {}, '2. Let this browser run it for the extension (in a browser other than Chrome, add --browser chromium, edge or brave):'),
+    h('p.meta', {}, '2. Register Chrome\'s native messaging host (macOS and Linux; for other browsers, add --browser chromium, edge, or brave):'),
     h('code.command', {}, shareCommand()),
-    h('p.meta', {}, '3. Share the library: the books of this browser are moved into it. Turned off, the books stay in the shared library, and this browser keeps its own again.'),
+    h('p.meta', {}, '3. Turn on library sharing below to move your browser books into the shared library. Turning it off leaves those books in the shared library and switches Chrome back to its own browser library.'),
     h('div.watch-row', h('label.toggle', {}, toggle, 'Share the library')),
     status,
     h('h3', {}, 'Connect an Assistant'),
     assistant);
 }
 
-// The Plugins pane
+// Plugins pane
 
-/** The user-facing name of what a plugin dependency downloads, by type. */
+/** Display labels for plugin asset dependency types. */
 const KINDS = { media: 'Media', json: 'JSON data', text: 'Text' };
 
-/** Asks the user, in `slot`, to approve the dependencies of the plugin with
- * `metadata` (`dependencies`, as `readPlugin` lists them). Each asset is
- * shown with its type and its origin. Where the plugin asks for a URL, the
- * user enters one. Where it asks the user to pick among a page's links,
- * the user picks one. Resolves with the URL of each asset, keyed by
- * approval id, once approved, or with null when cancelled. */
+/** Prompts the user inside `slot` to review and approve a plugin's declared
+ * asset downloads (entering or choosing URLs where required). Resolves with
+ * `{ [assetId]: url }` on approval, or null when canceled. */
 function approve(slot, metadata, dependencies) {
   return new Promise((resolve) => {
     const fields = dependencies.map((dependency) => {
@@ -356,19 +335,19 @@ function approve(slot, metadata, dependencies) {
         const input = h('input', { type: 'url', placeholder: 'https://', 'aria-label': `${dependency.id}: ${source.user_selected_url}` });
         return { dependency, address: () => input.value.trim(), element: h('li', {}, h('label.field', {}, `${kind}: ${source.user_selected_url}`, input)) };
       }
-      const select = h('select', { 'aria-label': `${dependency.id}: one of what ${source.options_from_website} lists`, disabled: true },
-        h('option', { value: '' }, 'Reading the page…'));
+      const select = h('select', { 'aria-label': `${dependency.id}: option from ${source.options_from_website}`, disabled: true },
+        h('option', { value: '' }, 'Loading options…'));
       optionsFrom(source.options_from_website).then(
         (options) => {
-          fill(select, options.length ? options.map((option) => h('option', { value: option }, option)) : h('option', { value: '' }, 'The page lists none'));
+          fill(select, options.length ? options.map((option) => h('option', { value: option }, option)) : h('option', { value: '' }, 'No options found on this page'));
           select.disabled = options.length === 0;
         },
-        (error) => fill(select, h('option', { value: '' }, `Couldn't read the page: ${error.message}`)),
+        (error) => fill(select, h('option', { value: '' }, `Couldn't load options: ${error.message}`)),
       );
       return {
         dependency,
         address: () => select.value,
-        element: h('li', {}, h('label.field', {}, `${kind}, one of those `, h('code', {}, source.options_from_website), ' lists', select)),
+        element: h('li', {}, h('label.field', {}, `${kind} from `, h('code', {}, source.options_from_website), select)),
       };
     });
     const problem = h('p.error', { hidden: true });
@@ -378,7 +357,7 @@ function approve(slot, metadata, dependencies) {
       resolve(addresses);
     };
     fill(slot,
-      h('p', {}, h('strong', {}, `${metadata.name} ${metadata.version}`), ' asks to download, as data it reads:'),
+      h('p', {}, h('strong', {}, `${metadata.name} ${metadata.version}`), ' requests permission to download the following data assets:'),
       h('ul.plugin-approvals', fields.map((field) => field.element)),
       problem,
       h('div.add-row',
@@ -387,7 +366,7 @@ function approve(slot, metadata, dependencies) {
           onclick: () => {
             const unset = fields.find((field) => !isSecure(field.address()));
             if (unset) {
-              problem.textContent = `Give ${unset.dependency.id} an https address.`;
+              problem.textContent = `Enter an https:// URL for ${unset.dependency.id}.`;
               problem.hidden = false;
               return;
             }
@@ -399,14 +378,9 @@ function approve(slot, metadata, dependencies) {
   });
 }
 
-/** Returns the Plugins pane. It lists the plugins the extension ships
- * (built in), then the added ones. Each has its icon, name, version and
- * description, and what it downloads. A plugin is enabled or disabled
- * here, and an added one can be removed. Add Plugin reads the selected
- * scripts, one plugin each, and the engine validates them. The user is
- * asked to approve each plugin's dependencies before the plugin is stored
- * and its assets are downloaded. Each change takes effect immediately,
- * like a tokenizer's download. */
+/** Builds the Plugins tab: built-in plugin update status, built-in and
+ * user-added plugin list, toggle/remove controls, and local `.js` import with
+ * dependency approval. Changes apply immediately. */
 function pluginsPane() {
   const list = h('ul.plugin-list');
   const approval = h('div.plugin-approval', { hidden: true });
@@ -421,7 +395,7 @@ function pluginsPane() {
       const plugins = await readPlugins();
       fill(list, plugins.length ? plugins.map(row) : h('li.hint', {}, 'None'));
     } catch (error) {
-      say(`Couldn't read the plugins: ${error.message}`, { error: true });
+      say(`Couldn't load plugins: ${error.message}`, { error: true });
     }
   };
   const row = ({ metadata, enabled, shipped = false, addresses = {} }) => {
@@ -431,11 +405,11 @@ function pluginsPane() {
       'aria-label': `Enable ${metadata.name}`,
       onchange: async () => {
         await setPluginEnabled({ metadata, shipped }, toggle.checked);
-        // An added plugin with a shipped plugin's id replaces it only while it is enabled.
+        // Refresh the list because enabling/disabling a custom override shows or hides the built-in format.
         await draw();
       },
     });
-    // The origin of each asset, in the order the plugin names them.
+    // Approved asset URLs in declared dependency order.
     const downloads = (metadata.approved_deps ?? []).map(({ id }) => addresses[id]);
     return h('li.plugin',
       metadata.icon ? h('img.plugin-icon', { src: metadata.icon, alt: '' }) : h('span.plugin-icon'),
@@ -444,7 +418,7 @@ function pluginsPane() {
         h('span.plugin-desc', {}, metadata.description),
         downloads.length ? h('span.plugin-desc', {}, `Downloaded: ${downloads.join(', ')}`) : null),
       h('label.toggle', {}, toggle, 'Enabled'),
-      // A shipped plugin can only be disabled. It stays listed, to be enabled again.
+      // Built-in plugins can only be toggled off, not removed.
       shipped ? h('span.plugin-shipped', {}, 'Built in') : h('button.small', {
         type: 'button',
         'aria-label': `Remove ${metadata.name}`,
@@ -456,8 +430,7 @@ function pluginsPane() {
       }, 'Remove'));
   };
   const addButton = h('button', { type: 'button', onclick: () => fileInput.click() }, 'Add Plugin…');
-  /** Adds the plugin of each of `files` in turn, once its dependencies are
-   * approved, and reports the result for each. */
+  /** Validates, prompts approval for, and installs each selected `.js` plugin file. */
   const add = async (files) => {
     addButton.disabled = true;
     const said = [];
@@ -472,10 +445,10 @@ function pluginsPane() {
           say('');
           addresses = await approve(approval, metadata, dependencies);
           if (addresses === null) {
-            said.push(`Didn't add ${metadata.name}.`);
+            said.push(`Canceled adding ${metadata.name}.`);
             continue;
           }
-          say(`Downloading what ${metadata.name} depends on…`, { working: true });
+          say(`Downloading assets for ${metadata.name}…`, { working: true });
         }
         const replaced = await addPlugin(source, metadata, manifest, addresses);
         said.push(replaced
@@ -502,9 +475,7 @@ function pluginsPane() {
       if (files.length) add(files);
     },
   });
-  // ReadKnit's own plugins: the version in use, and the later version their
-  // repository has, with its changes. It is installed when the user requests
-  // it.
+  // Built-in plugin version status, update check button, and opt-in update panel.
   const updates = h('div.plugin-updates');
   const asked = async (command) => {
     const answer = await chrome.runtime.sendMessage({ to: 'background', command });
@@ -544,13 +515,13 @@ function pluginsPane() {
     fill(updates,
       h('p.meta', {},
         working ? h('span.spinner') : null,
-        working ?? (version ? `ReadKnit's own plugins are version ${version}.` : null),
-        !working && checkedAt ? ` Checked ${new Date(checkedAt * 1000).toLocaleString()}${available || error ? '' : ': there is no later version'}.` : null,
+        working ?? (version ? `ReadKnit's built-in plugins are at version ${version}.` : null),
+        !working && checkedAt ? ` Last checked ${new Date(checkedAt * 1000).toLocaleString()}${available || error ? '' : ' — up to date'}.` : null,
         !working && error ? h('span.error', {}, ` ${error}`) : null,
         ' ',
         checkButton),
       available ? h('div.plugin-update',
-        h('p', {}, h('strong', {}, `Version ${available.version} is available`), ` from ${PLUGINS_REPOSITORY}. It changes:`),
+        h('p', {}, h('strong', {}, `Version ${available.version} is available`), ` from ${PLUGINS_REPOSITORY}. Changes:`),
         available.changes.map((entry) => h('div', {},
           available.changes.length > 1 ? h('p.meta', {}, entry.version) : null,
           h('ul', {}, entry.changes.map((line) => h('li', {}, line))))),
@@ -561,7 +532,7 @@ function pluginsPane() {
   draw();
   return h('section.settings-pane',
     h('h2', {}, 'Plugins'),
-    h('p.meta', {}, 'Export formats are plugins: each a script ReadKnit runs in a sandbox, where it reaches nothing but the book it exports and what you approve it download, as data: not the web, your library or the extension. ReadKnit\'s own formats are plugins it comes with; when their repository has a later version, it is shown here with what it changes, and taken when you choose Update. One you turn off leaves Export until you turn it on again. A plugin you add of a format\'s id writes that format in its place while it is enabled; any other is listed in Export in the group it names, or under Plugins.'),
+    h('p.meta', {}, 'Export formats are powered by plugins. Each plugin runs in a sandbox that can access only the book being exported and the data assets you approve—never the web, your library, or Chrome APIs. ReadKnit\'s built-in formats ship as plugins; when updates are available on GitHub, they appear here with their changelog and install only when you click Update. Disabling a plugin hides it from Export until re-enabled. An added plugin with the same ID as a built-in format overrides that format while enabled; any other appears under its chosen group or under Plugins.'),
     updates,
     list,
     approval,
@@ -569,9 +540,7 @@ function pluginsPane() {
     status);
 }
 
-/** Returns the Debugging pane, which only an unpacked copy has
- * (debugging.js): which of a site's requests to automated clients a read
- * respects. Each setting is stored when it is changed. */
+/** Builds the Debugging tab (shown only on unpacked development builds; changes save immediately). */
 function debuggingPane() {
   const kept = courtesy();
   const toggle = (name, label) => {
@@ -586,19 +555,18 @@ function debuggingPane() {
   };
   return h('section.settings-pane',
     h('h2', {}, 'Debugging'),
-    h('p.meta', {}, 'This copy of ReadKnit was loaded unpacked, to work on it. One from the Chrome Web Store keeps to both of these, and has no such settings.'),
-    toggle('robots', 'Keep to a site\'s robots.txt'),
-    h('p.meta', {}, 'For what no one chose page by page: a sitemap\'s pages, the pages followed from a page\'s links, and a watched book\'s check on its interval.'),
-    toggle('refusals', 'Wait as a site asks, and stop asking one that keeps refusing'),
-    h('p.meta', {}, 'A download is tried again after the wait its site asks for (Retry-After), and a site that refuses five downloads in a row (403 or 429) is asked for no more in that fetch.'));
+    h('p.meta', {}, 'This is an unpacked development build of ReadKnit. Chrome Web Store builds always enforce both safeguards and do not include this tab.'),
+    toggle('robots', 'Respect robots.txt rules'),
+    h('p.meta', {}, 'Applies to automated discovery and background checks: sitemaps, followed links, and scheduled source checks.'),
+    toggle('refusals', 'Honor Retry-After delays and stop after repeated refusals'),
+    h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and fetching stops for any site that returns five consecutive 403 or 429 responses.'));
 }
 
-/** Opens Settings at `pane`: "sources" (Content Updates), "mcp", "plugins",
- * or, in an unpacked copy, "debugging". `sites` are the library's sites,
- * which are suggested where a site is typed. Resolves with true once
- * saved. */
+/** Opens the Settings modal on `pane` (`"sources"`, `"mcp"`, `"plugins"`, or
+ * `"debugging"` on unpacked builds). Suggests `sites` for domain inputs and
+ * resolves to true if saved. */
 export async function openSettings({ pane = 'sources', sites = [] } = {}) {
-  // When the Settings button is marked for an update, Settings opens at Plugins.
+  // Jump directly to Plugins when an update badge is active.
   if (available && pane === 'sources') {
     pane = 'plugins';
   }
@@ -625,13 +593,13 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       element: h('section.settings-pane',
         h('h2', {}, 'Content Updates'),
         h('h3', {}, 'Watch for New Pages'),
-        h('p.meta', {}, 'Each book\'s source is checked for pages the book doesn\'t have yet, once the interval has passed since the book was last fetched or checked: every day is 11 PM for a book fetched at 11 PM, and 1 AM for one fetched at 1 AM. Their number shows beside the book in the library, and clicking it fetches them. A book whose own interval is set from its menu in the library keeps it.'),
+        h('p.meta', {}, 'Automatically check each book\'s source for new pages after the configured interval has passed since its last fetch or check (for example, a daily check runs at 11 PM for a book fetched at 11 PM). A badge showing the new-page count appears beside the book in the library—click it to refetch. Books with a custom interval keep their own schedule.'),
         h('div.watch-row', h('label.toggle', {}, watchToggle, 'Check sources'), interval.element),
         h('h3', {}, 'Muted Sources'),
-        h('p.meta', {}, 'Books from these sites are left out of the default interval until you unmute them. A book\'s own interval still applies.'),
+        h('p.meta', {}, 'Books from muted sites are excluded from the default watch schedule until unmuted. Per-book watch intervals still apply.'),
         muted.element,
         h('h3', {}, 'Site Styles'),
-        h('p.meta', {}, 'CSS on top of the reader stylesheet for every book from a site (its subdomains too): in the preview, and in what the export formats that style a book write. A book\'s own Custom CSS takes its place.'),
+        h('p.meta', {}, 'Additional CSS applied on top of the built-in reader stylesheet for all books from a site (and its subdomains), used in chapter previews and styled export formats. A book\'s own Custom CSS overrides this.'),
         styles.element,
         advanced(),
         suggestions),
@@ -688,10 +656,9 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
   return show();
 }
 
-// A book's own settings
+// Per-book dialogs
 
-/** Edits the title and author of `book`. They are saved as typed, and
- * Return also saves them. Resolves with true once saved. */
+/** Opens the Details modal to edit `book`'s title and author; resolves to true if saved. */
 export async function editBookDetails(book) {
   const titleField = h('input', { value: book.title, 'aria-label': 'Title' });
   const authorField = h('input', { value: book.author, 'aria-label': 'Author' });
@@ -706,7 +673,7 @@ export async function editBookDetails(book) {
       try {
         await engine('update', { id: book.id, details });
       } catch (error) {
-        message.textContent = `Couldn't save the details: ${error.message}`;
+        message.textContent = `Couldn't save details: ${error.message}`;
         message.hidden = false;
         return;
       }
@@ -726,9 +693,7 @@ export async function editBookDetails(book) {
   return shown;
 }
 
-/** Edits the Custom CSS of `book`. It is applied on top of the reader
- * stylesheet in the book's preview and EPUB, instead of its site's CSS.
- * Resolves with true once saved. */
+/** Opens the Custom CSS modal for `book` (overrides site CSS in previews and styled exports). */
 export async function editBookCss(book) {
   const { books, sources } = await readPreferences();
   const site = siteOf(book);
@@ -736,12 +701,12 @@ export async function editBookCss(book) {
   const editor = h('textarea.css', {
     spellcheck: false,
     value: books[book.id]?.css ?? '',
-    placeholder: siteCss ? `Empty, the CSS set for ${site} in Settings applies:\n\n${siteCss}` : '',
+    placeholder: siteCss ? `Leave empty to use the site CSS configured for ${site} in Settings:\n\n${siteCss}` : '',
     'aria-label': 'Custom CSS',
   });
   const { done, show } = sheet('sheet',
     h('h2.sheet-title', {}, 'Custom CSS'),
-    h('p.meta', {}, `${book.title}: applied on top of the built-in reader stylesheet, in the preview and in what the export formats that style a book write.${siteCss ? ` It takes the place of the CSS set for ${site} in Settings.` : ''}`),
+    h('p.meta', {}, `${book.title}: applied on top of the built-in reader stylesheet in chapter previews and styled export formats.${siteCss ? ` Overrides the site CSS configured for ${site} in Settings.` : ''}`),
     editor,
     h('div.sheet-actions',
       h('button', { type: 'button', onclick: () => done(false) }, 'Cancel'),
@@ -755,18 +720,16 @@ export async function editBookCss(book) {
   return show();
 }
 
-/** Edits how often the source of `book` is checked for new pages: at the
- * default interval, at its own interval, or never. The dialog also shows
- * when the source was last checked, what the check found, and Check Now.
- * Resolves with true once saved. */
+/** Opens the Watch for New Pages modal for `book` (default, custom interval,
+ * or never) with last-check status and a manual Check Now button. */
 export async function editBookWatch(book) {
   let preferences = await readPreferences();
   const site = siteOf(book);
   const own = preferences.books[book.id]?.watchHours;
   const hasSource = Boolean(sourceOf(book));
   const defaultText = isMuted(site, preferences.sources)
-    ? `Use the default: never, ${site} is muted`
-    : `Use the default: ${describeInterval(preferences.sources.watchHours)}`;
+    ? `Use default: never (${site} is muted)`
+    : `Use default: ${describeInterval(preferences.sources.watchHours)}`;
   const choice = (value, label, name, ...more) => h('label.toggle', {},
     h('input', {
       type: 'radio', name: 'watch', value, 'aria-label': name, checked: value === (own === undefined ? 'default' : own ? 'own' : 'never'), disabled: !hasSource,
@@ -775,7 +738,7 @@ export async function editBookWatch(book) {
   const interval = intervalField(own || preferences.sources.watchHours || 24, 'Interval');
   const choices = h('div.watch-choices',
     choice('default', defaultText, defaultText),
-    choice('own', 'Every', 'Its own interval', interval.element),
+    choice('own', 'Every', 'Custom interval', interval.element),
     choice('never', 'Never', 'Never'));
   const mode = () => choices.querySelector('input:checked')?.value ?? 'default';
   const syncInterval = () => { interval.disabled = !hasSource || mode() !== 'own'; };
@@ -790,7 +753,7 @@ export async function editBookWatch(book) {
     const next = nextCheckOf(book, preferences);
     fill(found,
       h('p.meta', {}, record
-        ? `Last checked ${when(record.checkedAt)}: ${record.error ? `couldn't check (${record.error})` : record.newPages.length ? `${count(record.newPages.length, 'new page')}` : 'nothing new'}.`
+        ? `Last checked ${when(record.checkedAt)}: ${record.error ? `check failed (${record.error})` : record.newPages.length ? `${count(record.newPages.length, 'new page')}` : 'no new pages'}.`
         : 'Not checked yet.'),
       h('p.meta', {}, next ? `Next check ${when(next)}.` : 'No check is scheduled.'));
   };
@@ -812,8 +775,8 @@ export async function editBookWatch(book) {
   const { done, show } = sheet('sheet',
     h('h2.sheet-title', {}, 'Watch for New Pages'),
     h('p.meta', {}, hasSource
-      ? `${book.title}: its source, ${sourceOf(book).address}, is checked for pages the book doesn't have yet, once the interval has passed since it was last fetched or checked.`
-      : `${book.title} doesn't say where its pages came from, so its source can't be checked.`),
+      ? `${book.title}: checks ${sourceOf(book).address} for new pages once the interval has elapsed since the last fetch or check.`
+      : `${book.title} has no saved source URL, so it cannot be watched for new pages.`),
     choices,
     h('div.watch-status', found, checkButton),
     message,

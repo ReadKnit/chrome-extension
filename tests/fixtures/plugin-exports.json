@@ -350,7 +350,7 @@
    "The Tally Handbook.chunks.jsonl": "edd88e0fd6095fbaa918"
   }
  },
- "chunks, the handbook, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, the handbook, with a WordPiece tokenizer, of default sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
    "The Tally Handbook.chunks.jsonl": "80e78f98f8640316d236"
@@ -368,7 +368,7 @@
    "The Tally Handbook.chunks.jsonl": "cf87d196670b5c2bee22"
   }
  },
- "chunks, the handbook, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, the handbook, with a BPE tokenizer, of default sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
    "The Tally Handbook.chunks.jsonl": "2e162fff72b28f5144a6"
@@ -386,7 +386,7 @@
    "The Tally Handbook.chunks.jsonl": "83110681f2cffb284c0d"
   }
  },
- "chunks, the handbook, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, the handbook, with a Unigram tokenizer, of default sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
    "The Tally Handbook.chunks.jsonl": "dedee24558f5ca506107"
@@ -404,13 +404,13 @@
    "The Tally Handbook.chunks.jsonl": "58dd846009220997bced"
   }
  },
- "chunks, the handbook, counted with a tiktoken Settings chose": {
+ "chunks, the handbook, counted with a tiktoken Export chose": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
    "The Tally Handbook.chunks.jsonl": "c99545fb048fa7af0eac"
   }
  },
- "chunks, the handbook, counted with a tokenizer.json Settings chose": {
+ "chunks, the handbook, counted with a tokenizer.json Export chose": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
    "The Tally Handbook.chunks.jsonl": "d9e40255cb953934f0bd"
@@ -422,7 +422,7 @@
    "Tutorials- a -set-.chunks.jsonl": "63985bdcddaa10c9ad39"
   }
  },
- "chunks, the tutorials, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, the tutorials, with a WordPiece tokenizer, of default sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
    "Tutorials- a -set-.chunks.jsonl": "3237ef955bbb030626ba"
@@ -440,7 +440,7 @@
    "Tutorials- a -set-.chunks.jsonl": "cb7d16ee9241055dab5d"
   }
  },
- "chunks, the tutorials, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, the tutorials, with a BPE tokenizer, of default sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
    "Tutorials- a -set-.chunks.jsonl": "e8912be648223d1646b3"
@@ -458,7 +458,7 @@
    "Tutorials- a -set-.chunks.jsonl": "fb153d9e583b3374c13d"
   }
  },
- "chunks, the tutorials, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, the tutorials, with a Unigram tokenizer, of default sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
    "Tutorials- a -set-.chunks.jsonl": "fa98a11fb2dbcaca8b88"
@@ -476,13 +476,13 @@
    "Tutorials- a -set-.chunks.jsonl": "f2eaa750952794baffbd"
   }
  },
- "chunks, the tutorials, counted with a tiktoken Settings chose": {
+ "chunks, the tutorials, counted with a tiktoken Export chose": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
    "Tutorials- a -set-.chunks.jsonl": "a8175f749291cbd2ce51"
   }
  },
- "chunks, the tutorials, counted with a tokenizer.json Settings chose": {
+ "chunks, the tutorials, counted with a tokenizer.json Export chose": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
    "Tutorials- a -set-.chunks.jsonl": "2d9df425eebc5dbfde4e"
@@ -494,7 +494,7 @@
    "Formulas.chunks.jsonl": "af7448a00894e0276c4a"
   }
  },
- "chunks, the formulas, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, the formulas, with a WordPiece tokenizer, of default sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
    "Formulas.chunks.jsonl": "e6dfa9458a85c880a742"
@@ -512,7 +512,7 @@
    "Formulas.chunks.jsonl": "5d699463c0bde9bde731"
   }
  },
- "chunks, the formulas, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, the formulas, with a BPE tokenizer, of default sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
    "Formulas.chunks.jsonl": "6091efd79a0413981539"
@@ -530,7 +530,7 @@
    "Formulas.chunks.jsonl": "6292aa36c726e2666fe7"
   }
  },
- "chunks, the formulas, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, the formulas, with a Unigram tokenizer, of default sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
    "Formulas.chunks.jsonl": "a06a5d7d222e540c05cd"
@@ -548,13 +548,13 @@
    "Formulas.chunks.jsonl": "4ca24d21ed78e2279f8d"
   }
  },
- "chunks, the formulas, counted with a tiktoken Settings chose": {
+ "chunks, the formulas, counted with a tiktoken Export chose": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
    "Formulas.chunks.jsonl": "b9dc18e03f72c3be74e0"
   }
  },
- "chunks, the formulas, counted with a tokenizer.json Settings chose": {
+ "chunks, the formulas, counted with a tokenizer.json Export chose": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
    "Formulas.chunks.jsonl": "bfe94b1bfd2459604219"
@@ -566,7 +566,7 @@
    "Every kind.chunks.jsonl": "658d903dbf96ddc1bf05"
   }
  },
- "chunks, every kind of markup, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, every kind of markup, with a WordPiece tokenizer, of default sizes": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
    "Every kind.chunks.jsonl": "2c546b67c93755287f4f"
@@ -584,7 +584,7 @@
    "Every kind.chunks.jsonl": "4bb9c5275dfbe959a6d6"
   }
  },
- "chunks, every kind of markup, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, every kind of markup, with a BPE tokenizer, of default sizes": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
    "Every kind.chunks.jsonl": "c82f93f9bb7778b942ca"
@@ -602,7 +602,7 @@
    "Every kind.chunks.jsonl": "b982879ab4ccb11d072b"
   }
  },
- "chunks, every kind of markup, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, every kind of markup, with a Unigram tokenizer, of default sizes": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
    "Every kind.chunks.jsonl": "e79d61c1f616f6287384"
@@ -620,13 +620,13 @@
    "Every kind.chunks.jsonl": "1e96359c787d8dde6193"
   }
  },
- "chunks, every kind of markup, counted with a tiktoken Settings chose": {
+ "chunks, every kind of markup, counted with a tiktoken Export chose": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
    "Every kind.chunks.jsonl": "187df0838a2fc37e2f26"
   }
  },
- "chunks, every kind of markup, counted with a tokenizer.json Settings chose": {
+ "chunks, every kind of markup, counted with a tokenizer.json Export chose": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
    "Every kind.chunks.jsonl": "f603cca46a842c9f9090"
@@ -638,7 +638,7 @@
    "Ünïcode- a-b -c--.chunks.jsonl": "f6702886d9a460f01da9"
   }
  },
- "chunks, a page of every script, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, a page of every script, with a WordPiece tokenizer, of default sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
    "Ünïcode- a-b -c--.chunks.jsonl": "c038322579c8aab59ae5"
@@ -656,7 +656,7 @@
    "Ünïcode- a-b -c--.chunks.jsonl": "a9028f65950ed6a1126d"
   }
  },
- "chunks, a page of every script, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, a page of every script, with a BPE tokenizer, of default sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
    "Ünïcode- a-b -c--.chunks.jsonl": "ee0c55be09aa1b76da4f"
@@ -674,7 +674,7 @@
    "Ünïcode- a-b -c--.chunks.jsonl": "6ac707aa36d32683cb64"
   }
  },
- "chunks, a page of every script, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, a page of every script, with a Unigram tokenizer, of default sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
    "Ünïcode- a-b -c--.chunks.jsonl": "005d146d53eaf232f1db"
@@ -692,13 +692,13 @@
    "Ünïcode- a-b -c--.chunks.jsonl": "50689242cc484643d25f"
   }
  },
- "chunks, a page of every script, counted with a tiktoken Settings chose": {
+ "chunks, a page of every script, counted with a tiktoken Export chose": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
    "Ünïcode- a-b -c--.chunks.jsonl": "b276d4ae9603e6749eda"
   }
  },
- "chunks, a page of every script, counted with a tokenizer.json Settings chose": {
+ "chunks, a page of every script, counted with a tokenizer.json Export chose": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
    "Ünïcode- a-b -c--.chunks.jsonl": "93f5dcf09aa775fe346d"
@@ -710,7 +710,7 @@
    "a-b- -Edge- - Book….chunks.jsonl": "b63905260c1cd3d17ce3"
   }
  },
- "chunks, a document of edge cases, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, a document of edge cases, with a WordPiece tokenizer, of default sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
    "a-b- -Edge- - Book….chunks.jsonl": "1cef46f9406895c362f3"
@@ -728,7 +728,7 @@
    "a-b- -Edge- - Book….chunks.jsonl": "3994c147d40f5d545559"
   }
  },
- "chunks, a document of edge cases, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, a document of edge cases, with a BPE tokenizer, of default sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
    "a-b- -Edge- - Book….chunks.jsonl": "9e74295dfa853bcc6467"
@@ -746,7 +746,7 @@
    "a-b- -Edge- - Book….chunks.jsonl": "dcc76753ea5873bcd3d7"
   }
  },
- "chunks, a document of edge cases, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, a document of edge cases, with a Unigram tokenizer, of default sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
    "a-b- -Edge- - Book….chunks.jsonl": "e1f813d87caea7654b3a"
@@ -764,13 +764,13 @@
    "a-b- -Edge- - Book….chunks.jsonl": "00629565aafee5d4d67a"
   }
  },
- "chunks, a document of edge cases, counted with a tiktoken Settings chose": {
+ "chunks, a document of edge cases, counted with a tiktoken Export chose": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
    "a-b- -Edge- - Book….chunks.jsonl": "8bbb1f3dfa55ba0bed92"
   }
  },
- "chunks, a document of edge cases, counted with a tokenizer.json Settings chose": {
+ "chunks, a document of edge cases, counted with a tokenizer.json Export chose": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
    "a-b- -Edge- - Book….chunks.jsonl": "c95d8eae8df7086f25bb"
@@ -782,7 +782,7 @@
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
   }
  },
- "chunks, a document of one empty section, with a WordPiece tokenizer, of Settings' first sizes": {
+ "chunks, a document of one empty section, with a WordPiece tokenizer, of default sizes": {
   "filename": "Book.chunks.jsonl",
   "files": {
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
@@ -800,7 +800,7 @@
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
   }
  },
- "chunks, a document of one empty section, with a BPE tokenizer, of Settings' first sizes": {
+ "chunks, a document of one empty section, with a BPE tokenizer, of default sizes": {
   "filename": "Book.chunks.jsonl",
   "files": {
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
@@ -818,7 +818,7 @@
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
   }
  },
- "chunks, a document of one empty section, with a Unigram tokenizer, of Settings' first sizes": {
+ "chunks, a document of one empty section, with a Unigram tokenizer, of default sizes": {
   "filename": "Book.chunks.jsonl",
   "files": {
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
@@ -836,13 +836,13 @@
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
   }
  },
- "chunks, a document of one empty section, counted with a tiktoken Settings chose": {
+ "chunks, a document of one empty section, counted with a tiktoken Export chose": {
   "filename": "Book.chunks.jsonl",
   "files": {
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"
   }
  },
- "chunks, a document of one empty section, counted with a tokenizer.json Settings chose": {
+ "chunks, a document of one empty section, counted with a tokenizer.json Export chose": {
   "filename": "Book.chunks.jsonl",
   "files": {
    "Book.chunks.jsonl": "e3b0c44298fc1c149afb"

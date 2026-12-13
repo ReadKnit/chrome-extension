@@ -1,16 +1,15 @@
-// How the popup and the library page call the engine: with a message to its
-// offscreen document, which is started first if it is not running. A page's
-// messages are sent one at a time, in the order requested, so "Uncheck All"
-// and the boxes checked after it reach the engine in that order. When the
-// engine fails, the error is thrown with its message, and its code when it
-// has one. The engine and the service worker accept these messages only
-// from the extension's own pages (`isOwn`).
+// Messaging helper for calling the background engine from the popup and
+// library pages. Starts the offscreen engine document on demand and queues
+// commands per page in strict FIFO order (so "Deselect All" followed by
+// checkbox clicks arrive in order). Engine errors are rethrown with their
+// message and optional `code`. Both the engine and service worker accept
+// commands only from the extension's own pages (`isOwn`).
 
 let asked = Promise.resolve();
 
-/** Returns whether a message comes from the extension's own pages, judging
- * by its sender. An extension script in a web page sends that page's URL
- * and origin, never the extension's. */
+/** Returns true if the message sender belongs to the extension's own pages.
+ * Content scripts injected into web pages report the web page's origin and URL,
+ * never the extension's. */
 export const isOwn = (sender) => [sender.origin, sender.url].every((from) => from === undefined || from.startsWith(location.origin));
 
 async function send(command, details) {
@@ -31,13 +30,13 @@ export function engine(command, details = {}) {
   return answer;
 }
 
-/** Returns the engine's answer to `command`. The command is sent
- * immediately, outside the page's message queue. Use it for a long read
- * that later messages must not wait for (the preview a plugin lays out). */
+/** Sends `command` to the engine immediately, bypassing the per-page FIFO
+ * queue. Use this for slow read-only operations (such as plugin-rendered
+ * chapter previews) that should not block other commands. */
 export const engineApart = (command, details = {}) => send(command, details);
 
-/** Calls `refresh` when the engine reports a change. Changes that arrive
- * while it is refreshing cause one more refresh. */
+/** Invokes `refresh` whenever the engine broadcasts a state change. If
+ * additional changes arrive during a refresh, schedules one trailing refresh. */
 export function onEngineChange(refresh) {
   let refreshing = null;
   let again = false;

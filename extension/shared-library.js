@@ -1,41 +1,35 @@
-// The library shared with ReadKnit on this computer. It is the library file
-// that the Mac app and `rknit` work on, used instead of the one the
-// extension stores in the browser. The browser runs `rknit browser-host`
-// for the extension (native messaging, once `rknit share` has installed
-// it). The requests that would go to the engine's own library go to the
-// host instead: the documents, an outline, a search, a document, and
-// storing what a fetch read. The pages are still read by the engine here.
-// An export is still written by the plugins here, from the document that
-// the host returns.
+// Native-messaging client for the shared local `rknit` library (the SQLite file
+// shared with the Mac app and `rknit` CLI). When library sharing is enabled,
+// Chrome launches `rknit browser-host` (registered via `rknit share`) and
+// library operations (listing, outline, search, reading, storing) route to the
+// host instead of the browser's OPFS database. Page fetching and plugin exports
+// still execute inside the extension using documents returned by the host.
 //
-// The offscreen document has no native messaging, so the service worker
-// owns the host's port and forwards each message (background.js). A browser
-// transports JSON, and at most 1 MB per message from a host. A question or
-// an answer is therefore sent as frames, `{id, data, more}`. `data` is the
-// next bytes of the payload in base64, and `more` is false in the last
-// frame. A payload consists of a head (JSON) and the images of the document
-// it carries, which the head leaves empty. Its layout is the head's length,
-// the head, then each image's length and bytes. Every length is four bytes,
-// big-endian (rknit's CONTEXT.md, The browser's host).
+// Because offscreen documents cannot open native messaging ports directly, the
+// service worker relays frames over an internal port (`background.js`). Native
+// messaging limits host-to-browser messages to 1 MB of JSON, so each request
+// and response is split into `{ id, data, more }` frames carrying base64 chunks
+// of a binary payload: 4-byte big-endian JSON header length, UTF-8 JSON header
+// (with empty asset byte arrays), followed by 4-byte length + raw bytes for
+// each asset (matching `rknit/src/browser/wire.rs`).
 
-/** The name of the port that the service worker forwards to the host. */
+/** Internal runtime port name forwarded to the native host by `background.js`. */
 export const HOST_PORT = 'library-host';
-/** The name by which a browser finds the host. */
+/** Registered native messaging host name. */
 export const HOST_NAME = 'org.readknit.library';
 
-/** The number of payload bytes a frame carries. */
+/** Maximum binary payload bytes carried per base64 frame. */
 const FRAME_BYTES = 512 * 1024;
 
-/** The command the user runs to install ReadKnit on the computer: `rknit`,
- * the program of the rknit crate, installed with Rust's cargo. */
+/** Terminal command to install the `rknit` CLI via Cargo. */
 export const INSTALL_COMMAND = 'cargo install rknit';
 
-/** Returns the command that an assistant's MCP client runs to work on the
- * shared library, the file at `path`. The path is passed explicitly,
- * because the client may not find the same file by itself. */
+/** Returns the MCP server command for an assistant client using the shared
+ * library file at `path`. Passes `--library` explicitly so the assistant opens
+ * the exact same database as Chrome. */
 export const assistantCommand = (path) => `rknit --library ${/^[\w@%+=:,./-]+$/.test(path) ? path : `"${path.replace(/(["\\$`])/g, '\\$1')}"`} mcp`;
 
-/** Returns the command the user runs so that this browser finds the host. */
+/** Returns the terminal command that registers this extension ID with `rknit`. */
 export const shareCommand = () => `rknit share --extension ${chrome.runtime.id}`;
 
 function base64Of(bytes) {
@@ -48,7 +42,7 @@ function base64Of(bytes) {
 
 const bytesOf = (base64) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 
-/** Returns the payload for `head` and `images`. */
+/** Encodes a JSON header and binary asset buffers into a length-prefixed payload. */
 function encodePayload(head, images) {
   const parts = [new TextEncoder().encode(JSON.stringify(head)), ...images];
   const out = new Uint8Array(parts.reduce((length, part) => length + 4 + part.length, 0));
@@ -62,7 +56,7 @@ function encodePayload(head, images) {
   return out;
 }
 
-/** Returns the head and the images of the payload whose frames carried `chunks`. */
+/** Decodes a reassembled frame payload into `{ head, images }`. */
 function decodePayload(chunks) {
   const bytes = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
   chunks.reduce((at, chunk) => (bytes.set(chunk, at), at + chunk.length), 0);
@@ -77,12 +71,12 @@ function decodePayload(chunks) {
   return { head: JSON.parse(new TextDecoder().decode(head)), images };
 }
 
-/** Returns `document` in the form a head carries it: without its images' bytes. */
+/** Returns a shallow copy of `document` with asset byte arrays stripped for the JSON header. */
 const bare = (document) => ({ ...document, assets: document.assets.map((asset) => ({ ...asset, data: [] })) });
 const imagesOf = (document) => document.assets.map((asset) => asset.data);
 
-/** The request that each library call sends to the host, given the call's
- * arguments. An export requests the document, and the engine exports it. */
+/** Maps `Engine.call` library methods to native-host RPCs. Export calls fetch
+ * the document from the host and render it locally in the extension engine. */
 const calls = {
   documents: (library) => library.ask({ method: 'documents' }),
   outline: (library, [id]) => library.ask({ method: 'outline', id }),
@@ -97,16 +91,15 @@ const calls = {
   exportPlugins: async (library, [id, ...rest], options) => library.engine.call('exportPluginsOf', [await library.document(id), ...rest], options),
 };
 
-/** The shared library. It is called the same way as the engine
- * (`Engine.call`). Library calls go to the host. All other calls go to
- * `engine`, which reads, discovers and exports as it does for the
- * browser's own library. */
+/** Shared local library adapter implementing the same `call()` interface as
+ * `Engine`. Library calls route to the native host; fetching, discovery, and
+ * plugin exports delegate to `engine`. */
 export class SharedLibrary {
   constructor(engine) {
     this.engine = engine;
-    /** The port to the host, while there is one */
+    /** Active runtime port relayed to the native host, if connected. */
     this.port = null;
-    /** The unanswered questions, keyed by id, each with the frames of its answer received so far */
+    /** In-flight requests keyed by ID, accumulating response frame chunks. */
     this.asked = new Map();
     this.next = 1;
   }
@@ -115,9 +108,7 @@ export class SharedLibrary {
     return Object.hasOwn(calls, method) ? calls[method](this, args, options) : this.engine.call(method, args, options);
   }
 
-  /** Returns the port to the host, and opens it when there is none. The host
-   * runs while the port is open. A host that has exited is started again
-   * for the next question. */
+  /** Returns the active relay port, reconnecting (and restarting the host) if closed. */
   connected() {
     if (!this.port) {
       this.port = chrome.runtime.connect({ name: HOST_PORT });
@@ -149,19 +140,17 @@ export class SharedLibrary {
     }
   }
 
-  /** Handles the host having exited, for `reason`, as the browser reports
-   * it. Every pending question fails with instructions for reaching the
-   * host. */
+  /** Handles host disconnect by rejecting all pending requests with setup instructions. */
   closed(reason) {
     this.port = null;
-    const why = `ReadKnit on this computer can't be reached${reason ? ` (${reason.replace(/\.$/, '')})` : ''}. In a terminal, install it (“${INSTALL_COMMAND}”) when it is not, and run “${shareCommand()}”; then try again.`;
+    const why = `Couldn't connect to ReadKnit on this computer${reason ? ` (${reason.replace(/\.$/, '')})` : ''}. In a terminal, install rknit (“${INSTALL_COMMAND}”) if needed, run “${shareCommand()}”, and try again.`;
     for (const { reject } of this.asked.values()) {
       reject(Object.assign(new Error(why), { code: 'unspecified' }));
     }
     this.asked.clear();
   }
 
-  /** Sends `head` with `images` to the host. Returns its answer: `{result, images}`. */
+  /** Sends a framed RPC request (`head` + binary `images`) and resolves with `{ result, images }`. */
   answer(head, images = []) {
     const id = this.next++;
     return new Promise((resolve, reject) => {
@@ -178,12 +167,12 @@ export class SharedLibrary {
     return (await this.answer(head, images)).result;
   }
 
-  /** Returns the path of the library file the host serves. */
+  /** Returns the filesystem path of the shared SQLite library file. */
   path() {
     return this.ask({ method: 'library' });
   }
 
-  /** Returns document `id` with its images, in the form the engine's library returns it. */
+  /** Fetches document `id` with its binary assets reattached. */
   async document(id) {
     const { result, images } = await this.answer({ method: 'document', id });
     result.assets.forEach((asset, at) => { asset.data = images[at]; });

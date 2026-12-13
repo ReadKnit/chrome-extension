@@ -1,18 +1,16 @@
-// The groups in which Export lists the formats, and the stored selection of
-// formats (`library.html`).
+// Export format groups and persisted format selection (`library.html`).
 //
-// Export opens the grouped selection in a dialog (`Select All`, `Reading`,
-// `Embedding / LLM-Friendly`, `PKB`, `Supported Cloud Docs`, and
-// `Plugins`; export-form.js). Each format is in the group that its plugin's
-// manifest names (plugin-manifest.js). The dialog shows the formats last
-// exported, which are stored here, to export again or change.
+// The Export dialog displays grouped formats (`Select All`, `Reading`,
+// `Embedding / LLM-Friendly`, `PKB`, `Supported Cloud Docs`, and `Plugins`;
+// see `export-form.js`). Each format appears in the group declared by its
+// plugin manifest (`plugin-manifest.js`), pre-populated with the last saved
+// selection.
 
 const EXPORT_CONFIG_KEY = 'exportConfig';
 
-/** The groups in which Export lists the formats. Each has the folder that
- * contains its formats when several are exported as one zip. A plugin names
- * its format's group in its manifest. A plugin that names none is listed in
- * the last group. */
+/** Export dialog groups and their archive subfolders when multiple formats
+ * are bundled into one `.zip`. Plugins without a declared group appear in
+ * the final `Plugins` group. */
 export const EXPORT_GROUPS = [
   { id: 'reading', title: 'Reading', folder: 'reading' },
   { id: 'embedding', title: 'Embedding / LLM-Friendly', folder: 'embedding' },
@@ -21,10 +19,10 @@ export const EXPORT_GROUPS = [
   { id: 'plugins', title: 'Plugins', folder: 'plugins' },
 ];
 
-/** The id of the group for a plugin whose manifest names none. */
+/** Fallback group ID for plugins that omit a `chrome.group` field. */
 export const OTHER_GROUP = 'plugins';
 
-/** The pattern of a plugin's format id, as its metadata may name it. */
+/** Valid format/plugin ID pattern declared in plugin metadata. */
 const PLUGIN_ID = /^[a-z][a-z0-9-]*$/;
 
 const DEFAULT_EXPORT_CONFIG = {
@@ -32,16 +30,14 @@ const DEFAULT_EXPORT_CONFIG = {
   formats: ['epub'],
 };
 
-/** Returns the folder that contains the formats of `group` when several are
- * exported as one zip. */
+/** Returns the `.zip` subfolder name for `group`. */
 export function exportFolder(group) {
   return EXPORT_GROUPS.find((each) => each.id === group).folder;
 }
 
-/** Validates and canonicalizes the selection of formats. When `plugins`
- * (the ids of the enabled plugins) is given, the result keeps the selected
- * formats that are in it, in its order. When `plugins` is null, the result
- * keeps every selected id that a plugin may use, in the order selected. */
+/** Validates and normalizes an export format selection. If `plugins` (enabled
+ * plugin IDs) is provided, filters and orders the selection to match `plugins`;
+ * otherwise keeps all syntactically valid plugin IDs in their given order. */
 export function normalizeExportConfig(patch = {}, base = DEFAULT_EXPORT_CONFIG, plugins = null) {
   const merged = { ...DEFAULT_EXPORT_CONFIG, ...base, ...patch };
   const rawFormats = Array.isArray(merged.formats) ? merged.formats : [];
@@ -56,7 +52,7 @@ export function normalizeExportConfig(patch = {}, base = DEFAULT_EXPORT_CONFIG, 
   };
 }
 
-/** Reads the stored selection of formats from `localStorage`. */
+/** Loads the saved export format selection from `localStorage`. */
 export function readLocalExportConfig() {
   try {
     const raw = JSON.parse(localStorage.getItem(EXPORT_CONFIG_KEY) ?? 'null');
@@ -69,16 +65,15 @@ export function readLocalExportConfig() {
   return { ...DEFAULT_EXPORT_CONFIG };
 }
 
-/** Saves the selection of formats to `localStorage`. */
+/** Persists the export format selection to `localStorage`. */
 export function writeLocalExportConfig(patch) {
   const next = normalizeExportConfig(patch, readLocalExportConfig());
   localStorage.setItem(EXPORT_CONFIG_KEY, JSON.stringify(next));
   return next;
 }
 
-/** Returns a concise, human-readable summary of the formats of `catalog`
- * that `config` selects, for tooltips. `catalog` is the list of formats
- * Export shows (plugins.js `catalogOf`). */
+/** Returns a short status-line summary of the selected formats in `catalog`
+ * (built by `catalogOf` in `plugins.js`). */
 export function describeExportSelection(config, catalog) {
   const formats = config?.formats ?? ['epub'];
   const chosen = catalog.filter((f) => formats.includes(f.id));
@@ -89,9 +84,8 @@ export function describeExportSelection(config, catalog) {
   return item ? item.label : formats[0] ?? 'EPUB';
 }
 
-/** Returns the label of the Export dialog's button, which exports the
- * selected formats of `catalog`. For a single format, the label is the one
- * its plugin's manifest specifies (`action`). */
+/** Returns the Export dialog's primary button label, using a plugin's custom
+ * `action` label when exporting a single format. */
 export function primaryExportButtonLabel({
   formats,
   catalog,

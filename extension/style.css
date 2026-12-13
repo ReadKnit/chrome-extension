@@ -1,6 +1,5 @@
-/* The styles of the extension's pages, light and dark. They follow the
-   system's appearance, use the icon's indigo for selected items and
-   actions, and use a serif font for a book's name. */
+/* Light and dark extension page styles. Follows system appearance, uses
+   indigo for selections and primary actions, and serif typography for book titles. */
 
 :root {
   color-scheme: light dark;
@@ -55,7 +54,7 @@
 }
 
 * { box-sizing: border-box; }
-/* The font size is set here because Chrome sets the body of an extension page to 75% */
+/* Explicit font size because Chrome scales extension body text to 75% by default */
 body { margin: 0; font-size: 13px; }
 h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 h2 { font-size: 11.5px; margin: 14px 0 6px; font-weight: 600; color: var(--secondary); }
@@ -86,7 +85,7 @@ button.primary:hover:not(:disabled) { border-color: var(--accent-solid); filter:
 button.destructive { color: var(--error); }
 button.small { min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 button.link { min-height: 0; background: none; border: none; padding: 0; text-align: left; }
-/* A button that looks like text until it is hovered */
+/* Text-style button that reveals its pill background on hover */
 button.quiet { background: none; border-color: transparent; }
 button.quiet:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
 
@@ -103,7 +102,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 input[type="checkbox"], input[type="radio"] { flex: none; margin: 0; }
 label.toggle { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
-/* A checkbox styled as a switch, for turning something on and off */
+/* Checkbox styled as a toggle switch */
 input.switch { appearance: none; position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--switch-off); cursor: pointer; transition: background 0.15s ease; }
 input.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; transition: translate 0.15s ease; }
 input.switch:checked { background: var(--accent-solid); }
@@ -132,16 +131,16 @@ progress::-webkit-progress-value { background: var(--accent-solid); border-radiu
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* The library page */
+/* Library page */
 
 body.library { display: flex; height: 100vh; overflow: hidden; }
-/* The library's sidebar slides away as it collapses. Its content keeps its width */
+/* Sidebar slides out when collapsed while preserving inner content width */
 #sidebar { width: 288px; flex: none; overflow: hidden; border-right: 1px solid var(--line); background: var(--panel); }
 .sidebar-inner { width: 288px; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 body.library-folded #sidebar { width: 0; border-right-color: transparent; visibility: hidden; }
 body.ready #sidebar { transition: width 0.24s ease, border-color 0.24s ease, visibility 0s; }
 body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 0.24s ease, visibility 0s 0.24s; }
-/* The sidebar's toggle: at its top while it is open, at the start of the book's toolbar while it is collapsed */
+/* Sidebar toggle: sits at top of sidebar when open, moves to book toolbar when collapsed */
 .toggle-slot { display: flex; }
 .toggle-slot:empty { display: none; }
 .brand .toggle-slot { margin-left: auto; }
@@ -153,7 +152,7 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .brand { flex: none; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; height: 52px; padding: 0 10px 0 16px; }
 .brand img { width: 26px; height: 26px; }
 .brand-section { color: var(--secondary); font-weight: 500; }
-/* The search field, above the books. Its results replace the list of books */
+/* Library search input; results replace the book list while active */
 .library-search { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 12px 8px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--secondary); }
 .library-search:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
 .library-search input.search-field { flex: 1; min-width: 0; padding: 0; border: none; outline: none; background: none; }
@@ -169,11 +168,9 @@ h2.site-name { margin: 10px 8px 4px; overflow: hidden; text-overflow: ellipsis; 
 .book-row.selected .meta, .book-row.selected .book-author { color: color-mix(in srgb, var(--text) 82%, var(--selected)); }
 .book-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .thumb { display: block; width: 36px; aspect-ratio: 2 / 3; border-radius: 3px; flex: none; box-shadow: 0 1px 2px rgb(0 0 0 / 0.28); }
-/* A book's cover in its row. Hovering the row shows Export on the cover,
-   faintly. Hovering the cover shows it at full opacity, together with the
-   mark that a click on the cover checks to select the book. While books
-   are selected, every cover shows its mark and none shows Export: the
-   selection's Export is above the footer. */
+/* Book cover thumbnail. Hovering the row reveals a subtle Export button;
+   hovering the cover raises it to full opacity alongside the batch-select
+   checkbox. During batch selection, all covers show checkboxes and Export hides. */
 .thumb-box { position: relative; flex: none; border-radius: 3px; cursor: pointer; }
 .pick-mark { position: absolute; top: 3px; left: 3px; display: none; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1.5px solid #ffffff; border-radius: 50%; background: rgb(0 0 0 / 0.35); color: transparent; }
 .pick-mark svg { width: 10px; height: 10px; stroke-width: 2.2; }
@@ -185,7 +182,7 @@ button.thumb-export { position: absolute; left: 50%; bottom: 3px; translate: -50
 .thumb-box:hover button.thumb-export, button.thumb-export:focus-visible { opacity: 1; }
 button.thumb-export:hover:not(:disabled) { background: var(--accent-solid); }
 button.thumb-export svg { width: 14px; height: 14px; }
-/* The bar above the footer while books are selected: the number selected, and Export */
+/* Batch-selection action bar shown above the sidebar footer */
 .selection-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; border-top: 1px solid var(--line); background: var(--selected); font-size: 12px; }
 .selection-bar[hidden] { display: none; }
 .selection-actions { display: flex; align-items: center; gap: 2px; }
@@ -199,7 +196,7 @@ button.thumb-export svg { width: 14px; height: 14px; }
 input.rename-field { width: 100%; padding: 1px 5px; font-weight: 600; }
 button.new-pages { flex: none; align-self: center; min-height: 20px; padding: 0 8px; border: none; border-radius: 999px; background: var(--accent-solid); color: var(--accent-text); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 button.new-pages:hover:not(:disabled) { filter: brightness(1.1); }
-/* The sidebar's footer: the sort orders, and the number of books */
+/* Sidebar footer: sort controls, Select All, and book count */
 .library-foot { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 12px 0 8px; border-top: 1px solid var(--line); }
 button.foot-button { gap: 1px; min-height: 30px; min-width: 30px; padding: 0 5px; border: none; border-radius: 7px; background: none; color: var(--secondary); }
 button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
@@ -209,16 +206,16 @@ button.foot-button[aria-pressed="true"] { background: var(--selected); color: va
 
 .book-header { flex: none; border-bottom: 1px solid var(--line); background: var(--panel); }
 
-/* The toolbar over a book, like a window's toolbar: its buttons in groups, and the book's name in the middle */
+/* Book reader toolbar: grouped icon capsules and centered book title */
 .book-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 12px; height: 52px; padding: 0 12px; }
 .toolbar-start, .toolbar-end { display: flex; align-items: center; gap: 8px; }
 .toolbar-end { justify-content: flex-end; }
-/* The book's name, and the chapter shown */
+/* Book title and active chapter label */
 .book-heading { display: flex; align-items: baseline; justify-content: center; min-width: 0; }
 .book-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-weight: 600; font-size: 16px; }
 .book-heading input.rename-field { width: min(420px, 36vw); font-family: var(--serif); font-size: 16px; text-align: center; }
 .book-place { flex: none; color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-/* A group of buttons in one capsule, used for the toolbar icons and for the reading tools */
+/* Grouped icon capsule used in the book toolbar, Speak bar, and Reading Tools */
 .tool-group { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
 button.tool { gap: 6px; min-width: 34px; min-height: 0; height: 30px; padding: 0 10px; border: none; border-radius: 7px; background: none; color: var(--text); }
 button.tool:hover:not(:disabled) { background: var(--hover); }
@@ -228,28 +225,28 @@ button.tool.icon-only { width: 30px; min-width: 30px; padding: 0; }
 button.tool[hidden] { display: none; }
 .tool-icon { display: inline-flex; flex: none; }
 .tool-icon svg { display: block; }
-/* The chapters button shows the chapter that is displayed */
+/* Footer button displaying the active chapter title */
 button.tool.chapters-button { max-width: 300px; padding: 0 8px; font-weight: 500; }
 .chapter-label { overflow: hidden; text-overflow: ellipsis; }
 .chapter-label:empty { display: none; }
 .chevron svg { width: 12px; height: 12px; }
 
-/* The running tasks and their results, one per line. A finished line can be dismissed */
+/* Dismissible status banners for active tasks and per-book notices */
 .status-lines { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 5px 16px; border-top: 1px solid var(--line); font-size: 12px; }
 .status-lines:empty { display: none; }
 .status-lines > p { display: flex; align-items: center; gap: 8px; min-height: 26px; margin: 0; }
 .status-lines progress { width: 120px; margin: 0; }
-/* The library's status area: each line starts with the name of its book */
+/* Shared task area where each line starts with its book name */
 .task-name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
 section.settings > .task-lines { margin: -12px 0 12px; border-top: none; }
-/* New pages at the book's source, which can be fetched */
+/* New-page discovery notice banner */
 .status-lines > p.new-pages { font-size: 13px; }
 .status-lines > p.new-pages::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-solid); }
 button.dismiss { flex: none; width: 22px; min-height: 22px; height: 22px; margin-left: auto; padding: 0; border: none; border-radius: 5px; background: none; color: var(--secondary); }
 button.dismiss:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: transparent; }
 button.dismiss svg { width: 12px; height: 12px; }
 
-/* The chapter list: it opens over its button, in the footer */
+/* Chapter list popover anchored above the footer Chapters button */
 .book-body { flex: 1; display: flex; min-height: 0; position: relative; }
 .contents-anchor { position: relative; display: flex; min-width: 0; }
 .chapters-button .chevron { rotate: 180deg; }
@@ -257,7 +254,7 @@ nav.contents { position: absolute; bottom: calc(100% + 8px); left: 50%; translat
 nav.contents[hidden] { display: none; }
 .contents-title { flex: none; padding: 10px 14px 9px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: 11.5px; font-weight: 600; }
 .chapter-rows { display: flex; flex-direction: column; gap: 1px; padding: 6px; overflow-y: auto; }
-/* A row keeps its height when there are more chapters than fit. The list scrolls */
+/* Prevent chapter rows from shrinking when the list scrolls */
 button.chapter { display: block; flex: none; width: 100%; min-height: 0; padding: 6px 12px; border: none; border-radius: 7px; background: none; text-align: left; font-size: 13px; font-weight: 400; line-height: 1.35; white-space: normal; }
 button.chapter:hover:not(:disabled) { background: var(--hover); }
 button.chapter.selected { background: var(--selected); color: var(--on-selected); font-weight: 600; }
@@ -267,14 +264,14 @@ button.chapter .failed-mark { color: var(--warning); margin-right: 5px; }
 button.chapter.pending { color: var(--secondary); }
 button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
 
-/* The reading tools, in a separate bar under the book's toolbar. Reading Tools opens and closes it */
+/* Collapsible Reading Tools bar beneath the book toolbar */
 .reading-tools { display: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 24px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .reading-tools.open { display: flex; }
-/* A setting, with its name before its capsule */
+/* Labeled Reading Tools setting group */
 .tool-set { display: flex; align-items: center; gap: 8px; }
 .tool-label { color: var(--secondary); font-size: 11.5px; font-weight: 600; }
 
-/* Speak, under the preview: a bar of capsules, like the book's toolbar */
+/* Speak playback bar beneath the chapter preview */
 .preview-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .speech-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
 .speech-bar[hidden] { display: none; }
@@ -285,10 +282,9 @@ button.tool.size-value { min-width: 50px; padding: 0 6px; font-size: 12px; font-
 .tool-group.bar-close { margin-left: auto; }
 select.voice-select { height: 36px; max-width: 280px; padding: 0 8px; border-color: var(--line); border-radius: 10px; }
 .bar-note { color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-/* The chapter's own stylesheet, light or dark, sets its colors */
+/* Chapter preview iframe (styled by the chapter's own light/dark stylesheet) */
 iframe.preview { flex: 1; border: none; background: var(--background); }
-/* The footer under the preview: the previous chapter; the chapters button, with the current chapter's position; and
-   the next chapter. A line along its top shows how far the chapter has been read. */
+/* Chapter navigation footer (previous, chapter picker + position, next) with top scroll progress bar */
 .chapter-foot { position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--panel); }
 .chapter-foot > * { grid-row: 1; }
 .chapter-foot > button { grid-column: 1; min-width: 0; max-width: 100%; justify-self: start; font-size: 12.5px; }
@@ -298,7 +294,7 @@ iframe.preview { flex: 1; border: none; background: var(--background); }
 .foot-middle { grid-column: 2; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .read-track { position: absolute; top: -1px; left: 0; right: 0; height: 2px; }
 .read-fill { width: 0; height: 100%; background: var(--accent-solid); opacity: 0.7; }
-/* The page's context menu, for a book or a chapter */
+/* Context menu for books and chapters */
 .context-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: var(--shadow); }
 .context-menu[hidden] { display: none; }
 .context-menu button { justify-content: flex-start; min-height: 28px; border: none; background: none; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 400; }
@@ -309,18 +305,18 @@ dialog::backdrop { background: rgb(12 13 24 / 0.35); }
 dialog.sheet { border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--background); color: var(--text); width: 560px; }
 textarea.css { width: 100%; min-height: 240px; font-family: var(--mono); font-size: 12px; line-height: 1.5; margin: 8px 0; }
 .sheet-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-/* A note on what the sheet's button will do, placed before the buttons */
+/* Inline note placed beside dialog action buttons */
 .sheet-note { margin-right: auto; }
 label.field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; color: var(--secondary); font-size: 12px; }
 label.field input { color: var(--text); font-size: 13px; }
 
-/* The library page with no book selected */
+/* Empty state when no book is open */
 section.settings { padding: 10px 12px 24px; }
 section.settings > h1, section.settings > p { max-width: 520px; margin-left: 12px; }
 .empty-bar { margin-bottom: 24px; display: flex; align-items: center; height: 32px; }
 .empty-bar > .tool-group { margin-left: auto; }
 
-/* The popup */
+/* New Book toolbar popup */
 
 body.popup { width: 480px; }
 .popup-header { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); }
@@ -328,7 +324,7 @@ body.popup { width: 480px; }
 .popup-header h1 { font-size: 15px; }
 .popup-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
 .popup-body > p { margin: 0; }
-/* The page the book is made from */
+/* Active page summary card */
 .page-card { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--panel); }
 .page-tile { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--selected); color: var(--on-selected); font-family: var(--serif); font-size: 19px; font-weight: 600; }
 .page-line { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -349,7 +345,7 @@ select.candidates { flex: 1; min-width: 0; height: 34px; }
 .outline-bar button { border-color: transparent; background: none; color: var(--accent); font-weight: 600; }
 .outline-bar button:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
 .popup-outline { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 10px 4px; margin-top: -4px; }
-/* A page of the book: its drag handle, its checkbox, and, while it is hovered, the buttons that add pages above and below it */
+/* Outline entry row: drag grip, checkbox, and hover insert buttons */
 .entry-row { position: relative; display: flex; align-items: center; border-radius: 6px; border-block: 2px solid transparent; }
 .entry-row:hover, .entry-row:focus-within { background: var(--hover); }
 .entry-row.dragged { opacity: 0.45; }
@@ -360,7 +356,7 @@ label.entry { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: cente
 .entry-text { display: flex; flex-direction: column; min-width: 0; }
 .entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--selected); color: var(--on-selected); font-size: 11px; }
-/* A button that adds pages: a pill on the edge between two rows, which draws the line where the pages are inserted */
+/* Edge `+` pill revealing an insertion guide line on hover */
 button.insert { position: absolute; z-index: 1; right: 10px; min-height: 0; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--raised); color: var(--accent); visibility: hidden; }
 button.insert svg { display: block; width: 12px; height: 12px; margin: auto; stroke-width: 2; }
 button.insert.above { top: -9px; }
@@ -369,7 +365,7 @@ button.insert.below { bottom: -9px; }
 .entry-row.dragged button.insert { visibility: hidden; }
 button.insert:hover, button.insert:focus-visible { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--accent-text); outline: none; }
 button.insert:hover::after, button.insert:focus-visible::after { content: ""; position: absolute; right: 100%; top: 50%; width: 100vw; height: 2px; margin-top: -1px; background: var(--accent-solid); }
-/* The row where links are added */
+/* Inline row for pasting or picking extra page URLs */
 .adding { display: flex; gap: 6px; align-items: flex-start; padding: 4px; }
 textarea.links { flex: 1; min-width: 0; resize: vertical; min-height: 28px; font-size: 12px; }
 .adding button { min-height: 28px; white-space: nowrap; }
@@ -378,7 +374,7 @@ textarea.links { flex: 1; min-width: 0; resize: vertical; min-height: 28px; font
 .fetch-row { display: flex; gap: 8px; align-items: center; }
 .fetch-row button { min-height: 36px; }
 .fetch-row button.primary { flex: 1; }
-/* A mark that explains the control next to it, while it is hovered */
+/* Contextual `!` info badge tooltip */
 .info { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--secondary); font-size: 11px; font-weight: 700; line-height: 1; cursor: help; user-select: none; }
 .info:hover, .info:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
 .tip { position: fixed; z-index: 10; box-sizing: border-box; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--text); box-shadow: var(--shadow); font-size: 12px; line-height: 1.4; pointer-events: none; }
@@ -392,7 +388,7 @@ section.fetches { display: flex; flex-direction: column; margin: 2px -16px -14px
 .fetch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .fetch-head button.link { font-size: 16px; line-height: 1; color: var(--secondary); }
 
-/* The results of the library's search */
+/* Library full-text search hits */
 .search-results { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .result-book { margin: 10px 8px 2px; font-size: 11.5px; font-weight: 600; color: var(--secondary); }
 .result-book:first-child { margin-top: 0; }
@@ -403,9 +399,9 @@ button.search-hit:hover, button.search-hit.selected { background: var(--selected
 .hit-excerpt mark { background: rgb(250 204 21 / 0.45); color: inherit; border-radius: 2px; }
 
 
-/* Sheets: their title, and a part that scrolls when the sheet is taller than the window */
+/* Modal sheets with fixed header/footer and scrollable body */
 h2.sheet-title, .settings-pane > h2 { font-size: 18px; margin: 0 0 8px; color: var(--text); letter-spacing: -0.01em; }
-/* Export's dialog, in the middle of the window wherever it was opened from */
+/* Centered Export format selection dialog */
 dialog.export-sheet { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 20px 24px 16px; overflow: hidden; }
 dialog.export-sheet[open] { display: flex; flex-direction: column; gap: 12px; }
 dialog [hidden] { display: none !important; }
@@ -415,7 +411,7 @@ dialog.export-sheet .export-form { flex: 1; min-height: 0; overflow-y: auto; pad
 .export-form-head p { margin: 0; }
 label.export-select-all { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 30px; padding: 0 12px 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); cursor: pointer; white-space: nowrap; }
 .export-select-all-label { font-weight: 600; }
-/* The groups, stacked vertically */
+/* Vertically stacked export format groups */
 .export-groups { display: flex; flex-direction: column; gap: 14px; }
 section.export-group { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--background); }
 label.export-group-head { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
@@ -443,7 +439,7 @@ label.export-format-row input { margin-top: 3px; }
 .plugin-update p { margin: 0 0 4px; }
 .export-group .reservation { margin: 6px 0 0; }
 .plugin-update ul { margin: 0 0 8px; padding-left: 18px; }
-/* The Settings button, while Settings has something new to show */
+/* Update badge on the Settings toolbar button */
 button.tool.marked { position: relative; }
 button.tool.marked::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #2a7ab0); }
 .field-row { display: flex; gap: 10px; }
@@ -454,7 +450,7 @@ button.tool.marked::after { content: ""; position: absolute; top: 4px; right: 4p
 .badge { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--secondary); }
 .badge.ok { color: var(--ok); border-color: currentColor; }
 
-/* Settings: a pane for each tab. The selected pane scrolls, and the window is resizable */
+/* Tabbed, resizable Settings dialog with independently scrolling content pane */
 dialog.settings-sheet { width: min(760px, calc(100vw - 32px)); height: min(700px, calc(100vh - 32px)); min-width: 560px; min-height: 360px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--background); color: var(--text); resize: both; overflow: hidden; }
 dialog.settings-sheet[open] { display: flex; flex-direction: column; }
 .settings-tabs { flex: none; display: flex; justify-content: center; gap: 4px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -469,7 +465,7 @@ dialog.settings-sheet[open] { display: flex; flex-direction: column; }
 .settings-footer .settings-message { flex: 1; margin: 0; }
 .settings-footer .sheet-actions { margin-left: auto; }
 .settings-footer button, dialog.sheet .sheet-actions button { min-height: 34px; }
-/* The resets: a description of each, and its button. The ones that delete are set apart */
+/* Advanced reset actions with separated danger zone */
 .reset-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin: 10px 0; }
 .reset-row p.meta { margin: 2px 0 0; text-wrap: pretty; }
 .reset-row button { flex: none; }

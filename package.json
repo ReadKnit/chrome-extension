@@ -2,7 +2,7 @@
   "name": "readknit-chrome",
   "private": true,
   "type": "module",
-  "description": "ReadKnit for Chrome: the extension, its tests, and its package for the Chrome Web Store",
+  "description": "ReadKnit for Chrome: extension source, tests, and Chrome Web Store packaging",
   "license": "MIT",
   "scripts": {
     "postinstall": "mkdir -p extension/engine/generated && cp node_modules/rknit-wasm/rknit_wasm.js node_modules/rknit-wasm/rknit_wasm_bg.wasm extension/engine/generated/ && bash scripts/fetch_plugins.sh",
@@ -16,6 +16,6 @@
     "playwright": "1.59.0"
   },
   "dependencies": {
-    "rknit-wasm": "file:vendor/rknit-wasm-0.0.3.tgz"
+    "rknit-wasm": "file:vendor/rknit-wasm-0.0.4.tgz"
   }
 }

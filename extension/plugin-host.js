@@ -1,31 +1,31 @@
-// Runs plugins for the engine's document. A plugin runs in the extension's
-// sandboxed page (sandbox.js), in a separate frame. The frame is started the
-// first time a plugin is needed. It is queried by message for a plugin's
-// description of itself, or for what the plugin writes for a book.
+// Host bridge inside the offscreen document for executing plugins in the
+// hidden sandboxed iframe (`sandbox.html` / `sandbox.js`). Lazily boots the
+// sandbox on first use and dispatches `describe` and `render` requests via
+// `postMessage`.
 
 import { providedPlugins } from './plugin-repository.js';
 
-/** The time the sandbox may take to start, in ms. */
+/** Startup timeout for the sandbox iframe (ms). */
 const STARTING = 10_000;
 
 let frame = null;
 let asked = 0;
-/** The questions sent and not yet answered, keyed by their number */
+/** Pending sandbox RPC requests keyed by numeric ID. */
 const waiting = new Map();
 
-/** Returns the sandbox's window, once its page reports that it is ready. */
+/** Lazily mounts `sandbox.html` and resolves with its `contentWindow` once ready. */
 function sandbox() {
   frame ??= new Promise((resolve, reject) => {
     const element = document.createElement('iframe');
     element.src = 'sandbox.html';
     element.hidden = true;
-    // Stop listening to a sandbox that did not start.
+    // Clean up listener if the sandbox fails to start before the timeout.
     const listening = new AbortController();
     const timer = setTimeout(() => {
       frame = null;
       listening.abort();
       element.remove();
-      reject(Object.assign(new Error(`the plugins' sandbox didn't start in ${STARTING / 1000} s`), { code: 'unspecified' }));
+      reject(Object.assign(new Error(`Plugin sandbox failed to start within ${STARTING / 1000} s`), { code: 'unspecified' }));
     }, STARTING);
     window.addEventListener('message', (event) => {
       if (event.source !== element.contentWindow) {
@@ -50,10 +50,8 @@ function sandbox() {
   return frame;
 }
 
-/** Sends `question` to the sandbox and returns its answer. The plugin's
- * script runs with `library`, which the plugin requires as
- * `readknit/<name>`. When no library is given, it is the library shared by
- * the plugins ReadKnit provides (plugin-repository.js). */
+/** Sends a request to the sandbox alongside `library` (defaulting to the
+ * active built-in shared `readknit/*` library from `plugin-repository.js`). */
 async function ask(question, library = null) {
   const [window, scripts] = await Promise.all([sandbox(), library ?? providedPlugins().then((provided) => provided.library)]);
   const id = ++asked;
@@ -63,16 +61,10 @@ async function ask(question, library = null) {
   });
 }
 
-/** Returns the description that the plugin with script `source` gives of
- * itself: `{ metadata, chrome }`. `chrome` is its manifest for this
- * extension, if it exports one. The script runs with `library`, when one
- * is given. */
+/** Evaluates plugin script `source` and returns its `{ metadata, chrome }`,
+ * optionally against an explicit `library` map. */
 export const describedBy = (source, library = null) => ask({ ask: 'describe', source }, library);
 
-/** Returns what the plugin with script `source` writes for `document`. The
- * plugin receives `assets` (`{[approval id]: Uint8Array}`) and `extension`,
- * which is what the extension provides to its plugins
- * (`require("readknit-chrome")`). The result is `[[path, data]]`, where
- * `data` is text, bytes, or `[[path in the zip, data]]` for files zipped
- * into one. */
+/** Executes `source`'s `render()` against `document`, approved `assets`, and
+ * `readknit-chrome` `extension` context, returning `[[path, data]]`. */
 export const renderingOf = (source, document, assets, extension) => ask({ ask: 'render', source, document, assets, extension });

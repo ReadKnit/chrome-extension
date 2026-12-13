@@ -1,27 +1,22 @@
-// Draws the cover of a book from its title and publisher: a plate in one of
-// a few colours, a spine shade down the left, the title in a serif font
-// inside a thin frame, and the publisher at the bottom. The cover is
-// generated on request and not stored, because the title and publisher
-// determine it. They also determine the plate, so a book's cover in the
-// library is the same as the one in its EPUB. The library's rows show a
-// small cover, where a title would be unreadable: the same plate and spine,
-// with the first letter of the title.
+// Generates deterministic book covers from title and publisher: a muted color
+// plate, subtle spine shading on the left, serif title inside a thin border,
+// and publisher at the bottom. Covers are rendered on demand rather than stored
+// so the library thumbnail and exported EPUB cover always match. Library rows
+// use a compact thumbnail showing the plate, spine, and the title's first letter.
 
 const WIDTH = 800;
 const HEIGHT = 1200;
-/** The size of the cover in a library row, a few times its displayed size */
+/** Thumbnail width in pixels (rendered at high DPI for crisp scaling). */
 const SMALL = 144;
 
-/** The plate colours: muted, and each dark enough for the ivory text to be
- * readable on it. */
+/** Muted plate colors dark enough for crisp ivory text contrast. */
 const PLATES = ['#3447d4', '#4f6b45', '#a6532c', '#46505e', '#6b3f6e', '#8a6a1c', '#2f6f73', '#8a2f45'];
 const INK = '#fbf8f1';
 
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif';
 const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
-/** Returns the plate colour for a title and publisher. The same pair always
- * gives the same plate. */
+/** Picks a deterministic plate color from `title` and `publisher`. */
 function plateOf(title, publisher) {
   let hash = 0;
   for (const character of `${title}\n${publisher}`) {
@@ -30,7 +25,7 @@ function plateOf(title, publisher) {
   return PLATES[hash % PLATES.length];
 }
 
-/** Returns `text` split into lines no wider than `width`. */
+/** Wraps `text` into lines no wider than `width`. */
 function lines(context, text, width) {
   const result = [];
   let line = '';
@@ -49,8 +44,7 @@ function lines(context, text, width) {
   return result;
 }
 
-/** Draws the plate, darker towards the bottom, and the spine down its left.
- * Returns the width of the spine. */
+/** Paints the background plate gradient and left spine edge; returns spine width. */
 function drawPlate(context, width, height, plate) {
   context.fillStyle = plate;
   context.fillRect(0, 0, width, height);
@@ -67,8 +61,7 @@ function drawPlate(context, width, height, plate) {
   return spine;
 }
 
-/** Draws the full cover: the title in the upper part of the frame, as large
- * as fits, a short rule under it, and the publisher at the bottom. */
+/** Draws the full-size cover: auto-sized title, horizontal rule, and publisher. */
 function draw(context, title, publisher, plate) {
   const spine = drawPlate(context, WIDTH, HEIGHT, plate);
   const frame = { left: spine + 44, top: 48, right: WIDTH - 48, bottom: HEIGHT - 48 };
@@ -104,7 +97,7 @@ function draw(context, title, publisher, plate) {
   context.fillText(publisher, middle, frame.bottom - 64, textWidth);
 }
 
-/** Draws the small cover: the first letter of the title on the plate. */
+/** Draws the compact thumbnail cover with the title's initial letter. */
 function drawSmall(context, title, plate) {
   const height = SMALL * 1.5;
   const spine = drawPlate(context, SMALL, height, plate);
@@ -120,7 +113,7 @@ function canvasOf(width, height) {
   return Object.assign(document.createElement('canvas'), { width, height });
 }
 
-/** Returns the cover as a PNG image, for the EPUB. */
+/** Generates the full-size PNG cover bytes for EPUB export. */
 export async function coverPng(title, publisher) {
   const canvas = canvasOf(WIDTH, HEIGHT);
   draw(canvas.getContext('2d'), title, publisher, plateOf(title, publisher));
@@ -128,7 +121,7 @@ export async function coverPng(title, publisher) {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** Returns the small cover as an image URL, for the library's rows. */
+/** Generates a data URL for the compact library-row thumbnail. */
 export function coverUrl(title, publisher) {
   const canvas = canvasOf(SMALL, SMALL * 1.5);
   drawSmall(canvas.getContext('2d'), title, plateOf(title, publisher));

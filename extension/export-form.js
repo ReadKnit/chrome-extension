@@ -1,14 +1,9 @@
-// The form for choosing export formats. It lists the formats that the
-// enabled plugins write, grouped as their manifests specify (`Reading`,
+// Export format selection form and modal dialog (`chooseExport`). Lists
+// enabled plugins grouped by manifest category (`Reading`,
 // `Embedding / LLM-Friendly`, `PKB`, `Supported Cloud Docs`, and `Plugins`
-// for a plugin that names no group). Each format has its plugin's icon.
-// Each group has a Select All checkbox, and one more covers every format.
-// Under a selected format, the form shows the options that its plugin's
-// manifest declares (plugin-options.js).
-//
-// Export shows this form each time, in a dialog in the middle of the window
-// (`chooseExport`). The form starts with the stored selection and with the
-// last values set for each plugin's options.
+// for ungrouped plugins) with per-group and global Select All checkboxes,
+// plugin icons, and manifest-declared options (`plugin-options.js`),
+// pre-populated with the last saved selection and option values.
 
 import { h, fill, sheet } from './dom.js';
 import { engine } from './messages.js';
@@ -23,42 +18,40 @@ import {
   writeLocalExportConfig,
 } from './exports.js';
 
-/** The message Export shows while every plugin is disabled. */
-export const NO_PLUGIN = 'No plugin is enabled to export with. Enable one in Settings → Plugins.';
+/** Message displayed in Export when all plugins are disabled. */
+export const NO_PLUGIN = 'No export plugins are enabled. Enable at least one in Settings → Plugins.';
 
 export class ExportForm {
-  /** Creates a form that shows the stored selection. `changed` is called when
-   * the selection, or what the form is doing, changes. `load()` fills the
-   * form in. */
+  /** Initializes the form from the persisted format selection. Invokes
+   * `changed` whenever selection or busy state updates; call `load()` to
+   * populate the plugin catalog and tokenizers. */
   constructor({ changed = () => {}, reserved = [] } = {}) {
     this.changed = changed;
     this.catalog = [];
-    /** The number of times the formats were read. The result of the last read is the one used. */
+    /** Monotonic catalog load counter so overlapping reloads keep the latest. */
     this.catalogReads = 0;
-    /** The tokenizers the extension lists, for the options that select one */
+    /** Cached/preset tokenizers available for tokenizer-type options. */
     this.tokenizers = [];
-    /** The drawn options of the formats that declare any, keyed by format id */
+    /** Active `PluginOptions` instances keyed by format ID. */
     this.options = new Map();
-    /** The sites of the exported books that reserved their pages from AI
-     * uses when they were fetched: `[{site, file}]`, as the books store them */
+    /** AI/data-mining reservation notices (`[{ site, file }]`) recorded on exported books. */
     this.reserved = reserved;
     this.selectedFormats = new Set(readLocalExportConfig().formats);
     this.status = '';
     this.isError = false;
-    /** The code of the error shown in the status, when it has one */
+    /** Optional machine-readable code for the displayed error status. */
     this.errorCode = null;
     this.busy = false;
     this.element = h('div.export-form');
   }
 
-  /** Returns the formats Export lists: those that the enabled plugins write. */
+  /** Fetches the catalog of currently enabled export plugins. */
   static async catalog() {
     return catalogOf(await enabledPlugins());
   }
 
-  /** Reads the formats Export lists again. When reads overlap, the result of
-   * the one started last is used, so a plugin enabled while the form loads
-   * stays listed. */
+  /** Reloads the enabled plugin catalog, keeping the latest response when
+   * reloads overlap. */
   async readCatalog() {
     const read = ++this.catalogReads;
     const catalog = await ExportForm.catalog();
@@ -67,8 +60,8 @@ export class ExportForm {
     }
   }
 
-  /** Reads the formats Export lists and the tokenizers the extension lists,
-   * then draws the form. Shows an error if the tokenizers cannot be read. */
+  /** Loads the plugin catalog and available tokenizers, builds the form, and
+   * surfaces any tokenizer-loading error. */
   async load() {
     let failure = null;
     const [, tokenizers] = await Promise.all([
@@ -82,13 +75,13 @@ export class ExportForm {
     this.build();
     this.render();
     if (failure) {
-      this.say(`Couldn't list the tokenizers: ${failure.message}`, true);
+      this.say(`Couldn't load tokenizers: ${failure.message}`, true);
     }
     return this;
   }
 
-  /** Lists the formats again, from the plugins enabled now. Keeps the
-   * selection and the option values. */
+  /** Refreshes the format list after plugin changes while preserving selection
+   * and option values. */
   async reload() {
     await this.readCatalog();
     if (this.groupsBox) {
@@ -97,29 +90,29 @@ export class ExportForm {
     }
   }
 
-  /** The ids of the selected formats, in the catalog's order. */
+  /** Selected format IDs present in the active catalog, in catalog order. */
   get chosen() {
     return this.catalog.filter((f) => this.selectedFormats.has(f.id)).map((f) => f.id);
   }
 
-  /** The drawn options of the selected formats. */
+  /** `PluginOptions` controllers for the currently selected formats. */
   get chosenOptions() {
     return this.chosen.map((id) => this.options.get(id)).filter(Boolean);
   }
 
-  /** Whether exporting must first download a selected tokenizer. */
+  /** True if any selected format requires downloading a tokenizer first. */
   get needsTokenizerDownload() {
     return this.chosenOptions.some((options) => options.needsDownload);
   }
 
-  /** The label of a button that exports the selection. */
+  /** Primary action button label reflecting the active selection. */
   get exportLabel() {
     return primaryExportButtonLabel({
       formats: this.chosen, catalog: this.catalog, needsTokenizerDownload: this.needsTokenizerDownload,
     });
   }
 
-  /** Shows `status`. Pass `isError` for an error, and its `code` when it has one. */
+  /** Updates the inline status line (optionally styled as an error with `code`). */
   say(status, isError = false, code = null) {
     this.status = status;
     this.isError = isError;
@@ -127,11 +120,9 @@ export class ExportForm {
     this.render();
   }
 
-  /** Stores the selection for the next Export. For each selected format, it
-   * also stores the values of its plugin's options, once each value is valid
-   * for its field. Returns the selection. If it cannot be stored, shows why
-   * and returns null. A selected format whose plugin is disabled stays
-   * selected, for when the plugin is enabled again. The export skips it. */
+  /** Validates and persists the format selection and per-plugin options for
+   * selected formats. Returns the saved config, or null on validation error.
+   * Disabled plugins remain checked in storage so re-enabling restores them. */
   async save() {
     try {
       const set = this.chosen
@@ -147,7 +138,7 @@ export class ExportForm {
     }
   }
 
-  /** Runs `work` with the form disabled. Shows `doing` while it runs, then its result. */
+  /** Runs async `work` while disabling form controls and showing `doing`. */
   async working(doing, work) {
     this.busy = true;
     this.say(doing);
@@ -161,7 +152,7 @@ export class ExportForm {
     }
   }
 
-  /** Selects `ids`, or deselects them when `chosen` is false. */
+  /** Adds (`chosen: true`) or removes (`chosen: false`) format IDs from the selection. */
   choose(ids, chosen) {
     for (const id of ids) {
       if (chosen) {
@@ -186,7 +177,7 @@ export class ExportForm {
     this.statusLine = h('p.meta.export-status');
     fill(this.element,
       h('div.export-form-head',
-        h('p.meta', {}, 'Choose a single format, or select multiple formats to bundle them into one .zip archive. Your selection is remembered for one-click export.'),
+        h('p.meta', {}, 'Choose one or more formats. Multiple formats, multi-file formats, and multi-book exports are bundled into one .zip archive. Your selection is remembered for next time.'),
         h('label.export-select-all',
           this.selectAllInput,
           h('span.export-select-all-label', {}, 'Select All'),
@@ -195,9 +186,8 @@ export class ExportForm {
       this.statusLine);
   }
 
-  /** Returns the drawn options of the format `item`: the options it declares.
-   * Their values are kept while the declared options stay the same. Returns
-   * nothing for a format that declares no options. */
+  /** Returns (reusing if unchanged) the `PluginOptions` controller for `item`,
+   * or null if the plugin declares no options. */
   drawnOptions(item) {
     const drawn = this.options.get(item.id);
     if (drawn && JSON.stringify(drawn.manifest.options) === JSON.stringify(item.manifest.options)) {
@@ -210,9 +200,8 @@ export class ExportForm {
     return this.options.get(item.id) ?? null;
   }
 
-  /** Draws the groups of the catalog's formats, each with its Select All. A
-   * group with no format is omitted. When every plugin is disabled, the form
-   * says so. */
+  /** Renders non-empty format groups with per-group Select All checkboxes, or
+   * the empty-state notice when all plugins are disabled. */
   drawGroups() {
     this.groupCheckboxes = new Map();
     this.formatCheckboxes = new Map();
@@ -254,7 +243,7 @@ export class ExportForm {
           chosenCount),
         h('div.export-group-items', rows),
         group.id === 'embedding' ? this.reserved.map(({ site, file }) => h('p.meta.reservation', {},
-          `${site} reserved its pages from AI training or data mining (its ${file}) when they were fetched. What a model may be given of them is for you to check.`)) : null);
+          `${site} declared a reservation against AI training or data mining (in ${file}) when these pages were fetched. Please check what is permitted before sending content to a model.`)) : null);
     });
     fill(this.groupsBox, groups);
   }
@@ -303,13 +292,9 @@ export class ExportForm {
   }
 }
 
-/** Shows Export's dialog in the middle of the window, with the formats last
- * selected. Its button exports them for the book, or for the `books`
- * selected as one .zip. `reserved` lists the sites that reserved their
- * pages from AI uses when they were fetched. They are shown under the
- * formats written for a model. Resolves with the selection, which is stored
- * for the next time, or with null when the user cancels with Cancel,
- * Escape, or a click outside the dialog. */
+/** Opens the centered Export modal for one or more `books`, displaying any
+ * AI/data-mining `reserved` notices under the Embedding group. Resolves with
+ * the saved export config, or null if canceled via Cancel, Escape, or backdrop. */
 export async function chooseExport({ books = 1, reserved = [] } = {}) {
   const actions = h('div.sheet-actions');
   const form = new ExportForm({ changed: () => renderActions(), reserved });

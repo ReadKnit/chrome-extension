@@ -1,13 +1,9 @@
-// A plugin's options, as Export shows them under the plugin's format while
-// the format is selected. They are the fields that the plugin's manifest
-// declares (plugin-manifest.js), group by group. Each field is drawn
-// according to its type, the same way for every plugin:
-// - a number or text: an input field labelled with its `desc`;
-// - true or false: a checkbox;
-// - a tokenizer: one of those the extension lists, downloaded once into its
-//   OPFS, or imported from a file.
-// Each field shows the value the user last set, or otherwise the default
-// that the manifest declares.
+// Renders manifest-declared option controls beneath a selected format in the
+// Export dialog (`plugin-manifest.js`):
+// - `number` / `string`: labeled text or number input;
+// - `bool`: checkbox toggle;
+// - `tokenizer`: preset/cached selector, custom Hugging Face/URL input, and file import.
+// Controls initialize to the last saved value, falling back to manifest defaults.
 
 import { h, fill } from './dom.js';
 import { engine } from './messages.js';
@@ -17,8 +13,7 @@ const CUSTOM = '__custom__';
 
 const formatSize = (bytes) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1_000))} KB`);
 
-/** Returns an input field for a number or for text. `value()` returns what
- * is typed. */
+/** Builds a labeled `<input>` control for a number or string option. */
 function typed(field, declared, set, properties) {
   const input = h('input', { ...properties, required: Boolean(field.required), value: String(set ?? declared.default ?? '') });
   return {
@@ -28,9 +23,7 @@ function typed(field, declared, set, properties) {
   };
 }
 
-/** The field builders, by type. Each `(field, declared, set, form)` returns
- * `{ element, value(), render(busy) }`. `set` is the value the user last
- * set for the field. */
+/** Control builders by field type; each returns `{ element, value(), render(busy) }`. */
 const FIELDS = {
   number: (field, declared, set) => typed(field, declared, set, { type: 'number', min: declared.min, max: declared.max, step: 1 }),
   string: (field, declared, set) => typed(field, declared, set, { type: 'text', minLength: declared.minLength, maxLength: declared.maxLength }),
@@ -45,11 +38,8 @@ const FIELDS = {
   tokenizer: (field, declared, set, form) => new TokenizerField(field, set ?? declared.default ?? APPROXIMATE, form),
 };
 
-/** A field that selects the tokenizer to count with. It is either one the
- * extension lists (the estimate, its presets, and those downloaded or
- * imported), or one named by a HuggingFace model or a URL. A named
- * tokenizer is downloaded into OPFS when it is first used in an export, or
- * immediately. */
+/** Tokenizer picker supporting presets, cached/imported files, and custom
+ * Hugging Face repositories or URLs (downloaded to OPFS on demand or upfront). */
 class TokenizerField {
   constructor(field, set, form) {
     this.form = form;
@@ -62,13 +52,13 @@ class TokenizerField {
       },
     });
     this.customInput = h('input', {
-      placeholder: 'HuggingFace org/model (e.g. jinaai/jina-embeddings-v3) or tokenizer URL',
+      placeholder: 'Hugging Face org/model (e.g. jinaai/jina-embeddings-v3) or tokenizer URL',
       oninput: () => {
         this.custom = this.customInput.value.trim();
         form.render();
       },
     });
-    this.customRow = h('label.field', {}, 'Custom HuggingFace repository or URL', this.customInput);
+    this.customRow = h('label.field', {}, 'Custom Hugging Face repository or URL', this.customInput);
     this.details = h('div.tokenizer-details');
     this.fileInput = h('input', {
       type: 'file',
@@ -83,25 +73,25 @@ class TokenizerField {
     this.element = h('div.option-tokenizer', h('label.field', {}, field.desc, this.select), this.customRow, this.details, this.fileInput);
   }
 
-  /** The selected tokenizer: the id of a listed one, or what the user typed. */
+  /** Active tokenizer specifier: a preset/cached ID or custom repo/URL. */
   get spec() {
     return this.selected === CUSTOM ? this.custom : this.selected;
   }
 
   value() {
     if (!this.spec) {
-      throw new Error('Choose a tokenizer preset or enter a HuggingFace repository.');
+      throw new Error('Choose a tokenizer preset or enter a Hugging Face repository or URL.');
     }
     return this.spec;
   }
 
-  /** Whether exporting must first download the selected tokenizer. */
+  /** True if exporting will require downloading the selected tokenizer first. */
   get needsDownload() {
     const entry = this.form.tokenizers.find((each) => each.id === this.selected);
     return Boolean((entry && !entry.builtin && !entry.cached) || (this.selected === CUSTOM && this.custom));
   }
 
-  /** Selects the estimate, which needs no download. */
+  /** Switches to the built-in approximate estimator (no download required). */
   useApproximate() {
     this.selected = APPROXIMATE;
   }
@@ -109,12 +99,12 @@ class TokenizerField {
   download() {
     const { spec } = this;
     if (!spec || spec === APPROXIMATE) return;
-    this.form.working(`Downloading ${spec} into browser OPFS…`, async () => {
+    this.form.working(`Downloading ${spec} into browser storage…`, async () => {
       this.form.tokenizers = await engine('pullTokenizer', { spec });
       if (this.form.tokenizers.some((each) => each.id === spec)) {
         this.selected = spec;
       }
-      return `Cached ${spec} offline in browser storage.`;
+      return `Downloaded and cached ${spec} in browser storage.`;
     });
   }
 
@@ -139,8 +129,7 @@ class TokenizerField {
 
   render(busy) {
     const { tokenizers } = this.form;
-    // A tokenizer that is no longer listed (its cache was removed, or it was
-    // never downloaded) is treated as one the user named.
+    // Fall back to the custom input if a previously saved tokenizer is no longer listed.
     if (this.selected !== CUSTOM && !tokenizers.some((each) => each.id === this.selected)) {
       this.custom = this.selected;
       this.customInput.value = this.custom;
@@ -151,7 +140,7 @@ class TokenizerField {
         const badge = each.builtin ? 'Built-in' : each.cached ? 'Cached' : formatSize(each.size_bytes);
         return h('option', { value: each.id, selected: each.id === this.selected }, `${each.label} [${badge}]`);
       }),
-      h('option', { value: CUSTOM, selected: this.selected === CUSTOM }, 'Custom HuggingFace org/model or URL…'));
+      h('option', { value: CUSTOM, selected: this.selected === CUSTOM }, 'Custom Hugging Face org/model or URL…'));
     this.select.disabled = busy;
     this.customRow.hidden = this.selected !== CUSTOM;
     this.customInput.disabled = busy;
@@ -161,15 +150,15 @@ class TokenizerField {
     if (entry) {
       const cacheRow = h('div.tokenizer-actions');
       if (entry.builtin) {
-        cacheRow.append(h('span.badge.ok', {}, 'Ready offline — zero download'));
+        cacheRow.append(h('span.badge.ok', {}, 'Ready offline — no download needed'));
       } else if (entry.cached) {
         cacheRow.append(
-          h('span.badge.ok', {}, `Cached in OPFS (${formatSize(entry.cached_bytes || entry.size_bytes)})`),
-          h('button.small', { type: 'button', disabled: busy, onclick: () => this.remove(entry.id) }, 'Remove Cache'),
+          h('span.badge.ok', {}, `Cached in browser storage (${formatSize(entry.cached_bytes || entry.size_bytes)})`),
+          h('button.small', { type: 'button', disabled: busy, onclick: () => this.remove(entry.id) }, 'Remove Cached File'),
         );
       } else {
         cacheRow.append(
-          h('span.badge', {}, `${formatSize(entry.size_bytes)} download on first use`),
+          h('span.badge', {}, `${formatSize(entry.size_bytes)} — downloads on first use`),
           h('button.small', { type: 'button', disabled: busy, onclick: () => this.download() }, 'Download Now'),
         );
       }
@@ -183,14 +172,11 @@ class TokenizerField {
   }
 }
 
-/** The options of the format `item` of Export's catalog. `manifest` is the
- * plugin's manifest and `options` is what the user last set. `form` is the
- * Export form that shows them. It provides the status message, the busy
- * state, and the tokenizers it listed. */
+/** Option fieldset rendered beneath a catalog format in `ExportForm`. */
 export class PluginOptions {
   constructor({ manifest, options }, form) {
     this.manifest = manifest;
-    /** The drawn fields, keyed by name */
+    /** Rendered field controllers keyed by option name. */
     this.fields = new Map();
     this.element = h('div.plugin-options', manifest.options.map((group) => h('fieldset.option-group',
       group.group ? h('legend', {}, group.group) : null,
@@ -202,18 +188,17 @@ export class PluginOptions {
       }))));
   }
 
-  /** The value of each option, keyed by name, as typed and selected. Throws
-   * the reason an option is not set. */
+  /** Collects current form values keyed by option name; throws if required input is missing. */
   get values() {
     return Object.fromEntries([...this.fields].map(([name, field]) => [name, field.value()]));
   }
 
-  /** Whether exporting must first download a selected tokenizer. */
+  /** True if any tokenizer field requires a download before export. */
   get needsDownload() {
     return [...this.fields.values()].some((field) => field.needsDownload);
   }
 
-  /** Selects the estimate for every tokenizer option. */
+  /** Switches every tokenizer field in this group to the approximate estimator. */
   useApproximate() {
     this.fields.forEach((field) => field.useApproximate?.());
   }

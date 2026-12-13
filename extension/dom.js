@@ -1,7 +1,7 @@
-// Helpers for building the screens. `h('button.primary', {onclick}, 'Fetch')`
-// creates an element with its classes, properties and children. The
-// properties may be omitted (`h('div.row', child, child)`). `sheet` creates
-// a dialog, and `info` creates a mark that explains the control next to it.
+// DOM helpers for building extension UI screens. `h('button.primary', { onclick }, 'Fetch')`
+// creates an element with classes, properties, and children; the properties
+// object may be omitted (`h('div.row', child, child)`). `sheet` creates a
+// modal dialog, and `info` creates an info badge with a hover/focus tooltip.
 
 export function h(tag, properties = {}, ...children) {
   if (properties instanceof Node || typeof properties === 'string' || Array.isArray(properties)) {
@@ -38,17 +38,16 @@ export function fill(element, ...children) {
 /** Returns a count with its noun: "1 chapter", "3 chapters". */
 export const count = (n, name) => `${n} ${name}${n === 1 ? '' : 's'}`;
 
-/** Returns a "!" mark that shows `text` while it is hovered or focused. The
- * text explains what the control next to it does, for users who want more
- * than its label. */
+/** Creates a "!" badge that displays `text` on hover or focus to explain
+ * an adjacent control. */
 export function info(text) {
   return h('span.info', { tabIndex: 0, role: 'img', 'aria-label': text }, '!');
 }
 
 const tip = h('div.tip', { role: 'tooltip', hidden: true });
 
-/** Shows the explanation of `mark` below it, or above it when there is no
- * room below, and keeps it within the window. */
+/** Positions and shows the tooltip below `mark` (or above it if there is not
+ * enough room below), clamped within the viewport. */
 function explain(mark) {
   tip.textContent = mark.getAttribute('aria-label');
   tip.hidden = false;
@@ -67,9 +66,9 @@ for (const hides of ['mouseout', 'focusout']) {
   document.addEventListener(hides, (event) => { tip.hidden ||= Boolean(marked(event)); });
 }
 
-/** Creates a dialog that is closed by its buttons, by Escape, or by a click
- * outside it (on its backdrop). `done(value)` closes it and resolves the
- * promise that `show()` returns with `value`. */
+/** Creates a modal dialog that closes via its buttons, Escape, or a backdrop
+ * click. Calling `done(value)` closes the dialog and resolves the promise
+ * returned by `show()` with `value`. */
 export function sheet(className, ...children) {
   let settle;
   const closed = new Promise((resolve) => { settle = resolve; });

@@ -1,19 +1,16 @@
-// The extension's offscreen document. It runs the engine and the library, so
-// books are fetched while no page of the extension is open. The service
-// worker starts it when a page requests the engine (messages.js). The
-// document's URL states whether the library is the one shared with ReadKnit
-// on this computer (`?library=shared`). The popup and the library page
-// request from it what they show and do, and the picker in a web page tells
-// it what the user picked. It accepts commands only from the extension's own
-// pages and service worker. The extension's scripts in a web page run
-// alongside that page, and receive nothing about the library.
+// Offscreen engine document. Hosts the WebAssembly engine and library so books
+// can be fetched even when no extension UI page is open. Started on demand by
+// the service worker (`messages.js`). Accepts `?library=shared` to connect to
+// the shared local `rknit` library instead of browser storage. Commands are
+// accepted only from the extension's own pages and service worker; the sole
+// message accepted from web tabs is `picker.js`'s `picked` selection.
 
 import { Store } from './store.js';
 import { NewBook } from './new-book.js';
 import { isOwn } from './messages.js';
 
 const store = new Store({ shared: new URLSearchParams(location.search).get('library') === 'shared' });
-/** The New Book session of each tab the popup was opened over, until the tab closes */
+/** Per-tab New Book sessions, kept until the tab closes. */
 const sessions = new Map();
 
 function sessionOf(tabId) {
@@ -23,14 +20,14 @@ function sessionOf(tabId) {
   return sessions.get(tabId);
 }
 
-/** The handler of each command. Its return value is the answer. */
+/** Engine command handlers; each returns the response value. */
 const commands = {
-  // The library once it has been read. The service worker asks immediately.
+  // Library snapshot once initial load finishes (queried immediately by the service worker).
   state: async () => {
     await read;
     return store.state();
   },
-  // The current library, which another client of a shared library may have changed.
+  // Reload from storage (external clients may edit a shared library).
   reload: () => store.reload(),
   shareLibrary: () => store.share(),
   unshareLibrary: () => store.unshare(),
@@ -39,7 +36,7 @@ const commands = {
 
   // New Book
   session: ({ tabId }) => ({ ...sessionOf(tabId).snapshot(), fetches: store.fetchList() }),
-  // The tab closed (background.js). The fetches it started belong to the store and continue.
+  // Clean up tab session when closed (active fetches belong to the store and continue).
   closeSession: ({ tabId }) => { sessions.delete(tabId); },
   open: ({ tabId, page }) => sessionOf(tabId).open(page),
   lookAgain: ({ tabId, page }) => { sessionOf(tabId).lookAgain(page); },
@@ -81,7 +78,7 @@ const commands = {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let work;
   if (message.type === 'picked' && sender.tab) {
-    // The picker in a page: its links are added where the user is adding links.
+    // Links picked on the page by picker.js; insert them into the tab's active add row.
     work = sessionOf(sender.tab.id).picked(message).then((count) => ({ count }));
   } else if (message.to === 'engine' && isOwn(sender) && Object.hasOwn(commands, message.command)) {
     work = Promise.resolve().then(() => commands[message.command](message));

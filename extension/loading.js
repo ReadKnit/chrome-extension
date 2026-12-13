@@ -1,22 +1,18 @@
-// Downloads what the engine reads during a fetch: the pages of a book, their
-// images, and the feeds and sitemaps that are searched for a table of
-// contents. Every download is a request made by the extension. Its host
-// permissions let the request carry the user's cookies, so pages behind a
-// sign-in arrive as the user sees them, without a tab or a window.
-// A page (HTML) is then loaded again to run its scripts, and read in the
-// state they leave it in (rendering.js). Anything else is read as received.
+// Fetches pages, images, feeds, and sitemaps for the engine using extension
+// host permissions with `credentials: 'include'` so signed-in pages load as
+// the user sees them without opening any tabs or windows. HTML responses are
+// rendered in a hidden frame (`rendering.js`) so site scripts run before
+// capture; non-HTML resources are returned as received.
 
 import { rendered } from './rendering.js';
 import { courtesy } from './debugging.js';
 
-/** The time a page or a file may take before it counts as failed, in ms. */
+/** Per-request network timeout in milliseconds. */
 const TIMEOUT = 60_000;
 
-/** The storage key of the number of downloads that run at the same time,
- * including a page's rendering, across all fetches. It is the value of New
- * Book's field, stored where every page of the extension reads it. Until it
- * is set, the number is the number of requests a browser makes to one site
- * at a time. */
+/** `localStorage` key for the global concurrent download limit (including page
+ * rendering) shared across all active fetches. Defaults to 6 (matching standard
+ * per-origin browser concurrency) until customized in New Book. */
 const SIDE_BY_SIDE = 'downloadsAtATime';
 export const DOWNLOADS_AT_A_TIME = { least: 1, most: 12, unset: 6 };
 
@@ -30,16 +26,13 @@ export function setDownloadsAtATime(number) {
   localStorage.setItem(SIDE_BY_SIDE, String(number));
 }
 
-/** The loaders that have downloads they were notified of and have not
- * started. Each is `{waiting, stopped, held}`. They are served in turn: one
- * download from each, then again, so that parallel fetches all progress.
- * `held` maps each site the loader was told to hold to the time when it may
- * be requested again. */
+/** Active loader queues (`{ waiting, stopped, held }`) with prefetched URLs
+ * waiting to start. Served round-robin so concurrent fetches progress fairly.
+ * `held` maps rate-limited origins to the timestamp when requests may resume. */
 const queues = new Set();
 let running = 0;
 
-/** Starts waiting downloads while fewer than `downloadsAtATime()` are
- * running. */
+/** Dispatches queued downloads up to the `downloadsAtATime()` limit. */
 function next() {
   while (running < downloadsAtATime()) {
     const [queue] = queues;
@@ -47,14 +40,13 @@ function next() {
       return;
     }
     queues.delete(queue);
-    // Take the queue's first download whose site is not held. A queue with no
-    // such download waits for the hold to end.
+    // Pick the first queued URL whose origin is not currently on hold.
     const at = queue.stopped.aborted ? -1 : queue.waiting.findIndex(({ url }) => !(queue.held.get(siteOf(url)) > Date.now()));
     if (at < 0) {
       continue;
     }
     const [{ url, settle }] = queue.waiting.splice(at, 1);
-    // The queue's next download comes after the next download of the others.
+    // Re-append at the tail for round-robin fairness across loaders.
     if (queue.waiting.length) {
       queues.add(queue);
     }
@@ -70,7 +62,7 @@ function next() {
 
 const failure = (message, details) => Object.assign(new Error(message), details);
 
-/** Returns the site of `url` as the engine identifies it: its origin. */
+/** Returns the origin of `url` (used as the site key for rate-limit holds). */
 function siteOf(url) {
   try {
     return new URL(url).origin;
@@ -79,9 +71,8 @@ function siteOf(url) {
   }
 }
 
-/** Returns the number of seconds a `Retry-After` header asks to wait. The
- * header is a number of seconds, or a date, which is measured from now.
- * Returns undefined when the server sent none. */
+/** Parses a `Retry-After` header (delta seconds or HTTP date) into seconds to
+ * wait, or returns undefined if absent or invalid. */
 function retryAfter(response) {
   const asked = response.headers.get('retry-after');
   if (asked === null) {
@@ -91,9 +82,8 @@ function retryAfter(response) {
   return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined;
 }
 
-/** Returns the response for `url` once it arrives. Throws a failure that
- * has the engine's code, or the HTTP status and the wait the server
- * requested. */
+/** Fetches `url` with cookies and timeout. Throws a failure tagged with either
+ * a transient error code or the HTTP `status` and parsed `retryAfter` delay. */
 async function request(url, stopped) {
   let response;
   try {
@@ -101,8 +91,8 @@ async function request(url, stopped) {
       credentials: 'include', signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT), stopped]),
     });
   } catch (error) {
-    // The request received no response: a network error or a timeout.
-    throw failure(`${url} could not be downloaded: ${error.message}`, { code: 'transient' });
+    // Network failure or request timeout before any HTTP response arrived.
+    throw failure(`Couldn't download ${url}: ${error.message}`, { code: 'transient' });
   }
   if (!response.ok) {
     throw failure(`HTTP error with code ${response.status} for ${url}`, { status: response.status, retryAfter: retryAfter(response) });
@@ -112,8 +102,8 @@ async function request(url, stopped) {
 
 const isPage = (response) => /^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get('content-type') ?? '');
 
-/** Downloads `url`. Returns a page in the state its scripts leave it in, or
- * the response for anything else. */
+/** Downloads `url`, rendering HTML responses in a hidden frame (`rendering.js`)
+ * and returning the raw `Response` for all other content types. */
 async function download(url, stopped) {
   const response = await request(url, stopped);
   if (!isPage(response)) {
@@ -122,26 +112,21 @@ async function download(url, stopped) {
   return { html: await rendered(response.url, await response.text(), stopped) };
 }
 
-/** Returns a loader for one call of the engine.
- * - The downloads it is notified of start immediately, a few in parallel
- *   across all loaders. Each is returned when the engine requests it.
- * - A download it was not notified of is requested when the engine
- *   requests it.
- * - `abort()` stops the running downloads and starts no more. The call the
- *   loader served is cancelled.
- * - `hold(site, seconds)` is the engine reporting that the site asked to
- *   wait, or, with no seconds, that it keeps refusing. The site's downloads
- *   that have not started wait that long, or are dropped.
- * - `courtesy` is what the read respects. */
+/** Creates a loader scoped to a single engine call:
+ * - URLs announced via `willDownload` prefetch through the shared concurrency pool.
+ * - Unannounced URLs are fetched on demand when requested by the engine.
+ * - `abort()` cancels in-flight downloads and drops queued ones when the call stops.
+ * - `hold(site, seconds)` pauses queued requests for `site` for `seconds`, or
+ *   drops them when `seconds` is null (after repeated refusals).
+ * - `courtesy` exposes the active crawler-courtesy settings. */
 export function loaderFor() {
   const started = new Map();
   const stopping = new AbortController();
   const stopped = stopping.signal;
   const queue = { waiting: [], stopped, held: new Map() };
 
-  /** Returns the result for `url`, from a download started earlier or now.
-   * A result is returned once: a second request, such as a retry, downloads
-   * the URL again. */
+  /** Consumes a prefetched promise for `url`, or fetches it now. Each entry is
+   * consumed once so retries issue a fresh request. */
   const downloaded = (url) => {
     const answer = started.get(url);
     started.delete(url);
@@ -152,7 +137,7 @@ export function loaderFor() {
     courtesy: courtesy(),
     hold(site, seconds) {
       if (seconds === null) {
-        // The engine will request none of them, so they are dropped.
+        // Engine stopped requesting this origin after repeated refusals; drop queued URLs.
         queue.waiting = queue.waiting.filter(({ url }) => siteOf(url) !== site);
         return;
       }
@@ -174,7 +159,7 @@ export function loaderFor() {
       for (const url of urls) {
         if (!started.has(url)) {
           const answer = new Promise((settle) => queue.waiting.push({ url, settle }));
-          // The engine sees a failure when it requests the URL. If it stops first, the failure is ignored.
+          // Suppress unhandled rejections if the fetch aborts before the engine awaits this URL.
           answer.catch(() => {});
           started.set(url, answer);
         }

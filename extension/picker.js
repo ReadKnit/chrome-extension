@@ -1,12 +1,8 @@
-// Picking links in a page. While picking is on, the element under the
-// pointer that contains links is highlighted. A click selects it, and a
-// second click deselects it, instead of following its links. Each change
-// sends the HTML of the selected elements to the engine, which adds their
-// links where the user is adding links in New Book. A banner shows
-// instructions and what was picked. The popup closes while the user picks,
-// and shows the picked links in the list when it opens again. The popup
-// injects this script. Picking is turned on and off with
-// `window.__readknitSetPicking`.
+// Content script injected by the popup for Pick in Page. While active,
+// hovering highlights containers with links; clicking toggles selection
+// instead of navigating, sends the selected HTML to the engine for link
+// extraction, and displays a floating status banner. Controlled via
+// `window.__readknitSetPicking(on)`.
 
 (() => {
   if (window.__readknitSetPicking) {
@@ -44,8 +40,7 @@
     bannerText.textContent = text;
   };
 
-  /** Returns whether `target` can be picked: only an element that contains
-   * links, and only while picking is on. */
+  /** Returns true if `target` is a selectable container holding at least one link. */
   const canPick = (target) => picking && target instanceof Element && !banner.contains(target)
     && !['html', 'body'].includes(target.tagName.toLowerCase()) && target.querySelector('a');
 
@@ -58,7 +53,7 @@
     });
     const count = answer?.value?.count ?? 0;
     if (selected.length) {
-      say(count ? `${count} page${count === 1 ? '' : 's'} picked. Open ReadKnit again to see ${count === 1 ? 'it' : 'them'} in the list.` : 'That part of the page holds no links to pages. Pick another.');
+      say(count ? `${count} ${count === 1 ? 'page' : 'pages'} picked. Reopen ReadKnit to review ${count === 1 ? 'it' : 'them'} in the list.` : 'No page links were found in that section. Click another area.');
     }
   }
 
@@ -89,7 +84,7 @@
       if (ancestor) {
         ancestor.classList.remove(SELECTED);
       } else {
-        // A picked element replaces the picked elements inside it.
+        // Selecting an outer container supersedes any selected descendants.
         target.querySelectorAll(`.${SELECTED}`).forEach((child) => child.classList.remove(SELECTED));
       }
       target.classList.add(SELECTED);
@@ -100,10 +95,9 @@
   window.__readknitSetPicking = (on) => {
     picking = on;
     if (on) {
-      // Picking starts with nothing picked. What was picked before is already in
-      // the list.
+      // Start fresh each time picking activates; previously picked links are already in the list.
       document.querySelectorAll(`.${SELECTED}`).forEach((element) => element.classList.remove(SELECTED));
-      say('Click the part of the page that links to the pages you want to add.');
+      say('Click the section of the page containing the links you want to add.');
       document.documentElement.append(banner);
     } else {
       banner.remove();

@@ -1,12 +1,11 @@
-// Timers that run in a separate worker. Chrome throttles the timers of a
-// page that is not visible: to one wake-up per second and, after a while,
-// one per minute. The engine's offscreen document and the frames it loads
-// pages in are never visible. The waits that decide when a page has been
-// read therefore run here, where a timer fires when it is due.
+// Dedicated timer worker. Chrome aggressively throttles timers in hidden pages
+// (down to once per second, and eventually once per minute). Because the
+// offscreen engine document and its hidden rendering iframes are never visible,
+// page-settle timeouts run in this worker so they fire on schedule.
 //
-// `{set, ms}` sets timer `set` to fire in `ms`, replacing it if it is
-// already set. When it fires, its number is posted back. `{clear}` stops
-// timer `clear`.
+// `{ set, ms }` schedules timer `set` to fire after `ms` milliseconds, replacing
+// any existing timer with the same ID and posting the ID back when it expires.
+// `{ clear }` cancels timer `clear`.
 
 const timers = new Map();
 

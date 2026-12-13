@@ -1,40 +1,33 @@
-// Reads pages in the state their scripts leave them in. Most sites fill in
-// their content after the page has loaded, so a page is read after its
-// scripts have run. The page is loaded in a frame of the engine's offscreen
-// document, which is not visible, with the user's cookies (or without them,
-// depending on the setting). rendered-page.js, in the frame, reports when
-// the page has loaded and each time it changes, and returns the page on
-// request. The page is requested once it has loaded and stopped changing:
-// no change to its content and no new download for a moment. The service
-// worker allows the site's pages to load in those frames (background.js).
-// A page that does not return in time is read as the server sent it.
+// Captures script-rendered HTML by loading pages inside hidden sandboxed
+// iframes in the offscreen engine document (with the user's cookies; response
+// headers are relaxed for these frames by `background.js`). `rendered-page.js`
+// signals load and DOM/resource activity; once quiet, it returns the rendered
+// HTML, falling back to raw server HTML on timeout.
 //
-// Every wait is timed by clock.js, in a worker. Chrome throttles the timers
-// of a page that is not visible, and the offscreen document and its frames
-// are never visible. Throttled waits would slow every page a fetch reads.
+// Timeouts run in `clock.js` (a Web Worker) so Chrome's hidden-page timer
+// throttling never slows page captures.
 
-/** The time a page may take to load and settle, in ms. */
+/** Maximum overall time allowed for a page to load and settle (ms). */
 const TIMEOUT = 45_000;
-/** The time to wait for a page to load, once its script is running, and then to settle, in ms. */
+/** Timeouts for initial load and post-load settling after `rendered-page.js` starts (ms). */
 const LOAD = 15_000;
 const SETTLE = 20_000;
-/** The time a page must stay unchanged to count as settled, in ms. */
+/** Idle period without DOM mutations or resource fetches required to consider a page settled (ms). */
 const QUIET = 800;
 
-/** The prefix of the frame names by which rendered-page.js recognizes the engine's frames. */
+/** Frame-name prefix used by `rendered-page.js` to identify offscreen reader frames. */
 const FRAME_PREFIX = 'readknit-render-';
 
 let frames = 0;
-/** The frames that are loading, keyed by name */
+/** Active reader frames keyed by frame name. */
 const loading = new Map();
 
 let clock = null;
 let timers = 0;
-/** The callback of each clock timer, keyed by the timer's number */
+/** Pending timer callbacks keyed by numeric timer ID. */
 const ringing = new Map();
 
-/** Calls `ring` after `ms`, timed by the clock. Returns a function that
- * cancels the timer. */
+/** Runs `ring` after `ms` milliseconds via `clock.js`; returns a cancel function. */
 function after(ms, ring) {
   clock ??= Object.assign(new Worker(new URL('./clock.js', import.meta.url)), {
     onmessage: ({ data: id }) => {
@@ -71,9 +64,9 @@ function received(event) {
   }
 }
 
-/** Returns the page at `url` in the state its scripts leave it in. Returns
- * `html`, the page as the server sent it, when the rendered page does not
- * arrive. When `stopped` aborts, the frame is removed immediately. */
+/** Renders `url` inside a hidden iframe and resolves with the post-script HTML.
+ * Falls back to `html` (the raw server response) on timeout, and cleans up
+ * immediately if `stopped` aborts. */
 export function rendered(url, html, stopped) {
   if (frames === 0) {
     window.addEventListener('message', received);
@@ -82,21 +75,20 @@ export function rendered(url, html, stopped) {
   return new Promise((resolve) => {
     const element = document.createElement('iframe');
     element.name = name;
-    // Scripts run as they do on the site, but the page cannot open windows,
-    // navigate away from the frame, or download.
+    // Allow site scripts to run normally, while blocking popups, top navigation, and downloads.
     element.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
     element.allow = "autoplay 'none'; camera 'none'; microphone 'none'; geolocation 'none'; fullscreen 'none'";
     Object.assign(element.style, {
       position: 'absolute', left: '-20000px', top: '0', width: '1280px', height: '2000px', border: '0',
     });
-    /** The function that cancels each running wait */
+    /** Cancel callbacks for active timers. */
     const waits = { all: null, load: null, settle: null, quiet: null };
     const wait = (which, ms, then) => {
       waits[which]?.();
       waits[which] = after(ms, then);
     };
     let asked = false;
-    /** Requests the page's current state. The page answers once. */
+    /** Requests the serialized DOM from the iframe once. */
     const ask = () => {
       if (!asked) {
         asked = true;

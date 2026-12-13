@@ -1,57 +1,36 @@
-// The extension's plugins. A plugin is a renderer: a script that the engine
-// runs in its sandbox (sandbox.js). It can access only the book it receives,
-// what the extension provides to its plugins, and the assets the user
-// approved for it.
+// Manages built-in and user-added export plugins, their enabled state, option
+// values, and approved asset downloads.
 //
-// ReadKnit's formats are plugins that ReadKnit provides
-// (plugin-repository.js). Each is one script, named after its format's id,
-// either as shipped with the extension or as last installed from the
-// plugin repository. Each writes its format until the user disables it.
+// Built-in formats come from `plugin-repository.js` (bundled or updated) and
+// remain enabled unless disabled in `pluginsOff`. User-added plugins live in
+// `chrome.storage.local` with their source, engine metadata, Chrome manifest,
+// approved asset URLs, and enabled flag; an enabled custom plugin with the
+// same ID overrides the corresponding built-in format.
 //
-// The plugins the user added are stored in the extension's storage. Each is
-// stored with:
-// - its metadata (its name, description, icon and version, for Settings to
-//   show);
-// - its manifest for this extension (plugin-manifest.js: its group in
-//   Export, and the options it declares);
-// - the URL of each asset it depends on, as the user approved it;
-// - whether it is enabled.
-// An added plugin with the id of a provided plugin replaces it while the
-// added plugin is enabled.
-//
-// The assets are downloaded once the user approves them, stored in the
-// extension's origin private file system, and passed to the plugin as data.
-// They are never executed. The values the user sets for a plugin's options
-// are stored for it, under its id.
+// Approved assets are downloaded without cookies, validated by type, cached in
+// OPFS, and passed to sandboxed plugins strictly as data.
 
 import { engine } from './messages.js';
 import { OTHER_GROUP } from './exports.js';
 import { checkManifest } from './plugin-manifest.js';
 import { providedPlugins } from './plugin-repository.js';
 
-/** `[{ metadata, manifest, source, enabled, addresses }]`: the plugins the
- * user added, in the order they were added. `addresses` maps each asset's
- * approval id to its URL */
+/** Stored user-added plugins: `[{ metadata, manifest, source, enabled, addresses }]`. */
 const PLUGINS = 'plugins';
 
-/** The ids of the plugins ReadKnit provides that the user disabled */
+/** Built-in plugin IDs disabled by the user. */
 const SHIPPED_OFF = 'pluginsOff';
 
-/** `{[plugin id]: {[name]: value}}`: the values the user set for each
- * plugin's options, which its manifest declares */
+/** Saved per-plugin option values keyed by plugin ID (`{ [id]: { [name]: value } }`). */
 const OPTIONS = 'pluginOptions';
 
-/** The folder where the assets are stored: a folder per plugin, a file per
- * asset. */
+/** OPFS root directory for cached plugin assets (`plugin-assets/<pluginId>/<assetId>`). */
 export const ASSETS = 'plugin-assets';
 
-/** The provided plugins last read, and the provided set they were read from */
+/** Cached metadata/manifests parsed from the latest built-in plugin bundle. */
 let shipped = null;
 
-/** Returns the plugins ReadKnit provides, `[{ metadata, manifest, source,
- * shipped: true }]`, one for each of its formats, in the order their index
- * lists them. They are read once per provided set. They are read again
- * when the set changes, or when the previous read failed. */
+/** Reads and validates the built-in plugins in index order, caching per bundle revision. */
 async function shippedPlugins() {
   const provided = await providedPlugins();
   if (shipped?.provided !== provided) {
@@ -83,16 +62,9 @@ async function optionsSet() {
   return options;
 }
 
-/** Returns the plugins. The plugins ReadKnit provides come first. Each is
- * enabled until the user disables it, and is listed unless an added plugin
- * with the same id is enabled. The plugins the user added follow. Each
- * plugin has:
- * - `group`: the group in which Export lists it. This is the group its
- *   manifest names, otherwise the group of the provided plugin whose format
- *   it writes, otherwise the last group.
- * - `place`: its position in Export. The provided formats come first, in
- *   their order, then the others.
- * - `options`: the values the user set for its options. */
+/** Returns all plugins (built-in first, excluding any overridden by an enabled
+ * custom plugin, followed by user-added plugins) annotated with Export `group`,
+ * sort `place`, and stored `options`. */
 export async function readPlugins() {
   const [added, shipped, off, options] = await Promise.all([addedPlugins(), shippedPlugins(), shippedOff(), optionsSet()]);
   const replaced = new Set(added.filter((plugin) => plugin.enabled).map((plugin) => plugin.metadata.id));
@@ -116,34 +88,30 @@ export async function readPlugins() {
   ];
 }
 
-/** Returns the enabled plugins as Export lists them, each format in its
- * position. */
+/** Returns enabled plugins ordered by their Export slot position. */
 export async function enabledPlugins() {
   return (await readPlugins()).filter((plugin) => plugin.enabled).sort((one, other) => one.place - other.place);
 }
 
-/** Returns the plugin that lays out the preview: the enabled plugin that
- * writes EPUB, otherwise the one ReadKnit provides. The provided plugin
- * lays the book out for reading even when it is disabled for Export. */
+/** Returns the active `epub` plugin for chapter previews, falling back to the
+ * built-in `epub` plugin even when disabled for Export. */
 export async function previewPlugin() {
   const writesEpub = ({ metadata }) => metadata.id === 'epub';
   return (await enabledPlugins()).find(writesEpub) ?? (await readPlugins()).find((plugin) => plugin.shipped && writesEpub(plugin));
 }
 
-/** Stores `options` as the values the user set for the options of the plugin `id`. */
+/** Persists user option values for plugin `id`. */
 export async function setPluginOptions(id, options) {
   await chrome.storage.local.set({ [OPTIONS]: { ...await optionsSet(), [id]: options } });
 }
 
-/** Discards the values the user set for every plugin's options. Each option
- * is back to the default its plugin declares. */
+/** Clears saved option values for all plugins, restoring manifest defaults. */
 export async function resetPluginOptions() {
   await chrome.storage.local.remove(OPTIONS);
 }
 
-/** Returns whether `address` is an https URL, or an http URL of this
- * computer, where a plugin is tried during development. This matches the
- * engine's contract. */
+/** Returns true for `https://` URLs or local loopback `http://` URLs used in
+ * development (matching the engine's asset URL policy). */
 export function isSecure(address) {
   try {
     const url = new URL(address);
@@ -153,12 +121,8 @@ export function isSecure(address) {
   }
 }
 
-/** Reads the plugin with script `source`, for the user to approve. Returns
- * its metadata (once the engine accepts it), its manifest for this
- * extension, and its dependencies. Each dependency is `{id, type, source}`,
- * with `source` as the metadata specifies it (`{url}`,
- * `{user_selected_url}` or `{options_from_website}`). Throws the reason the
- * engine rejects the plugin. */
+/** Validates plugin script `source` in the engine/sandbox and returns its
+ * `{ metadata, manifest, dependencies }` for user review before installing. */
 export async function readPlugin(source) {
   const { metadata, manifest } = await engine('readPlugin', { source });
   const dependencies = (metadata.approved_deps ?? []).map(({ id, dependency: { asset_download: download } }) => ({
@@ -169,13 +133,12 @@ export async function readPlugin(source) {
   return { metadata, manifest, dependencies };
 }
 
-/** Returns the URLs that the page at `address` links to, without
- * duplicates, for the user to pick one from. Only URLs that a plugin may
- * download are returned. */
+/** Fetches `address` without cookies and returns deduplicated secure link URLs
+ * for `options_from_website` plugin dependencies. */
 export async function optionsFrom(address) {
   const response = await fetch(address, { credentials: 'omit' });
   if (!response.ok) {
-    throw new Error(`${address} answered ${response.status}`);
+    throw new Error(`${address} returned HTTP ${response.status}`);
   }
   const page = new DOMParser().parseFromString(await response.text(), 'text/html');
   const links = [...page.querySelectorAll('a[href]')].map((link) => {
@@ -188,22 +151,22 @@ export async function optionsFrom(address) {
   return [...new Set(links.filter((link) => link !== null && isSecure(link)))];
 }
 
-/** Returns the folder of the assets of the plugin `id`. */
+/** Returns (creating if needed) the OPFS asset directory for plugin `id`. */
 async function assetFolder(id) {
   const root = await navigator.storage.getDirectory();
   const assets = await root.getDirectoryHandle(ASSETS, { create: true });
   return assets.getDirectoryHandle(id, { create: true });
 }
 
-/** Downloads the asset of `type` at `address` and returns it, once it is
- * valid for its type: JSON that parses, text that is UTF-8, or any media. */
+/** Downloads an approved asset without cookies and validates its payload
+ * (`json` parses as UTF-8 JSON, `text` decodes as UTF-8, `media` accepts raw bytes). */
 async function download(type, address) {
   if (!isSecure(address)) {
-    throw new Error(`${address} is no https address`);
+    throw new Error(`${address} must be an https:// URL`);
   }
   const response = await fetch(address, { credentials: 'omit' });
   if (!response.ok) {
-    throw new Error(`${address} answered ${response.status}`);
+    throw new Error(`${address} returned HTTP ${response.status}`);
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   try {
@@ -213,17 +176,16 @@ async function download(type, address) {
       new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     }
   } catch {
-    throw new Error(`${address} is no ${type === 'json' ? 'JSON' : 'text'}`);
+    throw new Error(`${address} is not valid ${type === 'json' ? 'JSON' : 'UTF-8 text'}`);
   }
   return bytes;
 }
 
-/** Returns the assets of `plugin`, `{[approval id]: Uint8Array}`. Each is
- * read from storage, or downloaded from the URL the user approved and then
- * stored. Throws the reason an asset could not be downloaded. */
+/** Loads cached approved assets for `plugin` (`{ [assetId]: Uint8Array }`),
+ * downloading and caching any missing files from `addresses`. */
 export async function assetsOf({ metadata, addresses = {} }) {
   const assets = {};
-  // A plugin with no dependencies has no folder.
+  // Skip creating an OPFS directory when a plugin declares no assets.
   if (!metadata.approved_deps?.length) {
     return assets;
   }
@@ -235,7 +197,7 @@ export async function assetsOf({ metadata, addresses = {} }) {
       try {
         assets[id] = await download(type, addresses[id]);
       } catch (error) {
-        throw new Error(`Couldn't download ${metadata.name}'s ${id}: ${error.message}`);
+        throw new Error(`Couldn't download asset "${id}" for ${metadata.name}: ${error.message}`);
       }
       const writable = await (await folder.getFileHandle(id, { create: true })).createWritable();
       await writable.write(assets[id]);
@@ -251,12 +213,8 @@ async function forgetAssets(id) {
   await assets.removeEntry(id, { recursive: true }).catch(() => {});
 }
 
-/** Adds the plugin with script `source`, metadata `metadata` and manifest
- * `manifest` (from `readPlugin`), enabled, once its assets are downloaded.
- * `addresses` maps each approval id to the URL the user approved for it. A
- * plugin with the same id is replaced, together with its assets. Returns
- * the metadata of the plugin it replaced, if any. Throws the reason the
- * plugin could not be added. */
+/** Installs (or replaces) a user-added plugin after downloading and caching its
+ * approved assets. Returns the replaced plugin's metadata, or null if new. */
 export async function addPlugin(source, metadata, manifest, addresses) {
   const plugins = await addedPlugins();
   const at = plugins.findIndex((plugin) => plugin.metadata.id === metadata.id);
@@ -269,9 +227,7 @@ export async function addPlugin(source, metadata, manifest, addresses) {
   return replaced;
 }
 
-/** Enables or disables `plugin`, one of those `readPlugins` lists. A plugin
- * the extension ships is recorded by its id. A plugin the user added is
- * updated where it is stored. */
+/** Enables or disables a built-in (via `pluginsOff`) or user-added plugin. */
 export async function setPluginEnabled({ metadata: { id }, shipped = false }, enabled) {
   if (shipped) {
     const off = (await shippedOff()).filter((each) => each !== id);
@@ -284,10 +240,8 @@ export async function setPluginEnabled({ metadata: { id }, shipped = false }, en
   });
 }
 
-/** Removes the plugin the user added, together with its approved assets and
- * the values the user set for its options. The option values are kept when
- * ReadKnit provides the same format, because they also apply to the
- * provided plugin. */
+/** Removes a user-added plugin and its cached assets. Also clears stored option
+ * values unless a built-in plugin shares the same ID. */
 export async function removePlugin(id) {
   const [plugins, shipped, { [id]: removed, ...options }] = await Promise.all([addedPlugins(), shippedPlugins(), optionsSet()]);
   await chrome.storage.local.set({
@@ -297,10 +251,7 @@ export async function removePlugin(id) {
   await forgetAssets(id);
 }
 
-/** Returns the formats Export lists: those that `plugins` write (the
- * enabled plugins, from `enabledPlugins`). Each has the properties its
- * plugin specifies, its group, the options its manifest declares, and the
- * values the user set for them. */
+/** Maps enabled plugins into Export dialog catalog entries. */
 export function catalogOf(plugins) {
   return plugins.map(({ metadata, manifest, group, options }) => ({
     id: metadata.id,

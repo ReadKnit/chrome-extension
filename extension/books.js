@@ -1,21 +1,20 @@
-// Book helpers shared by the screens, matching the Mac app: a book's source,
-// the pages selected from a table of contents, the URLs in a text, and what
-// a book is missing.
+// Book helpers shared across UI screens, matching the Mac app: book source
+// metadata, selected table-of-contents entries, URL parsing, and missing-item
+// summaries.
 
-/** Returns the number of pages a table of contents lists, including nested
- * ones. */
+/** Returns the total number of pages in a table of contents, including nested
+ * entries. */
 export function totalCount(urls) {
   return (urls ?? []).reduce((count, entry) => count + 1 + totalCount(entry.sub_urls), 0);
 }
 
-/** Returns every URL a table of contents lists, including nested ones. */
+/** Returns every URL in a table of contents, including nested entries. */
 export function addressesOf(urls) {
   return (urls ?? []).flatMap((entry) => [entry.url, ...addressesOf(entry.sub_urls)]);
 }
 
-/** Returns the checked entries as the pages to fetch, with their nesting.
- * A checked entry under an unchecked one takes the place of the unchecked
- * entry. */
+/** Returns only checked entries to fetch, preserving nesting. Checked children
+ * of an unchecked entry are promoted to its position. */
 export function checkedSitemap(urls, excluded) {
   return (urls ?? []).flatMap((entry) => {
     const children = checkedSitemap(entry.sub_urls, excluded);
@@ -26,7 +25,7 @@ export function checkedSitemap(urls, excluded) {
   });
 }
 
-/** Returns `text` as an http(s) URL, or null if it is not one. */
+/** Parses `text` as an HTTP(S) URL, or returns null if invalid. */
 function httpUrl(text) {
   try {
     const url = new URL(text);
@@ -36,8 +35,8 @@ function httpUrl(text) {
   }
 }
 
-/** Returns the http(s) URLs in `text`, one per word or line, without
- * duplicates. A bare host name ("javascript.info") is treated as https. */
+/** Extracts deduplicated HTTP(S) URLs from whitespace-separated `text`.
+ * A bare hostname (for example, "javascript.info") defaults to https://. */
 export function addressesIn(text) {
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 1 && !httpUrl(words[0]) && words[0].includes('.')) {
@@ -47,17 +46,17 @@ export function addressesIn(text) {
   return [...new Set(words.map(httpUrl).filter(Boolean).map((url) => url.href))];
 }
 
-/** Returns the JSON of a book's source. The source is stored with the book
- * so that Refetch can repeat the same steps from the start. Its fields:
- * - `address`: the page where the table of contents was found.
- * - `toc` and `toc_label`: how it was found (a candidate's source and
- *   label).
- * - `links`: the links themselves, when they were given rather than found.
- * - `picked`: the CSS selectors of the parts of the page where the links
- *   were picked.
- * - `excluded`: the unchecked pages.
- * - `follow_internal_links`.
- * The format matches the Mac app's: snake_case, with sorted keys. */
+/** Serializes a book's source metadata to JSON so Refetch can repeat the same
+ * fetch steps. Fields:
+ * - `address`: starting page where the table of contents was discovered.
+ * - `toc` and `toc_label`: candidate discovery source and label.
+ * - `links`: explicit link list when pages were added manually rather than discovered.
+ * - `picked`: CSS selectors of page sections selected via Pick in Page.
+ * - `includes_address`: whether `address` itself is included in the book.
+ * - `arranged`: pages in the user's custom order, including added links.
+ * - `excluded`: unchecked page URLs.
+ * - `follow_internal_links`: whether to follow same-site links.
+ * Uses snake_case with sorted keys to match the Mac app. */
 export function sourceJson(source) {
   const sorted = Object.fromEntries(Object.entries(source)
     .filter(([, value]) => value !== undefined && value !== null)
@@ -65,7 +64,7 @@ export function sourceJson(source) {
   return JSON.stringify(sorted);
 }
 
-/** Returns the source stored with a book, or null if the book has none. */
+/** Parses the stored source metadata from a book summary, or returns null. */
 export function sourceOf(summary) {
   try {
     const source = JSON.parse(summary.source);
@@ -75,13 +74,11 @@ export function sourceOf(summary) {
   }
 }
 
-/** Returns the words of `query` that a search matches chapters by: the words
- * of three letters or more, without their quotes. */
+/** Extracts unquoted search terms of at least three characters from `query`. */
 export const searchWords = (query) => query.split(/\s+/).map((word) => word.replace(/"/g, '')).filter((word) => word.length >= 3);
 
-/** Returns a user-facing description of what a book is missing, such as
- * "1 page couldn't be read and 3 images didn't download". Returns null when
- * nothing is missing. */
+/** Returns a user-facing summary of missing items (for example,
+ * "1 page couldn't be read and 3 images didn't download"), or null if none. */
 export function missingText(missing) {
   const count = (kind, name) => {
     const n = missing.filter((item) => item.kind === kind).length;
@@ -94,8 +91,7 @@ export function missingText(missing) {
   return parts.length ? parts.join(' and ') : null;
 }
 
-/** Returns the user-editable details of a book, in the form the engine
- * accepts to change them. */
+/** Extracts the user-editable metadata fields of a book for engine updates. */
 export function detailsOf(summary) {
   const { title, author, publisher, description, lang_code } = summary;
   return { title, author, publisher, description, lang_code };

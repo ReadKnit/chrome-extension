@@ -1,24 +1,20 @@
-// The page's side of the engine. It starts the engine's worker, passes calls
-// to it, and answers the worker's requests: the pages and files its
-// downloads load, and the output of the plugins that an export renders. The
-// worker waits for each answer on `control` and reads it from `data`. Both
-// are memory shared between the page and the worker, which requires the
-// page to be cross-origin isolated. The manifest makes the extension's
-// pages cross-origin isolated.
+// Main-thread bridge for an engine Web Worker. Dispatches engine method calls
+// and fulfills synchronous callbacks from the worker (page/file downloads and
+// sandboxed plugin renders) over `SharedArrayBuffer` (`control` + `data`),
+// which requires the cross-origin isolation headers set in `manifest.json`.
 
-/** The index in `control` of the state of the worker's wait. */
+/** `control` slot holding the worker's wait/completion state. */
 export const STATE = 0;
-/** The index in `control` of the answer's length, in bytes of `data`. */
+/** `control` slot holding the response byte length in `data`. */
 export const LENGTH = 1;
 export const WAITING = 0;
 const DONE = 1;
 export const FAILED = 2;
 
-/** Encodes what a plugin wrote as bytes for the worker. `written` is
- * `[[path, data]]`, where `data` is text, bytes, or `[[path in the zip,
- * data]]`. The encoding is: the header's length (4 bytes); the header
- * (JSON: each path and, for zipped files, the path of each file in the
- * zip); then, for every file in order, its length (4 bytes) and its bytes. */
+/** Serializes plugin output (`[[path, data]]`, where `data` is a string,
+ * `Uint8Array`, or nested `[[zipEntryPath, data]]`) into a length-prefixed
+ * binary buffer: 4-byte JSON header length, UTF-8 JSON header, then 4-byte
+ * length + raw bytes for each file in order. */
 function encodeWrites(written) {
   const bytes = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data));
   const header = [];
@@ -46,8 +42,8 @@ function encodeWrites(written) {
   return out;
 }
 
-/** Decodes the output of `encodeWrites`. Returns `[[path, Uint8Array or
- * [[path in the zip, Uint8Array]]]]`. */
+/** Decodes a buffer produced by `encodeWrites` back into
+ * `[[path, Uint8Array | [[zipEntryPath, Uint8Array]]]]`. */
 export function decodeWrites(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const length = view.getUint32(0);
@@ -62,26 +58,21 @@ export function decodeWrites(bytes) {
   return header.map(([path, zipped]) => [path, zipped === null ? next() : zipped.map((name) => [name, next()])]);
 }
 
-/** The largest answer the worker may receive: a page, an image, or what a
- * plugin wrote. */
+/** Maximum response payload supported across the shared buffer (1 GiB). */
 const MAX_ANSWER = 1 << 30;
 
-/** The engine, running in a worker. `call` resolves with the call's return
- * value, or rejects with an Error that has a `code`.
+/** Web Worker wrapper for the WebAssembly engine. `call()` resolves with the
+ * method result or rejects with an Error carrying a `code`.
  *
- * A call that downloads uses the `loader` passed with it, and reports its
- * progress to `observer`. The loader has:
- * - `page(url)` and `file(url)`: return promises of a page's HTML and a
- *   file's bytes. They reject with an Error that has a `code` or the HTTP
- *   `status`, and the number of seconds its `retryAfter` asked to wait.
- * - `willDownload(urls)`: notified of the URLs about to be requested.
- * - `hold(site, seconds)`: notified that a site must not be requested for a
- *   while, or not any more.
- * - `courtesy`: what the read respects.
+ * Calls that fetch resources accept a `loader` and optional `observer`:
+ * - `page(url)` / `file(url)`: resolve to HTML text or file bytes; reject with
+ *   an Error carrying `code` or HTTP `status` and optional `retryAfter` seconds.
+ * - `willDownload(urls)`: hints upcoming URLs to prefetch in parallel.
+ * - `hold(site, seconds)`: pauses or drops queued requests for a rate-limited origin.
+ * - `courtesy`: crawler-courtesy flags for this call.
  *
- * A call that exports to a plugin's format has the loader render it:
- * `render(plugin, document, assets)` returns a promise of what the plugin
- * with that id writes for `document`, given `assets`. */
+ * Export calls also invoke `loader.render(plugin, document, assets)` to run a
+ * plugin in the sandbox and return its written files. */
 export class Engine {
   constructor() {
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -93,8 +84,8 @@ export class Engine {
     this.worker.onmessage = ({ data: message }) => this.received(message);
   }
 
-  /** Terminates the worker immediately and rejects every pending call with
-   * `reason`. A stopped worker accepts no more calls. */
+  /** Terminates the worker immediately and rejects all pending calls with
+   * `reason`. A terminated worker cannot accept further calls. */
   stop(reason) {
     this.worker.terminate();
     for (const { reject, loader } of this.calls.values()) {
@@ -138,15 +129,15 @@ export class Engine {
     }
   }
 
-  /** Answers a request from the worker: the page or file at `url`, or what
-   * `plugin` writes for `document`, given `assets`. */
+  /** Fulfills a synchronous callback from the worker (page fetch, file fetch,
+   * or sandboxed plugin render) and wakes the worker via `Atomics.notify`. */
   async load(loader, { kind, url, plugin, document, assets }) {
-    const asked = kind === 'render' ? `what the ${plugin} plugin wrote` : url;
+    const asked = kind === 'render' ? `output from the ${plugin} plugin` : url;
     let answer;
     let state = DONE;
     try {
       if (!loader) {
-        throw Object.assign(new Error(`Nothing loads ${asked} for this call`), { code: 'unspecified' });
+        throw Object.assign(new Error(`No loader was provided to handle ${asked}`), { code: 'unspecified' });
       }
       if (kind === 'page') {
         answer = new TextEncoder().encode(await loader.page(url));
@@ -164,7 +155,7 @@ export class Engine {
     if (answer.byteLength > this.data.byteLength) {
       if (answer.byteLength > MAX_ANSWER) {
         state = FAILED;
-        answer = new TextEncoder().encode(JSON.stringify({ message: `${asked} is too large to read`, code: 'unspecified' }));
+        answer = new TextEncoder().encode(JSON.stringify({ message: `${asked} exceeds the maximum supported size`, code: 'unspecified' }));
       } else {
         this.data.grow(answer.byteLength);
       }

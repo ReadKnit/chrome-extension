@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ReadKnit",
-  "description": "Make books of web pages: find a site's table of contents, fetch its pages as you see them, export to EPUB, Markdown and more.",
+  "description": "Turn web pages into books: discover a site's table of contents, fetch rendered pages, and export to EPUB, Markdown, and more.",
   "version": "0.0.1",
   "minimum_chrome_version": "134",
   "icons": {

@@ -1,13 +1,10 @@
-// An AsciiDoc export plugin for ReadKnit. It writes one file per section, for
-// Asciidoctor or Antora. Each file credits its source and links to the
-// previous and next sections and to an index that contains the table of
-// contents. The images are written next to the files.
+// Example AsciiDoc export plugin for ReadKnit. Writes one `.adoc` file per
+// section (compatible with Asciidoctor and Antora), an `index.adoc` table of
+// contents, prev/next cross-links, and sibling image assets.
 //
-// A plugin is a script that sets `module.exports` to `{metadata, render}`.
-// Code shared with ReadKnit's other formats comes from the library that the
-// extension provides to plugins (`require("readknit/<module>")`, js-plugins/library).
-// The engine defines the contract (`rknit-api`). `rknit-wasm` declares it for
-// TypeScript (`ReadKnitPlugin`).
+// Plugins export `{ metadata, render }` via `module.exports`, can import
+// shared helpers via `require("readknit/<module>")` (`js-plugins/library`),
+// and conform to the `ReadKnitPlugin` contract (`rknit-api` / `rknit-wasm`).
 
 "use strict";
 
@@ -18,19 +15,15 @@ const { imageSrcAsIs } = require("readknit/html");
 const metadata = {
   id: "asciidoc",
   name: "AsciiDoc",
-  description: "A file per chapter for Asciidoctor and Antora, with an index of contents, cross references and LaTeX math",
+  description: "One AsciiDoc file per chapter for Asciidoctor and Antora, with a table of contents, cross-references, and LaTeX math. ReadKnit is not affiliated with Asciidoctor or Antora.",
   icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNSIgeT0iMyIgd2lkdGg9IjIyIiBoZWlnaHQ9IjI2IiByeD0iMyIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNMTAgMTBoNE0xMCAxM2g0IiBzdHJva2U9IiNjMDJjMjgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTE3IDExLjVoNk0xMCAxOGgxM00xMCAyMmgxMyIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg==",
   version: "2.0.0",
 };
 
 const INDEX = "index.adoc";
 
-/** Returns `text` escaped so that AsciiDoc shows it literally. Each character
- * that inline markup uses becomes a character reference. So does a hyphen
- * that precedes another hyphen, because the pair would render as a dash.
- * When `lineStart` is true, the text starts a line, and the function also
- * escapes a character that would turn the line into a block, a list item or
- * a comment. */
+/** Escapes `text` for literal AsciiDoc output using character references for
+ * inline markup, double hyphens (`--`), and line-leading block/list/comment markers. */
 function asciidoc(text, lineStart = false) {
   const chars = [...text];
   // "1. text" starts a numbered list.
@@ -50,9 +43,8 @@ function asciidoc(text, lineStart = false) {
     .join("");
 }
 
-/** Returns the delimiter for a block that contains `text`: `mark` repeated
- * `least` times, or more if needed so that no line of the text closes the
- * block early. */
+/** Returns a delimiter of at least `least` copies of `mark`, lengthened if
+ * needed so no line inside `text` closes the block prematurely. */
 function fence(text, mark, least) {
   let fence = mark.repeat(least);
   const trimmed = lines(text).map(trimEnd);
@@ -62,10 +54,8 @@ function fence(text, mark, least) {
   return fence;
 }
 
-/** Returns `address` in the form a `link:` macro accepts, so that it is read
- * literally. The address is passed through between `++`. An address that
- * contains `++` would end the passthrough early, so it uses the `pass`
- * macro instead, with its closing brackets escaped. */
+/** Wraps `address` for literal parsing inside an AsciiDoc `link:` macro,
+ * using `pass:[...]` when `address` itself contains `++`. */
 const linkTarget = (address) => (address.includes("++") ? `pass:[${address.replaceAll("]", "\\]")}]` : `++${address}++`);
 
 const STYLES = {
@@ -77,16 +67,12 @@ const STYLES = {
   keyboard: (content) => `[.kbd]##${content}##`,
 };
 
-/** Returns a function that renders a section's blocks as AsciiDoc.
- * `localize` returns a link's address in the form the section's file uses. */
+/** Creates a block renderer for a section using `localize(href)` for cross-links. */
 function blocksWriter(localize) {
-  // `within` describes the link context of an inline. It is `null` for plain
-  // text. For a link's content it is `{href}`: the link's address when the
-  // link contains only images (each image then represents the link), otherwise
-  // no address.
+  // `within` tracks enclosing link context: `null` outside links, or `{ href }`
+  // inside links (`href` is non-null only for image-only links).
 
-  /** Renders the content of a block. The first text starts a line, and so
-   * does any text that follows a line break. */
+  /** Renders inline nodes, resetting line-start escaping after line breaks. */
   function inlines(content, within) {
     let lineStart = true;
     let out = "";
@@ -97,7 +83,7 @@ function blocksWriter(localize) {
     return out;
   }
 
-  /** Renders content inside a style or a link, after the opening markup. */
+  /** Renders nested inline content inside a style or link span. */
   const inner = (content, within) => content.map((inline) => write(inline, within, false)).join("");
 
   function write(inline, within, lineStart) {
@@ -143,10 +129,10 @@ function blocksWriter(localize) {
         }
         return asciidoc(inline.text);
     }
-    throw new TypeError(`An inline of the type ${inline.type}`);
+    throw new TypeError(`Unknown inline type: ${inline.type}`);
   }
 
-  /** Renders `blocks`. `lists` is the number of lists that enclose them. */
+  /** Renders `blocks` nested inside `lists` enclosing list levels. */
   const blocks = (blocks, lists) => blocks.map((block) => writeBlock(block, lists));
 
   function writeBlock(block, lists) {
@@ -202,13 +188,11 @@ function blocksWriter(localize) {
       case "rule":
         return `${named}'''`;
     }
-    throw new TypeError(`A block of the type ${block.type}`);
+    throw new TypeError(`Unknown block type: ${block.type}`);
   }
 
-  /** Renders a list item. The item's leading paragraph is written on the
-   * item's line, with its anchors before its text, so the list stays as
-   * compact as it was on its page. The blocks that follow are attached to the
-   * item. */
+  /** Renders a list item, keeping its leading paragraph inline with the list
+   * marker and attaching any subsequent blocks via `+` continuations. */
   function listItem(item, ordered, depth) {
     let lead = "";
     let rest = item;
@@ -227,8 +211,8 @@ function blocksWriter(localize) {
   return (section) => blocks(section.blocks, 0);
 }
 
-/** Returns the file of a section: its title, credits and content, and the
- * links to the previous section, the next section and the index. */
+/** Renders one section `.adoc` file with title, attribution, content, and
+ * prev/contents/next navigation links. */
 function sectionFile(document, sections, paths, links, at) {
   const section = sections[at];
   const path = paths[at];
@@ -262,8 +246,7 @@ function sectionFile(document, sections, paths, links, at) {
   return `${out}'''\n\n${around.join(" · ")}\n`;
 }
 
-/** Returns the index file: the document's title, author and description,
- * followed by every section, nested as in the document. */
+/** Renders `index.adoc` with document metadata and nested section links. */
 function indexFile(document, paths) {
   const { title, author, description } = document.details;
   let out = `= ${asciidoc(title, true)}\n\n`;
@@ -286,12 +269,10 @@ function indexFile(document, paths) {
 
 function render(document, capabilities, output) {
   const sections = sectionsInOrder(document);
-  // Files are numbered in reading order, so a folder listing shows them in
-  // that order.
+  // Zero-pad section filenames so directory listings preserve reading order.
   const digits = Math.max(2, String(sections.length).length);
   const paths = sections.map((section, at) => `${String(at + 1).padStart(digits, "0")}-${slug(section.title)}.adoc`);
-  // A link to a section of the document points to that section's file and to
-  // the anchor it names. A link to a page outside the document is unchanged.
+  // Rewrite internal cross-section links to `.adoc` targets; keep external links intact.
   const links = new Links(document, (order) => paths[order - 1]);
   sections.forEach((_, at) => output.write(paths[at], sectionFile(document, sections, paths, links, at)));
   output.write(INDEX, indexFile(document, paths));

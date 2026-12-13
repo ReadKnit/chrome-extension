@@ -1,11 +1,9 @@
 #!/bin/bash
-# Copies the extension from this checkout, with the engine installed
-# (scripts/fetch_engine.sh), into dist/side-by-side, and names it "ReadKnit
-# (<branch>)". When it is loaded unpacked from there (chrome://extensions,
-# Developer mode, Load unpacked), Chrome keeps it separate from the
-# installed ReadKnit, with its own ID, library and settings. A version in
-# development can therefore be tried next to the one in use. Run the script
-# again after a change, then reload the extension on that page.
+# Creates a separate development copy of the extension in dist/side-by-side/
+# named "ReadKnit (<branch>)". Loading it unpacked in chrome://extensions lets
+# you test development changes alongside your regular ReadKnit installation
+# with an isolated extension ID, library, and settings. Re-run after changes
+# and reload the extension in chrome://extensions.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

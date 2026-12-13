@@ -1,11 +1,9 @@
-// A content script that is injected into every frame, and is active only in
-// the frames where the engine loads pages to read them (rendering.js). It
-// tells the engine that the page's script is running, when the page has
-// loaded, and each time the page changes (its content, or a new download).
-// It sends the page back in its current state when the engine requests it.
-// The engine times the waits (rendering.js), because Chrome throttles
-// timers here, in a frame that is not visible. In any other frame, the
-// script does nothing.
+// Content script injected into all frames, active strictly inside hidden
+// offscreen reader frames created by `rendering.js`. Notifies the parent
+// offscreen document when ready, on load, and on DOM mutations or resource
+// fetches, then serializes and returns the rendered document when requested.
+// Timeouts live in `rendering.js` (`clock.js`) because Chrome throttles timers
+// inside hidden frames. Exits immediately on all regular tabs and frames.
 (() => {
   const engine = chrome.runtime.getURL('').replace(/\/$/, '');
   const name = window.name;

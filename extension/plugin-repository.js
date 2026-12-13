@@ -1,92 +1,75 @@
-// The plugins that ReadKnit provides (its export formats) and the library
-// they share. They are the scripts of github.com/ReadKnit/js-plugins, which
-// its `index.json` lists (`{version, changes, plugins: [id], library:
-// [name]}`: `<id>.js`, `library/<name>.js`). The extension ships with them
-// (plugins/, installed by scripts/fetch_plugins.sh). When the repository has
-// a later version, the user is notified, with its changes. The update is
-// installed only when the user requests it.
+// Built-in export plugins and shared helper modules from
+// github.com/ReadKnit/js-plugins, indexed by `index.json` (`{ version, changes,
+// plugins: [id], library: [name] }`). Bundled in `extension/plugins/` via
+// `scripts/fetch_plugins.sh`, with opt-in updates from GitHub.
 //
-// A check reads only the repository's index. It finds the repository's
-// version, and the changes of each version since the one in use (`changes`,
-// latest first, each `{version, changes: [a line]}`).
+// Update checks fetch only the latest commit hash and `index.json` to compare
+// versions and collect changelog entries since the active version.
 //
-// An update installs the revision that the check read, which is a commit of
-// the repository, in full: the index at that commit, then each script it
-// lists. Each plugin is read with that library and validated like a plugin
-// the user adds. Only then is the revision stored in the origin private file
-// system (`plugins-update/<revision>/`) and recorded as the one in use
-// (`plugins-update/current`). A revision that cannot be installed leaves the
-// one in use unchanged. Every page of the extension reads the same revision
-// from there.
+// Installing an update downloads every file at that exact commit, validates
+// each plugin against that commit's library in the sandbox, writes them to
+// OPFS (`plugins-update/<commit>/`), and atomically flips `plugins-update/current`.
+// Failed validations abort without modifying active plugins.
 
-/** Where the plugins are downloaded from. `head` returns the repository's
- * current commit (its hash, as text). `files` contains the files of each
- * commit (`<files>/<commit>/<path>`). */
+/** Remote endpoints for built-in plugin updates (`head` returns the latest
+ * commit SHA; `files` serves raw files at `<files>/<commit>/<path>`). */
 export const REPOSITORY = {
   head: 'https://api.github.com/repos/ReadKnit/js-plugins/commits/main',
   files: 'https://raw.githubusercontent.com/ReadKnit/js-plugins',
 };
 
-/** The repository's name, as shown to the user. */
+/** Display name of the official built-in plugin repository. */
 export const PLUGINS_REPOSITORY = 'github.com/ReadKnit/js-plugins';
 
-/** The key, in the extension's storage, of the result of the last
- * repository check (background.js): `{ checkedAt, version, available,
- * error }`.
- * - `checkedAt`: when the check ran, in seconds.
- * - `version`: the version in use.
- * - `available`: the later version the repository has (`{revision, version,
- *   changes}`, as `checkPlugins` returns it), or null when it has none.
- * - `error`: why the repository could not be checked or the update could
- *   not be installed, if that happened. */
+/** `chrome.storage.local` key storing the latest update-check record
+ * (`{ checkedAt, version, available, error }`):
+ * - `checkedAt`: Unix timestamp in seconds.
+ * - `version`: currently active built-in plugin version.
+ * - `available`: `{ revision, version, changes }` when an update exists, else null.
+ * - `error`: last check or update failure message, if any. */
 export const PLUGINS_UPDATE = 'pluginsUpdate';
 
-/** The key, in the extension's storage, of the location the plugins are
- * downloaded from (`{head, files}`, as in `REPOSITORY`) when it is not
- * their own repository. It is for trying plugins from another repository. */
+/** Optional `chrome.storage.local` override (`{ head, files }`) for testing
+ * plugin updates against a custom repository endpoint. */
 export const PLUGINS_SOURCE = 'pluginsRepository';
 
 export const UPDATE = 'plugins-update';
 const CURRENT = 'current';
 const INDEX = 'index.json';
 
-/** The pattern of a plugin's id or a module's name. A file of the
- * repository is named after it. */
+/** Allowed pattern for plugin IDs and shared library module names. */
 const NAME = /^[a-z][a-z0-9-]*$/;
 
-/** The pattern of a version: three numbers. */
+/** Semver `major.minor.patch` pattern. */
 const VERSION = /^\d+\.\d+\.\d+$/;
 
-/** Returns whether the version `one` is later than `other`. */
+/** Returns true if semver `one` is strictly greater than `other`. */
 function later(one, other) {
   const [a, b] = [one, other].map((version) => version.split('.').map(Number));
   const at = a.findIndex((number, place) => number !== b[place]);
   return at !== -1 && a[at] > b[at];
 }
 
-/** Parses `text` as an index and returns it. Throws what is wrong with it. */
+/** Parses and validates a plugin `index.json` payload. */
 function indexOf(text) {
   const index = JSON.parse(text);
   if (typeof index?.version !== 'string' || !VERSION.test(index.version)) {
-    throw new Error('the plugins\' index names no version');
+    throw new Error('The plugin index is missing a valid version');
   }
   const changes = index.changes;
   if (!Array.isArray(changes) || !changes.every((entry) => typeof entry?.version === 'string' && VERSION.test(entry.version)
     && Array.isArray(entry.changes) && entry.changes.every((line) => typeof line === 'string'))) {
-    throw new Error('the plugins\' index doesn\'t say what its versions change');
+    throw new Error('The plugin index has an invalid changes list');
   }
   for (const list of ['plugins', 'library']) {
     if (!Array.isArray(index?.[list]) || !index[list].every((name) => typeof name === 'string' && NAME.test(name))) {
-      throw new Error(`the plugins' index lists no ${list}`);
+      throw new Error(`The plugin index has an invalid ${list} list`);
     }
   }
   return index;
 }
 
-/** Returns the plugins and the library that `index` lists. Each file is
- * read with `read`, which returns the text of the file at a path. The
- * result is `{ plugins: [{id, source}], library: {[the name it is required
- * by]: source} }`. */
+/** Loads all plugin and shared library scripts declared in `index` using `read(path)`. */
 async function scriptsOf(index, read) {
   const [plugins, library] = await Promise.all([
     Promise.all(index.plugins.map(async (id) => ({ id, source: await read(`${id}.js`) }))),
@@ -99,8 +82,7 @@ async function updateFolder(create = false) {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(UPDATE, { create });
 }
 
-/** Returns the text of the file at `path` (its folders, then its name) in
- * `folder`. */
+/** Reads UTF-8 text from nested `path` inside OPFS directory `folder`. */
 async function textIn(folder, path) {
   const names = path.split('/');
   for (const name of names.slice(0, -1)) {
@@ -119,9 +101,7 @@ async function writeIn(folder, path, text) {
   await writable.close();
 }
 
-/** Returns the revision in use: the one last installed from the
- * repository, or null while the plugins are the ones the extension shipped
- * with. */
+/** Returns the active downloaded commit SHA, or null when using bundled plugins. */
 export async function revisionInUse() {
   try {
     return (await textIn(await updateFolder(), CURRENT)).trim() || null;
@@ -130,12 +110,12 @@ export async function revisionInUse() {
   }
 }
 
-/** Returns the plugins the extension shipped with. */
+/** Loads the built-in plugins bundled inside `extension/plugins/`. */
 async function shipped() {
   const read = async (path) => {
     const response = await fetch(new URL(`./plugins/${path}`, import.meta.url));
     if (!response.ok) {
-      throw new Error(`the extension has no plugins/${path}: run scripts/fetch_plugins.sh`);
+      throw new Error(`Missing built-in plugin file plugins/${path}. Run scripts/fetch_plugins.sh.`);
     }
     return response.text();
   };
@@ -143,7 +123,7 @@ async function shipped() {
   return { revision: null, version: index.version, ...await scriptsOf(index, read) };
 }
 
-/** Returns the stored plugins of `revision`. */
+/** Loads the downloaded built-in plugins cached in OPFS for `revision`. */
 async function kept(revision) {
   const folder = await (await updateFolder()).getDirectoryHandle(revision);
   const read = (path) => textIn(folder, path);
@@ -151,14 +131,12 @@ async function kept(revision) {
   return { revision, version: index.version, ...await scriptsOf(index, read) };
 }
 
-/** The plugins last read, and their revision */
+/** Cached active built-in plugin bundle and its revision. */
 let read = null;
 
-/** Returns the plugins that ReadKnit provides, in the order their index
- * lists them, and the library they share: `{ revision, version, plugins:
- * [{id, source}], library }`. They are those of the revision in use. When
- * there is none, or it cannot be read, they are the ones the extension
- * shipped with (`revision` null). Each revision is read once. */
+/** Returns the active built-in plugins and shared library (`{ revision, version,
+ * plugins, library }`), falling back to bundled plugins if no update is active
+ * or cached files cannot be read. Memoized per revision. */
 export async function providedPlugins() {
   const revision = await revisionInUse();
   if (read?.revision !== revision) {
@@ -173,30 +151,27 @@ export async function providedPlugins() {
   return read.provided;
 }
 
-/** Returns the text at `address`, requested without the user's session. */
+/** Fetches UTF-8 text from `address` without cookies or HTTP caching. */
 async function textAt(address, headers = {}) {
   let response;
   try {
     response = await fetch(address, { credentials: 'omit', cache: 'no-store', headers });
   } catch {
-    throw new Error(`${address} can't be reached`);
+    throw new Error(`Couldn't reach ${address}`);
   }
   if (!response.ok) {
-    throw new Error(`${address} answered ${response.status}`);
+    throw new Error(`${address} returned HTTP ${response.status}`);
   }
   return response.text();
 }
 
-/** Returns the version of `repository` that is later than the one in use,
- * reading only its index: `{ revision, version, changes }`. `revision` is
- * the commit the index was read at. `changes` lists the changes of each
- * version since the one in use, latest first (`[{version, changes: [a
- * line]}]`). Returns null when the repository has no later version. Throws
- * the reason the repository could not be read. */
+/** Checks `repository` for a newer built-in plugin release by fetching only the
+ * head commit SHA and `index.json`. Returns `{ revision, version, changes }` or
+ * null if already up to date. */
 export async function checkPlugins(repository = REPOSITORY) {
   const revision = (await textAt(repository.head, { Accept: 'application/vnd.github.sha' })).trim();
   if (!/^[0-9a-f]{7,64}$/.test(revision)) {
-    throw new Error(`${repository.head} names no commit`);
+    throw new Error(`${repository.head} did not return a valid commit hash`);
   }
   const index = indexOf(await textAt(`${repository.files}/${revision}/${INDEX}`));
   const { version } = await providedPlugins();
@@ -206,14 +181,12 @@ export async function checkPlugins(repository = REPOSITORY) {
   return { revision, version: index.version, changes: index.changes.filter((entry) => later(entry.version, version)) };
 }
 
-/** Installs the plugins of `revision`, a commit of `repository` that a
- * check read. It becomes the version in use. Each plugin is first read by
- * `readPlugin(source, library)`, which returns its metadata or throws the
- * reason it is not a valid plugin. Throws the reason the plugins could not
- * be installed. In that case the plugins in use stay. */
+/** Downloads and validates every plugin and library script at commit `revision`
+ * via `readPlugin(source, library)`, then writes them to OPFS and activates
+ * `revision`. Leaves active plugins untouched if any validation fails. */
 export async function updatePlugins(readPlugin, revision, repository = REPOSITORY) {
   if (!/^[0-9a-f]{7,64}$/.test(revision)) {
-    throw new Error('no commit of the plugins\' repository is named');
+    throw new Error('No plugin repository commit hash was specified');
   }
   const texts = new Map();
   const download = async (path) => {
@@ -227,10 +200,10 @@ export async function updatePlugins(readPlugin, revision, repository = REPOSITOR
     try {
       ({ metadata } = await readPlugin(source, library));
     } catch (error) {
-      throw new Error(`${id}.js is no plugin: ${error.message}`);
+      throw new Error(`${id}.js is not a valid plugin: ${error.message}`);
     }
     if (metadata.id !== id) {
-      throw new Error(`${id}.js is the plugin ${metadata.id}`);
+      throw new Error(`${id}.js declared mismatched plugin id "${metadata.id}"`);
     }
   }
   const update = await updateFolder(true);
@@ -248,8 +221,7 @@ export async function updatePlugins(readPlugin, revision, repository = REPOSITOR
   return index.version;
 }
 
-/** Discards the plugins installed from the repository. The plugins are
- * again the ones the extension shipped with. */
+/** Removes downloaded plugin updates from OPFS, reverting to bundled plugins. */
 export async function forgetUpdate() {
   await (await navigator.storage.getDirectory()).removeEntry(UPDATE, { recursive: true }).catch(() => {});
 }

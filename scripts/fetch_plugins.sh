@@ -1,15 +1,11 @@
 #!/bin/bash
-# Installs the plugins that ship with the extension: ReadKnit's formats and
-# the library they share (github.com/ReadKnit/js-plugins). They are
-# installed into extension/plugins. The extension reads them from there
-# until it installs newer ones from that repository itself
-# (extension/plugin-repository.js). The plugins are copied from a js-plugins
-# checkout next to this folder, as in the workspace. Without one, the
-# current version is downloaded from the repository, unless plugins are
-# already installed.
+# Installs the built-in export plugins and shared helper modules from
+# github.com/ReadKnit/js-plugins into extension/plugins/. Copies from a sibling
+# js-plugins checkout if present; otherwise downloads the latest version from
+# GitHub if plugins are not already installed (or when --latest is passed).
 #
-#   scripts/fetch_plugins.sh            # from beside this folder, else downloaded if none is installed
-#   scripts/fetch_plugins.sh --latest   # downloaded again, as the repository has them now
+#   scripts/fetch_plugins.sh            # copy from sibling checkout, or download if missing
+#   scripts/fetch_plugins.sh --latest   # force a fresh download from GitHub
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

@@ -1,17 +1,11 @@
-// The library's books and the operations on them. The library itself is
-// either the engine's, in its worker, or the one shared with ReadKnit on
-// this computer (shared-library.js), depending on the user's choice. This
-// module lists the library, fetches into it, and requests exports from it.
+// Central library store and fetch/export orchestrator running in the offscreen
+// document (`engine.js`). Operates on either the browser's OPFS SQLite library
+// or the shared local `rknit` library (`shared-library.js`).
 //
-// A fetch reads its pages in a separate worker, which has no library open,
-// and passes what it read to the library's worker to store. The library can
-// therefore be read while a fetch downloads, and a fetch is cancelled by
-// terminating its worker.
-//
-// The store runs in the extension's offscreen document (engine.js), which
-// the popup and the library page call through messages. The plugins that an
-// export uses run in the sandbox (plugin-host.js). They receive the book
-// and the assets the user approved for them.
+// Each active fetch executes in its own library-free Web Worker and hands
+// snapshots/results to the library worker so users can browse, preview, and
+// export books while fetches run, and canceling a fetch terminates its worker
+// immediately. Export plugins run inside the isolated sandbox (`plugin-host.js`).
 
 import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
@@ -28,8 +22,8 @@ import { OPFS_DIR, TokenizerStore } from './tokenizers.js';
 
 const MEDIA_TYPES = { css: 'text/css', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp' };
 
-/** An empty book. The chunks plugin receives it to load a tokenizer
- * without counting anything. */
+/** Empty document passed to the `chunks` plugin to validate a tokenizer
+ * without processing any chapters. */
 const EMPTY = {
   details: { title: '', author: '', publisher: '', description: '', lang_code: '' },
   identifier: '',
@@ -39,23 +33,20 @@ const EMPTY = {
   missing: [],
 };
 
-/** Returns the files of the package that an EPUB plugin wrote (`written`,
- * as `renderingOf` returns it), keyed by path. If the plugin wrote one zip
- * (its EPUB), they are the files in the zip. Otherwise they are the files
- * it wrote: a folder with the layout of an EPUB's contents. */
+/** Extracts the file map from EPUB plugin output (`renderingOf`), unwrapping
+ * a single-entry `.epub` zip or reading flat output files directly. */
 function packageOf(written) {
   const [[, zipped] = []] = written;
   return new Map(written.length === 1 && Array.isArray(zipped) ? zipped : written.filter(([, data]) => !Array.isArray(data)));
 }
 
-/** Returns the chapter files of the package `files`, in reading order. The
- * order is that of the spine in the package file that the container names.
- * The package file also identifies which file each spine item is. */
+/** Resolves chapter file paths in reading order from `META-INF/container.xml`
+ * and the OPF package spine. */
 function spineOf(files) {
   const xml = (path) => {
     const data = files.get(path);
     if (data === undefined) {
-      throw new Error(`the EPUB plugin wrote no ${path}`);
+      throw new Error(`EPUB plugin did not output ${path}`);
     }
     return new DOMParser().parseFromString(typeof data === 'string' ? data : new TextDecoder().decode(data), 'application/xml');
   };
@@ -66,39 +57,36 @@ function spineOf(files) {
   return [...pack.getElementsByTagName('itemref')].map((itemref) => folder + items.get(itemref.getAttribute('idref')));
 }
 
-/** The number of New Book's finished fetches that the popup keeps showing. */
+/** Maximum number of recently finished New Book fetches retained in the popup. */
 const KEPT_FETCHES = 5;
 
-/** The maximum number of chapters a search of the library returns. */
+/** Maximum number of chapter matches returned by library search. */
 const SEARCH_LIMIT = 50;
 
 let fetchIds = 0;
 
-/** The error message of a fetch that the user cancelled. */
-const CANCELLED = 'The fetch was cancelled';
+/** Error message used when the user cancels a fetch. */
+const CANCELLED = 'Fetch was canceled';
 
-/** One fetch of pages into the library, with its progress. Fetches run in
- * parallel. Each reads in its own engine, and their downloads share the
- * loader's limit (loading.js). */
+/** Tracks a single book fetch and its progress. Multiple fetches run in
+ * parallel in separate engine workers while sharing the loader concurrency
+ * pool (`loading.js`). */
 class BookFetch {
   constructor(store, name = '') {
     this.store = store;
     this.id = ++fetchIds;
-    /** The name of the fetch until its book is in the library */
+    /** Display name until the book is stored in the library. */
     this.name = name;
-    /** The number of times the fetch was run. A callback from an earlier run is ignored */
+    /** Monotonic run counter used to ignore callbacks from superseded runs. */
     this.runs = 0;
-    /** The engine the fetch reads in, while it reads */
+    /** Dedicated engine worker for the active read, if running. */
     this.reading = null;
     this.begin('idle');
   }
 
-  /** Resets the fetch to `state`: idle, fetching, cancelled (by the user:
-   * nothing more is stored), failed (with `reason`) or done (with `bookId`).
-   * A new book is in the library (`bookId`) once its read passes on what it
-   * has read so far. This happens `readSoFar` times as the read continues,
-   * with the pages not read yet recorded as missing. `failedPages` are the
-   * pages that failed. */
+  /** Resets fetch state to `state` (`idle`, `fetching`, `cancelled`, `failed`,
+   * or `done`). New-book fetches store progressive snapshots (`readSoFar` count)
+   * with unread chapters marked missing, and record failed URLs in `failedPages`. */
   begin(state) {
     Object.assign(this, {
       state, reason: '', bookId: null, pagesDone: 0, pagesTotal: 0, imagesDone: 0, imagesTotal: 0, fraction: 0, failures: [],
@@ -111,21 +99,18 @@ class BookFetch {
     return this.state === 'fetching';
   }
 
-  /** The book's title once it is in the library, and the fetch's name until then. */
+  /** Stored book title if saved in the library, else the initial fetch name. */
   get title() {
     return this.store.book(this.bookId)?.title ?? this.name;
   }
 
-  /** Whether the engine has reported how much is coming. It reports this in
-   * batches: the pages requested, then the pages they link to when links
-   * are followed, then the images. */
+  /** True once the engine has announced at least one page or image batch. */
   get hasTotals() {
     return this.pagesTotal + this.imagesTotal > 0;
   }
 
-  /** The completed fraction of what the engine has reported is coming, from
-   * 0 to 1. The pages are the first half. Their images, which come after
-   * them, are the second half. A failed download counts as completed. */
+  /** Estimated completion fraction (`0`–`1`): pages account for the first half
+   * and images for the second half; failed downloads count toward completion. */
   get shareDone() {
     const part = (done, total) => (total === 0 ? null : Math.min(1, done / total));
     const pages = part(this.pagesDone, this.pagesTotal);
@@ -133,12 +118,11 @@ class BookFetch {
     return images === null ? (pages ?? 0) / 2 : ((pages ?? 1) + images) / 2;
   }
 
-  /** The progress of what the engine has reported is coming, such as
-   * "3 of 12 pages · 1 of 5 images". Before the engine has reported
-   * anything, the text says that the fetch is starting. */
+  /** Human-readable progress string (for example, "3 of 12 pages · 1 of 5 images"),
+   * or "Starting…" before any batch totals arrive. */
   get progressText() {
     if (this.cancelling) {
-      return 'Cancelling…';
+      return 'Canceling…';
     }
     const counted = [[this.pagesDone, this.pagesTotal, 'pages'], [this.imagesDone, this.imagesTotal, 'images']]
       .filter(([, total]) => total > 0)
@@ -155,7 +139,7 @@ class BookFetch {
     this.store.changed();
   }
 
-  /** Updates the fetch's progress from a message the engine reports. */
+  /** Processes an engine progress event and updates completion state. */
   observe(message) {
     const isPage = () => message.download.media_type.includes('html');
     switch (message.event) {
@@ -183,15 +167,13 @@ class BookFetch {
         this.imagesTotal += message.count;
         break;
     }
-    // The fetch's progress, from 0 to 1, is the highest value it has reached.
-    // A batch that the engine adds to what is coming does not reduce it.
+    // Never move progress backward when additional batches are announced.
     this.fraction = Math.max(this.fraction, this.shareDone);
     this.changed();
   }
 
-  /** Runs a downloading read in the fetch's own engine and observes its
-   * progress. Returns the result of the read. A cancelled fetch reads
-   * nothing more. */
+  /** Runs a fetch method in a dedicated engine worker with progress observation.
+   * Rejects immediately if the fetch has already been canceled. */
   read(method, argument) {
     if (this.cancelling) {
       throw new Error(CANCELLED);
@@ -200,11 +182,9 @@ class BookFetch {
     return this.reading.call(method, [argument], { loader: this.store.loader(), observer: (message) => this.observe(message) });
   }
 
-  /** Stores the book as read so far (`document`), replacing what was stored
-   * before. The book is therefore in the library while the fetch continues.
-   * One document is stored at a time. Of the documents that arrive in the
-   * meantime, only the latest is stored. A cancelled fetch stores nothing
-   * more. */
+  /** Persists a progressive snapshot (`document`) so chapters can be read while
+   * remaining pages download. Serializes writes and coalesces queued snapshots
+   * to keep only the latest; stops immediately if canceled. */
   keepSoFar(document) {
     this.soFar = document;
     this.storing ??= (async () => {
@@ -216,7 +196,7 @@ class BookFetch {
           this.readSoFar += 1;
           await this.store.reload();
         } catch {
-          // The next document, or the complete read, is stored next.
+          // Ignore transient snapshot write errors; the next snapshot or final save will retry.
         }
       }
       this.soFar = null;
@@ -224,9 +204,8 @@ class BookFetch {
     })();
   }
 
-  /** Runs `work`, which returns the book's id, and records its result. The
-   * library is reloaded before the fetch reports that it is done, so the
-   * book is in the list by then. */
+  /** Executes fetch `work` (which resolves to the saved book ID), reloads the
+   * library before finalizing, and records the terminal status. */
   async run(work) {
     if (this.isBusy) {
       return;
@@ -253,10 +232,10 @@ class BookFetch {
     this.changed();
   }
 
-  /** Cancels the fetch and stores nothing more. The read stops immediately,
-   * together with its downloads. A new book that was read partially stays in
-   * the library, with the unread pages missing. A fetch whose pages have all
-   * been read is already being stored, and ends as done. */
+  /** Cancels the fetch and immediately terminates its worker and downloads.
+   * Any partial snapshot already saved stays in the library with unread pages
+   * marked missing; if all pages already finished and are being saved, the
+   * fetch completes normally. */
   cancel() {
     if (!this.isBusy || this.cancelling) {
       return;
@@ -267,10 +246,8 @@ class BookFetch {
     this.changed();
   }
 
-  /** Fetches the pages of `sitemap` into a new book. The engine takes the
-   * book's title and credits from its first page. `source` is stored with
-   * the book. When `source` requests it, the pages of the same site that
-   * those pages link to are fetched too. */
+  /** Fetches the pages in `sitemap` into a new book, saving `source` metadata
+   * and optionally following same-site links. */
   async start(sitemap, source) {
     if (sitemap.length === 0) {
       return;
@@ -279,7 +256,7 @@ class BookFetch {
     this.request = request;
     await this.run(async () => {
       const document = await this.read('readPages', request);
-      // Replace the book as read so far, once that has been stored.
+      // Wait for any in-flight progressive snapshot before saving the final book.
       await this.storing;
       return this.store.keep(document, this.bookId === null ? request : { replacing: this.bookId, source: request.source });
     });
@@ -288,9 +265,7 @@ class BookFetch {
     }
   }
 
-  /** Fetches book `bookId` again from the start, replacing it. The engine
-   * finds the book's pages again from the source stored with it, and fails
-   * with the reason when it cannot. */
+  /** Re-discovers and refetches book `bookId` from its stored source, replacing it. */
   async refetch(bookId) {
     await this.run(async () => {
       const source = this.store.book(bookId)?.source ?? 'null';
@@ -298,7 +273,7 @@ class BookFetch {
     });
   }
 
-  /** Fetches only what book `bookId` is missing, updating the book. */
+  /** Retries only the missing pages and images for book `bookId`. */
   async retryMissing(bookId) {
     await this.run(async () => {
       const document = await this.store.engine.call('document', [bookId]);
@@ -308,15 +283,11 @@ class BookFetch {
   }
 }
 
-/** A refetch of a book in the library, which updates the book. It either
- * starts from the beginning, repeating how the book was made (its table of
- * contents is found again in its page, the pages the user unchecked are
- * excluded, and new pages are included), or fetches only what the book is
- * missing. */
+/** Manages full refetches and retry-missing operations for an existing book. */
 class BookRefetch {
   constructor(store, bookId) {
     this.bookId = bookId;
-    /** Whether the running fetch, or the last one, reads only what was missing */
+    /** True when the active or most recent operation only retries missing items. */
     this.onlyMissing = false;
     this.fetch = new BookFetch(store);
   }
@@ -325,8 +296,7 @@ class BookRefetch {
     return this.fetch.isBusy;
   }
 
-  /** Whether the engine is still finding the book's pages again: it has not
-   * yet reported how many are coming. */
+  /** True during the TOC-rediscovery phase before any download batches arrive. */
   get isFinding() {
     return !this.onlyMissing && this.fetch.isBusy && !this.fetch.hasTotals;
   }
@@ -355,14 +325,12 @@ class BookRefetch {
   }
 }
 
-/** The folders in the extension's origin private file system that are not
- * the library: plugin dependencies, the plugins installed from their
- * repository, and the tokenizers. */
+/** OPFS directories kept intact when deleting only library books (plugin
+ * assets, downloaded built-in plugin updates, and cached tokenizers). */
 const NOT_THE_LIBRARY = [ASSETS, UPDATE, OPFS_DIR];
 
-/** Deletes what the extension stores in its origin private file system,
- * except `kept`. Deleting a file is retried when the worker that had it
- * open has not released it yet. */
+/** Removes all top-level OPFS entries except `kept`, retrying briefly if a
+ * recently terminated worker has not yet released its file handle. */
 async function deleteFiles(kept = []) {
   const root = await navigator.storage.getDirectory();
   for await (const name of root.keys()) {
@@ -383,9 +351,9 @@ async function deleteFiles(kept = []) {
   }
 }
 
-/** Saves `blob` to the user's downloads folder as `filename` (a path in
- * that folder). Returns the download's id. The service worker performs the
- * download, because this document cannot start downloads. */
+/** Saves `blob` to the user's Downloads folder as `filename` via the service
+ * worker (offscreen documents cannot call `chrome.downloads`) and returns the
+ * download ID. */
 async function save(blob, filename) {
   const url = URL.createObjectURL(blob);
   try {
@@ -400,24 +368,24 @@ async function save(blob, filename) {
 }
 
 export class Store {
-  /** `shared` states that the library is the one shared with ReadKnit on
-   * this computer, instead of the browser's own. */
+  /** Initializes the store using either the shared local `rknit` library
+   * (`shared: true`) or browser-internal OPFS storage. */
   constructor({ shared = false } = {}) {
-    /** The browser's own library */
+    /** Browser-internal SQLite library worker. */
     this.own = new Engine();
-    /** The library in use, where the fetches store what they read */
+    /** Active library backend (browser-internal or shared native host). */
     this.engine = shared ? new SharedLibrary(this.own) : this.own;
-    /** Runtime tokenizers cached in the extension's OPFS */
+    /** OPFS-backed tokenizer cache validated by the built-in `chunks` plugin. */
     this.tokenizers = new TokenizerStore((tokenizer) => this.countsWith(tokenizer));
-    /** The engine for discovery. It needs no library, so discovery continues while a fetch runs */
+    /** Dedicated library-free worker for TOC discovery so fetches never block it. */
     this.discovery = new Engine();
     this.books = [];
     this.errorMessage = '';
-    /** The refetches of books, running or most recent, keyed by book id */
+    /** Active or most recent refetches keyed by book ID. */
     this.refetches = new Map();
-    /** The fetches New Book started, latest first */
+    /** New Book fetches, newest first. */
     this.fetches = [];
-    /** The URLs of the files of each book's last preview */
+    /** Object URLs allocated for each book's active preview, for cleanup. */
     this.previews = new Map();
   }
 
@@ -425,15 +393,13 @@ export class Store {
     return this.engine !== this.own;
   }
 
-  /** Returns the path of the shared library's file, or null while the
-   * library is the browser's own. */
+  /** Returns the filesystem path of the shared library, or null if using browser storage. */
   sharedPath() {
     return this.isShared ? this.engine.path() : null;
   }
 
-  /** Switches to `library`: from now on the books are its books. The
-   * fetches and previews of the previous library are discarded. No fetch may
-   * be running. */
+  /** Switches the active library backend, clearing fetch history and preview
+   * URLs from the previous library. Caller must ensure no fetch is running. */
   async turnTo(library) {
     this.engine = library;
     this.fetches = [];
@@ -442,13 +408,10 @@ export class Store {
     await this.reload();
   }
 
-  /** Shares the library with ReadKnit on this computer. The browser's own
-   * books are moved into the shared library, oldest first, in their order.
-   * From then on the books are the shared library's. `moved` maps each
-   * book's previous id to its id in the shared library. When a book cannot
-   * be moved, `failed` states why, the books after it stay where they are,
-   * and the library remains the browser's own. Throws when the shared
-   * library cannot be reached, or while a fetch is running. */
+  /** Enables sharing with ReadKnit on this computer, migrating browser books
+   * oldest-first to preserve order and returning `{ moved, failed }` where
+   * `moved` maps old IDs to new shared IDs. If a migration step fails, stops
+   * and keeps the browser library active. Throws if unreachable or busy. */
   async share() {
     this.mustBeIdle();
     const moved = {};
@@ -471,21 +434,18 @@ export class Store {
     return { moved, failed: '' };
   }
 
-  /** Switches back to the browser's own library. The books of the shared
-   * library stay in it. */
+  /** Switches back to the browser's internal library without touching books in
+   * the shared library file. */
   async unshare() {
     this.mustBeIdle();
     await this.turnTo(this.own);
   }
 
-  /** Deletes every book: the books of the library in use, and the file of
-   * the browser's own library, whatever its state. That library starts
-   * empty again. With `everything`, all other files the extension stores
-   * are deleted too (plugin dependencies, the plugins installed from their
-   * repository, and the tokenizers), and the library becomes the browser's
-   * own. `failed` states why the books of a shared library could not be
-   * deleted, when that happens. The browser's data is deleted regardless.
-   * Throws while a fetch is running. */
+  /** Deletes all books in the active library (including the shared file if
+   * enabled) and recreates the browser database. When `everything` is true,
+   * also clears plugin assets, built-in plugin updates, and cached tokenizers,
+   * and switches back to browser storage. Returns `{ failed }` if deleting
+   * shared books fails. Throws if a fetch is currently running. */
   async deleteAll({ everything = false } = {}) {
     this.mustBeIdle();
     let failed = '';
@@ -499,7 +459,7 @@ export class Store {
         failed = error.message;
       }
     }
-    this.own.stop('The library was deleted');
+    this.own.stop('Library was deleted');
     await deleteFiles(everything ? [] : NOT_THE_LIBRARY);
     this.own = new Engine();
     await this.turnTo(shared && !everything ? new SharedLibrary(this.own) : this.own);
@@ -508,34 +468,31 @@ export class Store {
 
   mustBeIdle() {
     if (this.running.length) {
-      throw new Error('A book is being fetched: once it is done, the library can change.');
+      throw new Error('A book is currently being fetched. Try again after it finishes.');
     }
   }
 
-  /** Returns a loader for one call of the engine. */
+  /** Creates a new download loader for a single engine call. */
   loader() {
     return loaderFor();
   }
 
-  /** Stores what a fetch read, as `request` specifies (a new book, or a
-   * replacement for an existing one). Returns the book's id. */
+  /** Persists a fetched document (new or replacing an existing book) and returns its ID. */
   keep(document, request) {
     return this.engine.call('store', [document, request]);
   }
 
-  /** Every fetch, running or finished: New Book's fetches and the
-   * refetches of books. */
+  /** All tracked fetches across New Book and per-book refetches. */
   get everyFetch() {
     return [...this.fetches, ...[...this.refetches.values()].map((refetch) => refetch.fetch)];
   }
 
-  /** Cancels fetch `id`, which is one of New Book's fetches or a book's refetch. */
+  /** Cancels fetch `id` (either a New Book fetch or a book refetch). */
   cancel(id) {
     this.everyFetch.find((fetch) => fetch.id === id)?.cancel();
   }
 
-  /** Creates a fetch for New Book, named `name` until its book is in the
-   * library. Of the finished fetches, only the latest few are kept to show. */
+  /** Creates and registers a New Book fetch, trimming older finished entries. */
   newFetch(name) {
     const fetch = new BookFetch(this, name);
     const kept = this.fetches.filter((other) => other.isBusy);
@@ -544,26 +501,24 @@ export class Store {
     return fetch;
   }
 
-  /** Stops showing a finished fetch. */
+  /** Dismisses a finished fetch from the popup list. */
   dismiss(id) {
     this.fetches = this.fetches.filter((fetch) => fetch.id !== id || fetch.isBusy);
     this.changed();
   }
 
-  /** Returns New Book's fetches as the popup shows them, latest first. */
+  /** Returns New Book fetch summaries for the popup, newest first. */
   fetchList() {
     return this.fetches.map((fetch) => fetch.summary);
   }
 
-  /** Every running fetch. */
+  /** Currently active fetches across New Book and refetches. */
   get running() {
     return this.everyFetch.filter((fetch) => fetch.isBusy);
   }
 
   changed() {
-    // Many changes arrive together while a fetch runs. Changes that arrive
-    // within a short interval are reported together, and a fetch that keeps
-    // changing is still reported as it progresses.
+    // Coalesce bursty fetch-progress updates into at most one broadcast every 100 ms.
     this.telling ??= setTimeout(() => {
       this.telling = null;
       const running = this.running;
@@ -572,8 +527,8 @@ export class Store {
     }, 100);
   }
 
-  /** Tells the service worker that book `id` was just fetched from its
-   * source, so none of the pages the source lists is new (background.js). */
+  /** Notifies the service worker that book `id` was freshly fetched so its
+   * watch schedule resets (`background.js`). */
   tellFetched(id) {
     chrome.runtime.sendMessage({ type: 'fetched', id }).catch(() => {});
   }
@@ -584,7 +539,7 @@ export class Store {
       this.errorMessage = '';
     } catch (error) {
       this.books = [];
-      this.errorMessage = `Couldn't read the library: ${error.message}`;
+      this.errorMessage = `Couldn't load library: ${error.message}`;
     }
     this.changed();
   }
@@ -597,8 +552,7 @@ export class Store {
     return this.engine.call('outline', [id]);
   }
 
-  /** Returns the chapters of the library that contain every word of `query`,
-   * best match first. Each has its book and the text around the match. */
+  /** Searches all chapters for `query`, returning up to `SEARCH_LIMIT` ranked snippets. */
   search(query) {
     return this.engine.call('search', [query, SEARCH_LIMIT]);
   }
@@ -622,48 +576,44 @@ export class Store {
     return this.refetches.get(id);
   }
 
-  /** Fetches the book again from its source, replacing it. */
+  /** Refetches book `id` from its source, replacing it on completion. */
   refetch(id) {
     if (this.book(id)) {
       this.refetchOf(id).start();
     }
   }
 
-  /** Fetches only what the book is missing, updating the book. */
+  /** Retries only missing pages and images for book `id`. */
   retryMissing(id) {
     if (this.book(id)?.missing.length) {
       this.refetchOf(id).retryMissing();
     }
   }
 
-  /** Returns the pages that the source of book `id` lists now and that the
-   * book does not have: the pages Refetch would add. The source is found
-   * again the way Refetch finds it, and none of its pages is read. */
+  /** Rediscovers book `id`'s source listing without downloading chapters and
+   * returns URLs not yet present in the book. */
   async newPages(id, unasked = false) {
     const book = this.book(id);
     if (!book) {
-      throw new Error(`The library has no document ${id}`);
+      throw new Error(`Book ${id} was not found in the library`);
     }
     const [listed, outline] = await Promise.all([
       this.discovery.call(unasked ? 'pagesUnasked' : 'pagesAgain', [book.source], { loader: this.loader() }),
       this.outline(id),
     ]);
-    // Two entries that differ only in the fragment are the same page.
+    // Strip URL fragments so different anchors on the same page deduplicate.
     const page = (address) => address.split('#')[0];
     const chapters = (sections) => sections.flatMap((section) => [page(section.source_url), ...chapters(section.sections)]);
     const kept = new Set(chapters(outline.sections));
     return [...new Set(addressesOf(listed).map(page))].filter((address) => !kept.has(address));
   }
 
-  /** Lays the book out for the preview, as its EPUB contains it. The layout
-   * is produced by the plugin that writes EPUB (`plugin`, plugins.js
-   * `previewPlugin`), which receives what an export passes it. Returns each
-   * chapter's page as text, and every other file as a URL. `css` is the
-   * book's CSS, applied on top of the reader stylesheet. */
+  /** Renders book `id` for preview via the active EPUB plugin (`plugin` from
+   * `previewPlugin`), returning chapter HTML strings and blob URLs for assets. */
   async preview(id, css, plugin) {
     const book = this.book(id);
     if (!book) {
-      throw new Error(`The library has no document ${id}`);
+      throw new Error(`Book ${id} was not found in the library`);
     }
     const [document, [extension], assets] = await Promise.all([
       this.engine.call('document', [id]),
@@ -684,24 +634,19 @@ export class Store {
       }
     }
     this.previews.set(id, Object.values(addresses));
-    // The file of each chapter, in reading order. A chapter's display order
-    // is its position, starting from 1.
+    // Map OPF spine paths to 1-based chapter display order.
     const sections = paths.map((path, at) => ({ display_order: at + 1, path }));
     return { sections, chapters, addresses };
   }
 
-  /** Releases the files of the last preview of book `id`. */
+  /** Revokes blob URLs allocated for book `id`'s previous preview. */
   forgetPreview(id) {
     (this.previews.get(id) ?? []).forEach((address) => URL.revokeObjectURL(address));
     this.previews.delete(id);
   }
 
-  /** Checks that the chunks plugin ReadKnit provides can count with
-   * `tokenizer` (`{name, format, bytes}`). Throws the reason when it cannot.
-   * A tokenizer belongs to the chunks format, so the plugin that loads it
-   * decides whether it is valid. It does so the same way as when it renders
-   * a book: here it renders an empty book, with its options at their
-   * declared defaults and `tokenizer` for every tokenizer option. */
+  /** Validates `tokenizer` (`{ name, format, bytes }`) by running the built-in
+   * `chunks` plugin against an empty document; throws if the tokenizer is invalid. */
   async countsWith(tokenizer) {
     const { source } = (await providedPlugins()).plugins.find(({ id }) => id === 'chunks');
     const { manifest } = await this.plugin(source);
@@ -712,49 +657,36 @@ export class Store {
     await renderingOf(source, EMPTY, {}, { css: '', cover: null, options });
   }
 
-  /** Returns the description of the plugin with script `source`, once it is
-   * a valid plugin: `{ metadata, manifest }`. `metadata` is in the form the
-   * engine accepts. `manifest` is its manifest for this extension
-   * (plugin-manifest.js). Throws the reason when the plugin is not valid.
-   * The script runs with `library`, when one is given. */
+  /** Evaluates plugin script `source` in the sandbox (optionally against a
+   * custom `library`) and validates both engine `metadata` and Chrome `manifest`. */
   async plugin(source, library = null) {
     const { metadata, chrome } = await describedBy(source, library);
     return { metadata: await this.engine.call('checkPluginMetadata', [metadata]), manifest: checkManifest(chrome) };
   }
 
-  /** Returns the version in use of the plugins ReadKnit provides, and the
-   * later version that `repository` has, with its changes
-   * (plugin-repository.js; the plugins' own repository when none is given).
-   * The result is `{ version, available }`, where `available` is null when
-   * there is no later version. */
+  /** Checks `repository` for built-in plugin updates and returns
+   * `{ version, available }` (`available` is null when already up to date). */
   async checkPlugins(repository) {
     const available = await checkPlugins(repository ?? undefined);
     return { version: (await providedPlugins()).version, available };
   }
 
-  /** Installs the plugins ReadKnit provides at `revision` of `repository`, a
-   * commit that a check read. Each plugin is read the way `plugin` reads
-   * one. The revision becomes the version in use. */
+  /** Downloads, validates, and activates built-in plugins at commit `revision`. */
   updatePlugins(revision, repository) {
     return updatePlugins((source, library) => this.plugin(source, library), revision, repository ?? undefined);
   }
 
-  /** Discards the plugins installed from their repository. The plugins are
-   * again the ones the extension shipped with. */
+  /** Discards downloaded built-in plugin updates and reverts to bundled plugins. */
   forgetPluginsUpdate() {
     return forgetUpdate();
   }
 
-  /** Returns the export of the book `id` in the selected formats:
-   * `{ bytes, filename, formats }`, as `exportPlugins` produces it. Each
-   * format is written by the plugin enabled for it. `plugins` are the
-   * enabled plugins: those the extension ships (ReadKnit's formats) and
-   * those the user added. `css` is the book's CSS, which the extension
-   * passes to its plugins. */
+  /** Exports book `id` using the selected enabled `plugins` and effective `css`,
+   * returning `{ bytes, filename, formats }`. */
   async exportOf(id, rawConfig, css, plugins) {
     const book = this.book(id);
     if (!book) {
-      throw new Error(`The library has no document ${id}`);
+      throw new Error(`Book ${id} was not found in the library`);
     }
     const config = normalizeExportConfig(rawConfig ?? {}, undefined, plugins.map(({ metadata }) => metadata.id));
     const exporting = plugins.filter(({ metadata }) => config.formats.includes(metadata.id));
@@ -765,18 +697,14 @@ export class Store {
     return { ...exported, formats: config.formats };
   }
 
-  /** Exports the book `id` (`exportOf`) and saves it under the export's file name. */
+  /** Exports book `id` and saves the result to the user's Downloads folder. */
   async exportBundle(id, rawConfig, css, plugins) {
     const { bytes, filename, formats } = await this.exportOf(id, rawConfig, css, plugins);
     return { download: await save(new Blob([bytes]), filename), path: filename, formats };
   }
 
-  /** Exports the books `ids`, each as `exportOf` exports it, with its own
-   * CSS (`css`, keyed by book id). The exports are saved together as one
-   * zip, which contains each book's export as it would be saved alone. A
-   * book that cannot be exported is omitted, and the others are saved.
-   * `failed` lists each omitted book (`{ id, title, reason }`). Throws only
-   * when no book could be exported. */
+  /** Batch-exports books `ids` into a single uncompressed `.zip`. Omits failed
+   * books (returned in `failed`) and throws only if every book fails. */
   async exportBooks(ids, rawConfig, css, plugins) {
     const files = [];
     const failed = [];
@@ -789,22 +717,15 @@ export class Store {
       }
     }
     if (!files.length) {
-      throw new Error(failed.length === 1 ? `“${failed[0].title}”: ${failed[0].reason}` : `none of the ${ids.length} books could be exported. “${failed[0].title}”: ${failed[0].reason}`);
+      throw new Error(failed.length === 1 ? `“${failed[0].title}”: ${failed[0].reason}` : `None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
     }
     const path = `ReadKnit ${files.length} books.zip`;
-    // The type is set to zip explicitly: Chrome names a download with no type according to its content.
+    // Explicitly tag the Blob as application/zip so Chrome preserves the .zip extension.
     return { download: await save(new Blob([zipOf(files)], { type: 'application/zip' }), path), path, failed };
   }
 
-  /** Returns what the extension itself provides to each of `plugins` for an
-   * export of `book` (`require("readknit-chrome")`), in their order:
-   * - `css`: the CSS the book is styled with.
-   * - `cover`: the cover the extension draws for the book (`{type, data}`).
-   * - `options`: the plugin's options. They are the options its manifest
-   *   declares, keyed by name, with the values the user set
-   *   (plugin-manifest.js `optionsOf`). A tokenizer option has the tokenizer
-   *   it is set to, `{name, format, bytes}`, which is downloaded if it is
-   *   not stored, or null for the estimate. */
+  /** Builds the `require("readknit-chrome")` context for each plugin (`css`,
+   * generated PNG `cover`, and resolved `options` with downloaded tokenizers). */
   async forPlugins(book, css, plugins) {
     const cover = { type: 'png', data: await coverPng(book.title, book.publisher) };
     return Promise.all(plugins.map(async ({ manifest, options: set }) => {
@@ -816,13 +737,10 @@ export class Store {
     }));
   }
 
-  /** Returns what `plugins` write for the book `id`, to save
-   * (`{ bytes, filename }`). One plugin's output is saved as written: its
-   * single file under the name the plugin gave it, or a zip of its files.
-   * The output of several plugins is saved as one zip, with each format in
-   * the folder of its group. The zip is named for every format when the
-   * plugins write all the formats ReadKnit provides. Each plugin receives
-   * its assets and what the extension provides to it. */
+  /** Runs `plugins` through the engine to export book `id`, returning
+   * `{ bytes, filename }`. Single-plugin exports save directly; multi-plugin
+   * exports bundle into group folders (named `-all-formats.zip` when all
+   * built-in formats are included). */
   async exportPlugins(id, book, css, plugins) {
     const [extensions, assets, provided] = await Promise.all([
       this.forPlugins(book, css, plugins),
@@ -873,13 +791,13 @@ export class Store {
     return this.tokenizers.list();
   }
 
-  /** Returns the library state that the pages show. */
+  /** Returns the serializable library state snapshot for UI pages. */
   state() {
     return {
       books: this.books,
       errorMessage: this.errorMessage,
-      // New Book's fetches whose book is in the library are listed like a
-      // book's refetch. A later refetch of the same book takes precedence.
+      // Expose in-progress New Book fetches as book refetches once stored;
+      // a subsequent manual refetch of the same book takes precedence.
       refetches: Object.fromEntries([
         ...this.fetches.filter((fetch) => fetch.bookId !== null)
           .map((fetch) => [fetch.bookId, { first: true, finding: false, onlyMissing: false, fetch: fetch.summary, isWorking: fetch.isBusy }]),

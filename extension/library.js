@@ -1,38 +1,21 @@
-// The library page. It shows the library's books next to the selected book,
-// to read, edit, refetch and save.
+// Library page: lists saved books in a collapsible sidebar alongside the
+// active book reader (`BookView`).
 //
-// The sidebar lists the books by the site they came from. Each row has the
-// book's cover, title, author and number of pages. When the book's source
-// was found to list new pages, the row also shows how many, and a click on
-// that number fetches them.
+// Sidebar features:
+// - Groups books by source site with cover thumbnail, title, author, page
+//   count, and clickable new-page update badges.
+// - Full-text search across all chapters, footer sort controls, and a collapse
+//   toggle that relocates to the book toolbar when hidden.
+// - Inline title editing on double-click, right-click context menu (Go to
+//   Source, Refetch, Export, Details, Watch for New Pages, Custom CSS, Delete),
+//   hover cover Export button, and multi-book selection (cover click,
+//   Cmd/Ctrl-click, Shift-click, Space, Shift+Arrows, Cmd/Ctrl-A) for batch `.zip` export.
 //
-// A book's menu opens on a right-click on its row or on its preview. It
-// goes to the book's source, refetches the book, exports it, edits its
-// details, sets how often its source is watched, sets its Custom CSS, and
-// deletes it. A double-click on the book's title, in its row or its
-// toolbar, renames it. Hovering a row shows Export on its cover, which
-// exports that book in place, whichever book is shown.
-//
-// One status area under the toolbar reports the tasks running for any book
-// (fetches and exports), each with its book.
-//
-// A click on the cover itself selects the book, as do Command-click,
-// Shift-click, Space, Shift with the arrow keys, and Command-A. The selected
-// books are exported together as one zip, from the bar that then appears
-// above the footer.
-//
-// The field above the books searches the chapters of every book for the
-// query, and the bar at the bottom of the sidebar sorts the books. The
-// sidebar collapses with its toggle, which is at the top of the sidebar
-// while it is open and at the start of the book's toolbar while it is
-// collapsed.
-//
-// Each chapter read, and each place in a chapter that a link leads to, is
-// an entry in the tab's history. Back and Forward (the book's buttons, the
-// browser's, Alt+← and →) therefore move through what was read.
-//
-// Books are created from the extension's toolbar button. The engine that
-// stores them runs independently, with or without this page.
+// A shared status area beneath the toolbar reports active fetches and exports
+// for all books. Every visited chapter and anchor link pushes a tab history
+// step so Back/Forward (toolbar buttons, browser controls, shortcuts) work
+// seamlessly. Books are created via the toolbar popup while the background
+// offscreen engine runs independently.
 
 import { h, fill, count } from './dom.js';
 import { coverUrl } from './cover.js';
@@ -53,11 +36,11 @@ import {
 
 const FOLDED = 'libraryFolded';
 const SORT = 'librarySort';
-/** The session storage key of the last history step this page created,
- * which is the furthest step Forward can reach */
+/** `sessionStorage` key tracking the highest history step created in this tab
+ * (used to enable/disable the Forward button). */
 const LAST_STEP = 'lastStep';
 
-/** Returns the page's URL for `place`, so that a reload opens the same place. */
+/** Builds the library page URL for `place` so reloads reopen the same chapter. */
 const addressOf = (place) => {
   const query = new URLSearchParams();
   if (place?.book != null) {
@@ -69,8 +52,7 @@ const addressOf = (place) => {
   return `${location.pathname}${query.size ? `?${query}` : ''}`;
 };
 
-/** Returns an icon for the library's footer, drawn slightly finer than the
- * toolbar icons. */
+/** Builds a fine-stroke SVG icon for sidebar footer controls. */
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
   added: svg('<circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.3 1.4"/>'),
@@ -82,15 +64,13 @@ const ICONS = {
   down: svg('<path d="M8 3.5v9M4.8 9.3 8 12.5l3.2-3.2"/>'),
 };
 
-/** The sort orders of the books. Each has `compare`, which compares two
- * books in ascending order; `descending`, the direction it uses first; and
- * `says`, which returns the description of each direction. */
+/** Sidebar sort modes: ascending comparator, default direction, and tooltip labeler. */
 const SORTS = {
   added: {
     name: 'Sort by date added',
     compare: (a, b) => a.created_at - b.created_at || a.id - b.id,
     descending: true,
-    says: (descending) => (descending ? 'Most recently added first' : 'Least recently added first'),
+    says: (descending) => (descending ? 'Newest first' : 'Oldest first'),
   },
   pages: {
     name: 'Sort by number of pages',
@@ -102,7 +82,7 @@ const SORTS = {
     name: 'Sort by title',
     compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
     descending: false,
-    says: (descending) => (descending ? 'Titles from Z to A' : 'Titles from A to Z'),
+    says: (descending) => (descending ? 'Titles Z to A' : 'Titles A to Z'),
   },
 };
 
@@ -118,8 +98,7 @@ function readSort() {
 const sidebar = document.getElementById('sidebar');
 const view = document.getElementById('view');
 
-/** Returns the sites that reserved the pages of `books` from AI uses when
- * they were fetched, without duplicates: `[{site, file}]`. */
+/** Deduplicates AI/data-mining reservation notices (`[{ site, file }]`) across `books`. */
 function reservedBy(books) {
   const sites = new Map(books.flatMap((book) => book.reserved ?? []).map((reservation) => [reservation.site, reservation]));
   return [...sites.values()];
@@ -129,49 +108,46 @@ class LibraryPage {
   constructor() {
     this.state = { books: [], errorMessage: '', refetches: {} };
     this.preferences = { books: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
-    /** The id of the book shown */
+    /** Active book ID shown in the reader pane (or null on the empty screen). */
     this.route = null;
     this.screen = null;
     this.covers = new Map();
     this.folded = localStorage.getItem(FOLDED) === 'true';
     this.sort = readSort() ?? { key: 'added', descending: true };
-    /** The history step shown, and the last step created */
+    /** Current and maximum history step numbers for Back/Forward state. */
     this.step = history.state?.step ?? 0;
-    // A freshly loaded page has not created a step yet.
+    // Start at step 0 on a fresh tab load before any navigation occurs.
     this.lastStep = history.state ? Number(sessionStorage.getItem(LAST_STEP) ?? this.step) : 0;
-    /** The search query, and the chapters it found */
+    /** Active search query, results, and debounce token counter. */
     this.query = '';
     this.hits = [];
     this.searches = 0;
-    /** The book whose title is being renamed */
+    /** ID of the book currently being renamed inline, if any. */
     this.renaming = null;
-    /** The ids of the books selected to export together; the book a range
-     * selection starts from; and the books' ids in the sidebar's order */
+    /** Multi-select batch-export state: selected IDs, range anchor, and sidebar display order. */
     this.picked = new Set();
     this.pickedFrom = null;
     this.order = [];
-    /** The exports reported in the status area (`tell`), and the area itself,
-     * which is under the toolbar whether a book is shown or not */
+    /** Active/recent export tasks and shared global status container beneath the toolbar. */
     this.exports = [];
     this.taskLines = h('div.status-lines.task-lines', { role: 'status' });
     this.selectionBar = h('div.selection-bar', { hidden: true });
     document.addEventListener('keydown', (event) => this.selectionKey(event));
-    /** The error message for an action started from the sidebar */
+    /** Inline error banner for sidebar-initiated actions. */
     this.notice = h('p.error.sidebar-notice', { hidden: true });
     this.searchField = h('input.search-field', {
       type: 'search',
-      placeholder: 'Search the library',
-      'aria-label': 'Search the library',
+      placeholder: 'Search library',
+      'aria-label': 'Search library',
       oninput: (event) => this.search(event.target.value),
       onkeydown: (event) => event.key === 'Escape' && this.search(''),
     });
     this.bookList = h('div.book-list');
     this.footBar = h('div.library-foot', { role: 'toolbar', 'aria-label': 'Sort' });
-    /** The number of books in the library, at the end of the footer */
+    /** The number of books in the library, displayed at the end of the footer. */
     this.countLabel = h('span.meta');
-    /** The library's toggle: at the top of the sidebar while it is open, and at
-     * the start of the book's toolbar while it is collapsed */
-    this.toggleButton = toolButton({ name: 'Fold the library', icon: BAR_ICONS.sidebar, onclick: () => this.fold(!this.folded) });
+    /** Sidebar collapse toggle: top of the sidebar when open, start of the book toolbar when hidden. */
+    this.toggleButton = toolButton({ name: 'Hide sidebar', icon: BAR_ICONS.sidebar, onclick: () => this.fold(!this.folded) });
     this.toggle = h('div.tool-group.library-toggle', this.toggleButton);
     this.sidebarSlot = h('div.toggle-slot');
     this.barSlot = h('div.toggle-slot');
@@ -205,40 +181,34 @@ class LibraryPage {
     this.refreshSidebar();
     this.refreshTasks();
     this.screen?.update(this.state);
-    // Redraw when the book shown was removed. Also redraw when no book is
-    // shown and the empty screen is out of date: it says either that there are
-    // books to choose from or that there are none yet.
+    // Re-render empty state if the active book was deleted or book presence toggled.
     if (this.route === null
       ? this.drawn && hadBooks !== Boolean(this.state.books.length)
       : !this.state.books.some((book) => book.id === this.route)) {
       this.open(null);
     }
-    // The books' content may have changed, so search again.
+    // Re-run active search in case book contents changed.
     if (this.query) {
       this.search(this.query);
     }
   }
 
-  /** Handles a change to the user's preferences for the books, or to the
-   * results of watching their sources. */
+  /** Applies updated user preferences or watch check results across sidebar and reader. */
   preferencesChanged(preferences) {
     this.preferences = preferences;
     this.refreshSidebar();
     this.screen?.preferencesChanged();
   }
 
-  /** Shows the error `message` for an action started from the sidebar. An
-   * empty string clears it. */
+  /** Displays or clears (empty string) a sidebar error banner. */
   say(message) {
     this.notice.textContent = message;
     this.notice.hidden = !message;
   }
 
-  // Navigating through what was read
+  // Reading history navigation
 
-  /** Shows `place`, a chapter of a book (`{ book, chapter, fragment, found }`),
-   * as a new entry in the tab's history. Back returns to the place shown
-   * before. */
+  /** Pushes `place` (`{ book, chapter, fragment, found }`) onto tab history and displays it. */
   navigate(place) {
     const now = history.state;
     const same = (key) => (now?.[key] ?? null) === (place[key] ?? null);
@@ -253,7 +223,7 @@ class LibraryPage {
     this.show(place);
   }
 
-  /** Shows `place` at its existing entry in the tab's history. */
+  /** Displays `place` without pushing a new history entry. */
   show(place) {
     if (place?.book != null && !this.state.books.some((book) => book.id === place.book)) {
       place = null;
@@ -266,14 +236,13 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
-  /** Handles the browser going Back or Forward from the step shown. */
+  /** Handles `popstate` when navigating Back or Forward in tab history. */
   went(state) {
     this.step = state?.step ?? 0;
     this.show(state);
   }
 
-  /** Stores the reader's scroll position in the chapter shown with its
-   * history step, so that returning to the step restores it. */
+  /** Saves the current chapter scroll offset onto the active history entry. */
   keepScroll(scroll) {
     history.replaceState({ ...history.state, scroll }, '');
   }
@@ -288,8 +257,7 @@ class LibraryPage {
 
   // Searching
 
-  /** Finds the chapters that contain `query`, a moment after the last
-   * keystroke. */
+  /** Debounces full-text search across all library chapters. */
   search(query) {
     this.query = query;
     if (this.searchField.value !== query) {
@@ -309,7 +277,7 @@ class LibraryPage {
       } catch (error) {
         hits = error;
       }
-      // Ignore the answer to a query that has since been replaced.
+      // Discard stale results if a newer query has already been issued.
       if (asked === this.searches) {
         this.hits = hits;
         this.refreshSidebar();
@@ -317,17 +285,16 @@ class LibraryPage {
     }, 150);
   }
 
-  /** Returns the search results, grouped by book. Each chapter is shown with
-   * the words around the match. */
+  /** Renders chapter search hits grouped by book with highlighted excerpts. */
   searchResults() {
     if (this.hits instanceof Error) {
       return h('p.hint.error', {}, `Couldn't search: ${this.hits.message}`);
     }
     if (!searchWords(this.query).length) {
-      return h('p.hint', {}, 'Type three letters or more.');
+      return h('p.hint', {}, 'Type a word of at least three characters.');
     }
     if (!this.hits.length) {
-      return h('p.hint', {}, `No chapter says “${this.query.trim()}”.`);
+      return h('p.hint', {}, `No chapters match “${this.query.trim()}”.`);
     }
     const books = new Map();
     for (const hit of this.hits) {
@@ -345,14 +312,10 @@ class LibraryPage {
     ]));
   }
 
-  // The status area: the running tasks, each with its book
+  // Shared task status area (active fetches and exports across all books)
 
-  /** Reports an export in the status area and returns `task`. `task` is
-   * `{ name, book }`: the exported book, or the number of books. It also has
-   * either `working` (what is in progress) or the result. The result is a
-   * `message`, which is an `error` with an optional `action` to take, or
-   * comes with the `download` and the books that `failed`. The task replaces
-   * the report of a finished export with the same name. */
+  /** Adds an export task banner (replacing any finished banner with the same
+   * name) and returns `task`. */
   tell(task) {
     this.exports = this.exports.filter((told) => told.working || told.name !== task.name);
     this.exports.push(task);
@@ -360,14 +323,14 @@ class LibraryPage {
     return task;
   }
 
-  /** Runs `write`, the export that `task` reports, and reports the result.
-   * Returns `task`. `approximate`, when given, exports again without the
-   * tokenizer. It is offered when the tokenizer is not downloaded. */
+  /** Runs async export `write`, updating `task` with download info or error
+   * state. If `approximate` is provided and a tokenizer download fails, offers
+   * a fallback button to export with the offline approximate counter. */
   async exporting(task, write, approximate = null) {
     this.tell(task);
     try {
       const saved = await write();
-      Object.assign(task, { message: `Saved to your downloads: ${saved.path}`, download: saved.download, failed: saved.failed ?? [] });
+      Object.assign(task, { message: `Saved to Downloads: ${saved.path}`, download: saved.download, failed: saved.failed ?? [] });
     } catch (error) {
       Object.assign(task, {
         error: true,
@@ -380,29 +343,26 @@ class LibraryPage {
     return task;
   }
 
-  /** Returns the status line for the running fetch of `book`. */
+  /** Renders the live progress row for an active fetch of `book`, or null. */
   fetchLine(book, named) {
     const refetch = this.state.refetches[book.id];
     const fetch = refetch?.fetch;
     if (!refetch?.finding && fetch?.state !== 'fetching') {
       return null;
     }
-    const doing = refetch.first ? 'Fetching' : refetch.onlyMissing ? 'Fetching what was missing' : 'Fetching again';
+    const doing = refetch.first ? 'Fetching' : refetch.onlyMissing ? 'Retrying missing items' : 'Refetching';
     const cancel = h('button.small', {
       onclick: () => engine('cancelFetch', { id: fetch.id }).catch((error) => this.say(`Couldn't cancel: ${error.message}`)),
       disabled: fetch.cancelling,
-      title: refetch.first ? 'Stop fetching: the book keeps what was read, the rest missing' : 'Stop fetching: the book stays as it was',
+      title: refetch.first ? 'Cancel fetch and keep chapters already downloaded' : 'Cancel fetch and leave the book unchanged',
     }, 'Cancel');
     return refetch.finding
       ? statusLine('working', [h('span.spinner'),
-        named(book.title, fetch.cancelling ? 'Cancelling…' : `${doing}: finding the pages again at ${sourceOf(book)?.address ?? 'the source'}…`), cancel])
+        named(book.title, fetch.cancelling ? 'Canceling…' : `${doing}: scanning ${sourceOf(book)?.address ?? 'source'} for pages…`), cancel])
       : statusLine('working', [h('progress', { value: fetch.fraction, max: 1 }), named(book.title, `${doing}: ${fetch.progressText}`), cancel]);
   }
 
-  /** Updates the status area, which is under the toolbar whether a book is
-   * shown or not. It has a line for each running fetch and for each export,
-   * running or finished, until the export is dismissed. Each line starts
-   * with the name of its book. */
+  /** Re-renders the global task area (active fetches plus running/recent exports). */
   refreshTasks() {
     const named = (name, says) => [h('span.task-name', { title: name }, name), h('span.task-says', {}, says)];
     fill(this.taskLines,
@@ -416,33 +376,32 @@ class LibraryPage {
             task.download ? h('button.small', { onclick: () => chrome.downloads.show(task.download) }, 'Show in Folder') : null,
           ], { dismiss: () => this.dismiss(task) }),
         task.failed?.length ? statusLine('warning', [
-          `${count(task.failed.length, 'book')} couldn't be exported and ${task.failed.length === 1 ? 'is' : 'are'} left out, still selected: “${task.failed[0].title}”: ${task.failed[0].reason}${task.failed.length > 1 ? `, and ${task.failed.length - 1} more` : ''}`,
+          `${count(task.failed.length, 'book')} couldn't be exported and remained selected (“${task.failed[0].title}”: ${task.failed[0].reason}${task.failed.length > 1 ? `; ${task.failed.length - 1} more` : ''})`,
         ], { title: task.failed.map(({ title, reason }) => `${title}: ${reason}`).join('\n') }) : null,
       ]));
   }
 
-  /** Removes the report of an export from the status area. */
+  /** Dismisses a completed export status banner. */
   dismiss(task) {
     this.exports = this.exports.filter((told) => told !== task);
     this.refreshTasks();
   }
 
-  /** Opens Settings at `pane`. */
+  /** Opens the Settings dialog on `pane`. */
   openSettings(pane) {
     return openSettings({ pane, sites: sitesOf(this.state.books) });
   }
 
-  // Actions on a book from the sidebar
+  // Book actions
 
-  /** Opens Export's dialog for `book`, without changing the book shown, and
-   * exports it in the selected formats. When every plugin is disabled, there
-   * is no format to select, and the status area says so. */
+  /** Opens the Export dialog for `book` (without switching the open book) and
+   * exports the chosen formats, or shows a prompt to enable plugins if none are enabled. */
   async export(book) {
     let catalog;
     try {
       catalog = await ExportForm.catalog();
     } catch (error) {
-      this.tell({ name: book.title, error: true, message: `Couldn't read the plugins: ${error.message}` });
+      this.tell({ name: book.title, error: true, message: `Couldn't load plugins: ${error.message}` });
       return;
     }
     if (!catalog.length) {
@@ -466,10 +425,8 @@ class LibraryPage {
     }
   }
 
-  /** Exports `book` according to `config`, with the enabled plugins. The
-   * formats are named as `catalog` lists them. When `approximately` is true,
-   * every plugin option that is a tokenizer uses the estimate. This is used
-   * when the selected tokenizer could not be downloaded. */
+  /** Exports `book` using `config` and enabled plugins; when `approximately` is
+   * true, overrides tokenizer options to use the offline approximate estimator. */
   async exportBook(book, config, catalog, approximately = false) {
     await this.exporting(
       { name: book.title, book: book.id, working: `Exporting ${describeExportSelection(config, catalog)}…` },
@@ -486,11 +443,10 @@ class LibraryPage {
     );
   }
 
-  // Selecting books, to export them together
+  // Multi-book selection for batch export
 
-  /** Selects the book `id`, or deselects it if it is selected. With `range`,
-   * selects every book from the start of the range (the last book selected,
-   * or otherwise the book shown) to it. */
+  /** Toggles selection for book `id`, or extends a contiguous Shift-selection
+   * range from the last anchor (or active book) to `id`. */
   pick(id, { range = false } = {}) {
     const from = this.order.indexOf(this.pickedFrom ?? this.route);
     const to = this.order.indexOf(id);
@@ -503,24 +459,22 @@ class LibraryPage {
       this.pickedFrom = id;
     }
     this.refreshSidebar();
-    // The rows were redrawn. Focus the book's row so that keyboard navigation
-    // continues from it.
+    // Restore focus to the redrawn row so keyboard navigation continues cleanly.
     this.rowOf(id)?.focus();
   }
 
-  /** Selects every book. */
+  /** Selects all books in the library. */
   pickAll() {
     this.order.forEach((id) => this.picked.add(id));
     this.refreshSidebar();
   }
 
-  /** Returns the sidebar row of the book `id`. */
+  /** Finds the sidebar row element for book `id`. */
   rowOf(id) {
     return this.bookList.querySelector(`.book-row[data-book="${id}"]`);
   }
 
-  /** Handles a key pressed on the page, outside its fields and dialogs.
-   * Command-A or Control-A selects every book, and Escape deselects all. */
+  /** Global keyboard shortcuts for batch selection (Cmd/Ctrl+A selects all; Escape clears). */
   selectionKey(event) {
     if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) {
       return;
@@ -533,17 +487,15 @@ class LibraryPage {
     }
   }
 
-  /** Deselects every book. */
+  /** Clears the multi-book selection. */
   pickNone() {
     this.picked.clear();
     this.pickedFrom = null;
     this.refreshSidebar();
   }
 
-  /** Handles a click on the row of `book`. With Command or Control it selects
-   * or deselects the book. With Shift it selects the range up to the book.
-   * Otherwise it opens the book. The second click of a double-click (on the
-   * title, to rename) does nothing more. */
+  /** Handles sidebar row clicks: opens the book, or modifies batch selection
+   * with Cmd/Ctrl/Shift. Ignores the second click of a double-click rename. */
   rowClicked(event, book) {
     if (event.detail >= 2) {
       return;
@@ -555,9 +507,8 @@ class LibraryPage {
     }
   }
 
-  /** Handles a key pressed on the row of `book`. Return opens the book. Space
-   * selects or deselects it. Up and Down move to the previous and next row
-   * and, with Shift, select both rows. */
+  /** Handles keyboard navigation on a sidebar row (Enter opens, Space toggles
+   * selection, Up/Down moves focus, Shift+Up/Down extends selection). */
   rowKey(event, book) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (event.key === 'Enter') {
@@ -580,11 +531,9 @@ class LibraryPage {
     }
   }
 
-  /** Exports the selected books, in the sidebar's order. A single book is
-   * exported as Export exports it. Several books are exported in the selected
-   * formats and saved together as one zip, which the status area reports.
-   * Books that could not be exported are omitted from the zip, reported, and
-   * stay selected. */
+  /** Exports all selected books in sidebar order as a single `.zip` (or uses
+   * single-book export if only one is selected). Any books that fail remain
+   * selected so the user can retry them. */
   async exportPicked() {
     const books = this.order.filter((id) => this.picked.has(id)).map((id) => this.state.books.find((book) => book.id === id));
     if (books.length === 1) {
@@ -604,7 +553,7 @@ class LibraryPage {
         plugins: await enabledPlugins(),
       }),
     );
-    // The books that could not be exported stay selected, to export again.
+    // Keep only failed books selected so they can be retried easily.
     if (!task.error) {
       this.picked = new Set(task.failed.map(({ id }) => id));
       this.pickedFrom = null;
@@ -612,8 +561,7 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
-  /** Updates the bar above the footer, which is shown while books are
-   * selected: the number selected, Select All, Clear and Export Selection. */
+  /** Renders the batch-selection bar above the sidebar footer when books are selected. */
   refreshSelection() {
     const several = this.picked.size;
     this.bookList.classList.toggle('picking', several > 0);
@@ -629,7 +577,7 @@ class LibraryPage {
   }
 
   async delete(book) {
-    if (!confirm(`Delete “${book.title}” from the library?\n\nIts chapters and images are removed. Files you exported stay where they are.`)) {
+    if (!confirm(`Delete “${book.title}” from your library?\n\nIts chapters and images will be removed. Exported files will not be affected.`)) {
       return;
     }
     try {
@@ -642,23 +590,23 @@ class LibraryPage {
     await this.reload();
   }
 
-  /** Returns the items of the menu of `book`, wherever the menu opens. */
+  /** Returns the context menu items for `book`. */
   bookItems(book) {
     const source = sourceOf(book);
     const refetching = this.state.refetches[book.id]?.isWorking;
     const exporting = this.exports.some((task) => task.working && task.book === book.id);
     return [
-      { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book doesn\'t say where its pages came from' },
+      { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' },
       {
         label: 'Refetch',
         act: () => this.refetch(book),
         disabled: !source || refetching,
-        title: source ? `Fetch the book again from ${source.address}: new pages come in` : 'This book doesn\'t say where its pages came from',
+        title: source ? `Refetch this book from ${source.address} to pick up new pages` : 'This book has no saved source URL',
       },
       { label: 'Export…', act: () => this.export(book), disabled: exporting },
       SEPARATOR,
       { label: 'Details…', act: () => editBookDetails(book) },
-      { label: 'Watch Settings…', act: () => editBookWatch(book) },
+      { label: 'Watch for New Pages…', act: () => editBookWatch(book) },
       { label: 'Custom CSS…', act: () => editBookCss(book) },
       SEPARATOR,
       { label: 'Delete…', act: () => this.delete(book), destructive: true, disabled: exporting },
@@ -670,13 +618,11 @@ class LibraryPage {
       await engine('refetch', { id: book.id });
       this.say('');
     } catch (error) {
-      this.say(`Couldn't fetch “${book.title}” again: ${error.message}`);
+      this.say(`Couldn't refetch “${book.title}”: ${error.message}`);
     }
   }
 
-  /** Turns the title of `book` (`label`, in its row or its toolbar) into a
-   * field for renaming it. Return saves the new title, and Escape keeps the
-   * old one. */
+  /** Replaces `label` with an inline rename input for `book` (Enter saves, Escape cancels). */
   rename(book, label) {
     if (this.renaming !== null) {
       return;
@@ -715,8 +661,7 @@ class LibraryPage {
     field.select();
   }
 
-  /** Opens the menu of `book` at the pointer. When it is opened from the
-   * keyboard, it opens at the book's row. */
+  /** Opens the book context menu at the cursor (or anchored to the row for keyboard triggers). */
   openMenu(event, book) {
     event.preventDefault();
     const { left, bottom } = event.currentTarget.getBoundingClientRect();
@@ -739,7 +684,7 @@ class LibraryPage {
       bookMenu: () => this.bookItems(this.state.books.find((book) => book.id === id)),
       rename: (label) => this.rename(this.state.books.find((book) => book.id === id), label),
     });
-    // Settings is available without a book, including the first time ReadKnit opens.
+    // Keep Settings accessible even when the library is empty.
     const settings = markingUpdates(toolButton({
       name: 'Settings', icon: BAR_ICONS.settings, title: SETTINGS_TITLE,
       onclick: () => this.openSettings('sources'),
@@ -749,13 +694,12 @@ class LibraryPage {
       this.taskLines,
       h('h1', {}, 'Library'),
       h('p.meta', {}, this.state.books.length
-        ? 'Choose a book to read, edit, fetch again or export.'
-        : 'Make a book from the ReadKnit button in the toolbar, on the page of a site you want to read.')));
+        ? 'Select a book from the sidebar to read, edit, refetch, or export it.'
+        : 'Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.')));
     this.refreshSidebar();
   }
 
-  /** Returns the sidebar row of a book: its cover, title, author and number
-   * of pages, and the new pages its source lists, with a way to fetch them. */
+  /** Renders a sidebar book row (cover, hover Export, metadata, progress, and new-page badge). */
   bookRow(book) {
     const fetch = this.state.refetches[book.id];
     const fetching = fetch?.isWorking;
@@ -773,9 +717,9 @@ class LibraryPage {
       onkeydown: (event) => event.target === row && this.rowKey(event, book),
       oncontextmenu: (event) => this.openMenu(event, book),
     },
-    // The cover selects the book, to export several together. Export, on the cover, exports this book.
+    // Clicking the cover selects the book for batch export; hovering reveals the per-book Export button.
     h('span.thumb-box', {
-      title: picked ? 'Leave out of the selection' : 'Select, to export several books together',
+      title: picked ? 'Remove from selection' : 'Select book for batch export',
       onclick: (event) => {
         event.stopPropagation();
         this.pick(book.id, { range: event.shiftKey });
@@ -799,7 +743,7 @@ class LibraryPage {
       h('span.meta', {}, `${count(book.section_count, 'page')}${fetching ? ' · fetching…' : ''}`),
       fetching ? h('progress.book-progress', { value: fetch.fetch.fraction, max: 1, title: fetch.fetch.progressText }) : null),
     newPages.length && !fetching ? h('button.new-pages', {
-      title: `${count(newPages.length, 'new page')} at ${siteOf(book)}: fetch ${newPages.length === 1 ? 'it' : 'them'} into the book\n${newPages.slice(0, 10).join('\n')}`,
+      title: `${count(newPages.length, 'new page')} found on ${siteOf(book)} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
       'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
       onclick: (event) => {
         event.stopPropagation();
@@ -809,8 +753,7 @@ class LibraryPage {
     return row;
   }
 
-  /** Returns the books grouped by the site they came from, sorted as the
-   * footer specifies. The sites are in the order of their first book. */
+  /** Groups sorted books by source site, ordered by each site's top-ranked book. */
   groupedBooks() {
     const { compare } = SORTS[this.sort.key];
     const sign = this.sort.descending ? -1 : 1;
@@ -826,44 +769,43 @@ class LibraryPage {
       books.map((book) => this.bookRow(book))));
   }
 
-  /** Updates the sidebar: the books, or the search results while there is a
-   * query. */
+  /** Re-renders the sidebar toggle, selection bar, and either book list or search hits. */
   refreshSidebar() {
     document.body.classList.toggle('library-folded', this.folded);
-    this.toggleButton.title = this.folded ? 'Show the library' : 'Fold the library';
+    this.toggleButton.title = this.folded ? 'Show sidebar' : 'Hide sidebar';
     this.toggleButton.setAttribute('aria-label', this.toggleButton.title);
     this.toggleButton.setAttribute('aria-expanded', String(!this.folded));
     const slot = this.folded ? this.barSlot : this.sidebarSlot;
     if (this.toggle.parentElement !== slot) {
       slot.append(this.toggle);
-      // The toggle fades in at its new position while the sidebar moves, but not
-      // when the page opens.
+      // Fade the toggle in when it moves between sidebar and toolbar (skip on initial load).
       if (document.body.classList.contains('ready') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         this.toggle.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease' });
       }
     }
-    // Do not redraw while a title is being renamed, so the typed text is kept.
+    // Defer sidebar redraws while an inline rename input is active.
     if (this.renaming !== null) {
       return;
     }
     const { books, errorMessage } = this.state;
     this.countLabel.textContent = count(books.length, 'book');
-    // A book that was removed from the library is removed from the selection.
+    // Prune deleted books from the active batch selection.
     this.picked = new Set([...this.picked].filter((id) => books.some((book) => book.id === id)));
     this.refreshSelection();
     fill(this.bookList, this.query
       ? this.searchResults()
-      : books.length ? this.groupedBooks() : h('p.hint', {}, errorMessage || 'Books you fetch appear here.'));
+      : books.length ? this.groupedBooks() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
   }
 
-  /** Updates the sidebar's footer: the sort orders, Select All Books, and the number of books. */
+  /** Renders the sidebar footer: sort buttons, Select All Books, and book count. */
   refreshFoot() {
     fill(this.footBar,
       Object.entries(SORTS).map(([key, sort]) => {
         const chosen = this.sort.key === key;
         const descending = chosen ? this.sort.descending : sort.descending;
+        const other = sort.says(!descending);
         return h('button.foot-button.sort', {
-          title: chosen ? `${sort.says(descending)} (click for ${sort.says(!descending).toLowerCase()})` : sort.says(descending),
+          title: chosen ? `${sort.says(descending)} (click for ${other[0].toLowerCase()}${other.slice(1)})` : sort.says(descending),
           'aria-label': sort.name,
           'aria-pressed': String(chosen),
           onclick: () => {
@@ -877,7 +819,7 @@ class LibraryPage {
       h('span.spacer'),
       h('button.foot-button', {
         innerHTML: ICONS.picked,
-        title: 'Select every book, to export them together (Command or Control with A)',
+        title: 'Select all books for batch export (⌘A / Ctrl+A)',
         'aria-label': 'Select All Books',
         onclick: () => this.pickAll(),
       }),
@@ -888,8 +830,7 @@ class LibraryPage {
 const page = new LibraryPage();
 onEngineChange(() => page.reload());
 onPreferencesChange((preferences) => page.preferencesChanged(preferences));
-// A shared library also belongs to its other clients. Their changes made
-// while the user was away are shown when the user returns.
+// Reload on window focus when sharing the library so external CLI/MCP edits appear.
 window.addEventListener('focus', async () => {
   if (await isLibraryShared()) {
     engine('reload').catch(() => {});
@@ -898,9 +839,8 @@ window.addEventListener('focus', async () => {
 window.addEventListener('popstate', (event) => page.went(event.state));
 history.scrollRestoration = 'manual';
 page.preferences = await readPreferences();
-await page.reload().catch((error) => page.say(`Couldn't read the library: ${error.message}`));
-// Use the place of this history step, otherwise the place the URL requests,
-// otherwise the first book.
+await page.reload().catch((error) => page.say(`Couldn't load library: ${error.message}`));
+// Restore location from history state, else query parameters, else the first book.
 let place = history.state;
 if (!place) {
   const asked = new URLSearchParams(location.search);
@@ -909,6 +849,5 @@ if (!place) {
   history.replaceState(place, '', addressOf(place));
 }
 page.show(place);
-// From now on the sidebar animates when it collapses. It does not animate
-// when the page opens.
+// Enable sidebar collapse transitions only after initial paint.
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));

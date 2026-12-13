@@ -1,18 +1,14 @@
-// The tokenizers that a plugin's tokenizer option can be set to
-// (plugin-manifest.js). Embedding Chunks are counted with them. They are
-// cached in OPFS.
+// Runtime tokenizer management for plugin `tokenizer` options (such as
+// Embedding Chunks), cached locally in OPFS.
 //
-// Vocabulary files (`.tiktoken` and HuggingFace `tokenizer.json`) are never
-// bundled in the extension. They are downloaded on demand, or imported from
-// a local file. Before a file is saved, it is validated by the chunks
-// plugin that the extension ships, which is the plugin that counts with it
-// (`TokenizerStore`'s `check`). The files are stored in the extension's
-// Origin Private File System (`tokenizers/`, next to the SQLite `sahpool`
-// directory). The extension defines which tokenizers exist and where each
-// is downloaded from (`PRESETS`, `resolveSpec`).
+// Vocabulary files (`.tiktoken` and Hugging Face `tokenizer.json`) are never
+// bundled in the extension; they are downloaded on demand or imported from
+// local files. Every tokenizer is validated through the built-in `chunks`
+// plugin (`TokenizerStore`'s `check`) before caching in `tokenizers/` inside
+// OPFS. `PRESETS` and `resolveSpec` define curated presets and download URLs.
 
-/** The code of the error thrown when a tokenizer could not be downloaded.
- * The approximate count is offered instead. */
+/** Error code thrown when a tokenizer download fails, signaling the UI to
+ * offer the offline approximate estimator as a fallback. */
 export const NOT_DOWNLOADED = 'tokenizer_not_downloaded';
 export const OPFS_DIR = 'tokenizers';
 const INDEX_FILE = 'index.json';
@@ -24,7 +20,7 @@ const JSDELIVR_HOST = 'cdn.jsdelivr.net';
 
 /** CORS-enabled primary and fallback mirrors for OpenAI `.tiktoken`
  * encodings. `openaipublic.blob.core.windows.net` omits CORS/CORP headers
- * and fails on many networks and on COEP-isolated pages. HuggingFace and
+ * and fails on many networks and on COEP-isolated pages. Hugging Face and
  * jsDelivr serve the exact `.tiktoken` files with
  * `Access-Control-Allow-Origin: *`. */
 const TIKTOKEN_MIRRORS = {
@@ -56,7 +52,7 @@ function candidateUrlsFor(resolved) {
   return urls;
 }
 
-/** The tokenizers Settings offers, with the estimate first. */
+/** Built-in presets offered in Export, with the offline estimate first. */
 const PRESETS = [
   {
     id: 'heuristic',
@@ -142,9 +138,8 @@ function detectFormatFromBytes(bytes, hint = '') {
   return 'tiktoken';
 }
 
-/** Returns the name of a tokenizer downloaded from `url`: a HuggingFace
- * model's `org/model`, the folder of a `tokenizer.json`, or otherwise the
- * file's name. */
+/** Derives a display name from a tokenizer download URL (`org/model` for
+ * Hugging Face URLs, parent directory for `tokenizer.json`, else filename stem). */
 function nameOfUrl(url) {
   const path = url.split(/[?#]/)[0];
   const segments = (path.split('://')[1] ?? path).split('/').slice(1).filter(Boolean);
@@ -158,7 +153,7 @@ function nameOfUrl(url) {
   return segments.length ? stem(segments.at(-1)) : 'custom';
 }
 
-/** Returns the 64-bit FNV-1a digest of the UTF-8 bytes of `text`, in hex. */
+/** Computes the 64-bit FNV-1a hex digest of UTF-8 `text`. */
 function fnv1aHex(text) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(text)) {
@@ -167,10 +162,8 @@ function fnv1aHex(text) {
   return hash.toString(16).padStart(16, '0');
 }
 
-/** Resolves `spec` to a tokenizer. `spec` is a preset's id, a HuggingFace
- * `org/model`, or a URL. Returns either the estimate (`heuristic`) or a
- * downloaded tokenizer (`remote`) with its name, format, URL, and the file
- * it is cached in. */
+/** Resolves a tokenizer specifier (preset ID, Hugging Face `org/model`, or
+ * HTTP(S) URL) to either `{ kind: 'heuristic' }` or remote download metadata. */
 function resolveSpec(spec) {
   const trimmed = String(spec ?? '').trim();
   if (!trimmed || trimmed.toLowerCase() === 'heuristic') {
@@ -191,8 +184,8 @@ function resolveSpec(spec) {
     const cleanPath = trimmed.split('?')[0].toLowerCase();
     const format = cleanPath.endsWith('.tiktoken') ? 'tiktoken' : cleanPath.endsWith('.json') ? 'hugging_face_json' : null;
     const name = nameOfUrl(trimmed);
-    // Two URLs may share a name (every HuggingFace file is a
-    // `tokenizer.json`), but never a cache file.
+    // Two URLs may share a derived name (for example, different hosts or
+    // branches with the same path tail), so include a URL hash in the cache file.
     return {
       kind: 'remote',
       name,
@@ -210,7 +203,7 @@ function resolveSpec(spec) {
       cache_file: safeCacheName(trimmed, 'hugging_face_json'),
     };
   }
-  throw new Error(`Unknown tokenizer "${trimmed}": pick a preset, enter a HuggingFace org/model slug or URL, or import a file.`);
+  throw new Error(`Unknown tokenizer "${trimmed}". Choose a preset, enter a Hugging Face org/model or URL, or import a local file.`);
 }
 
 async function opfsTokenizersDir() {
@@ -218,8 +211,7 @@ async function opfsTokenizersDir() {
   return root.getDirectoryHandle(OPFS_DIR, { create: true });
 }
 
-/** Returns the size of the file `filename` in bytes, or null when it does
- * not exist. */
+/** Returns the byte size of `filename` in `dir`, or null if absent. */
 async function opfsSize(dir, filename) {
   try {
     return (await (await dir.getFileHandle(filename)).getFile()).size;
@@ -268,9 +260,8 @@ async function writeIndex(dir, index) {
   await writeOpfsBytes(dir, INDEX_FILE, bytes);
 }
 
-/** Manages OPFS-cached runtime tokenizers in the offscreen document.
- * `check(tokenizer)` (`{name, format, bytes}`) throws the reason a
- * tokenizer cannot be used for counting, before it is stored. */
+/** Manages OPFS-cached tokenizers in the offscreen document. Calls
+ * `check({ name, format, bytes })` before caching to verify validity. */
 export class TokenizerStore {
   constructor(check) {
     this.check = check;

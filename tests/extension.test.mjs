@@ -1,29 +1,21 @@
-// Loads the extension in Chromium and drives it as a user does. The test
-// site is the handbook written for the engine's tests (rknit's
-// fixtures/handbook, in the checkout next to this folder). A local server
-// serves it at /book/, as handbook.example would, and again at /private/ to
-// a signed-in session only. The site also has:
-// - a page that advertises a feed, the feed, and a sitemap (fixtures/,
-//   where `{origin}` stands for the server's address);
-// - a page whose script writes its text after the page has loaded, and
-//   which the site forbids framing by another origin;
-// - an app's page with nothing readable in it.
-// The same server also acts as a second site, other.test, for books from
-// more than one site. Its feed gains the entries in `feedEntries`, as a
-// site's feed does over time.
+// End-to-end Chromium tests driving the unpacked extension like a real user.
+// A local HTTP server serves the engine's handbook fixtures (`rknit/fixtures/handbook`)
+// at `/book/` (and again behind cookie auth at `/private/`), along with
+// extension-specific pages from `tests/fixtures/` (RSS feed, sitemap, dynamic
+// script-rendered page with framing headers, and an unreadable app shell). The
+// same server also responds as `other.test` for multi-site tests and supports
+// dynamic feed additions, simulated HTTP errors, and artificial latency.
 //
-// The last test shares the library with `rknit`, built from rknit (cargo).
-// It uses its own library file in the browser's profile, where the browser
-// also finds what `rknit share` installs.
+// The shared-library test exercises native messaging against `rknit` built via
+// Cargo, using an isolated SQLite library and NativeMessagingHosts directory
+// inside Chromium's temporary profile.
 //
-// The popup is opened as a page over a tab (popup.html?tab=ID), the same
-// way the toolbar button opens it over the user's current tab.
+// The popup is loaded directly via `popup.html?tab=ID` (mirroring clicking the
+// toolbar icon on that tab).
 //
-// Run `npm test` after `scripts/fetch_engine.sh`, which installs the engine.
-// The tests use the Chromium that Playwright 1.59 runs (`npx playwright
-// install chromium` when it is not installed). When READKNIT_SCREENSHOTS
-// names a folder, the screens are saved there as the tests run, for
-// inspection.
+// Run `npm test` after `scripts/fetch_engine.sh`. Requires Playwright Chromium
+// (`npx playwright install chromium`) and EPUBCheck. Set `READKNIT_SCREENSHOTS`
+// to a directory path to save screenshots of every screen during the run.
 
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,15 +34,15 @@ const extension = resolve(here, '../extension');
 const handbook = resolve(here, '../../rknit/fixtures/handbook');
 const site = resolve(here, 'fixtures');
 
-/** Returns the file name under which a saved site stores a URL, as the engine's fixtures name it. */
+/** Converts a URL to its fixture filename (matching the engine's test fixtures). */
 const savedName = (url) => url.replace('://', '_').replace(/[.\-/]/g, '_');
 
 const MEDIA_TYPES = {
   html: 'text/html; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', xml: 'application/xml', js: 'text/javascript', json: 'application/json',
 };
 
-/** A page with two WebP pictures: the tutorials' pie chart, and a picture
- * whose right half is transparent (64 × 48, lossless). */
+/** Test page with two WebP images: an opaque pie chart and a half-transparent
+ * 64×48 lossless mark. */
 const PICTURES = {
   '/pictures/pie.webp': readFileSync(resolve(here, '../../rknit/fixtures/tutorials/https_media_tutorials_example_uploads_2024_03_pie_chart_webp')),
   '/pictures/clear.webp': Buffer.from('UklGRsQAAABXRUJQVlA4TLgAAAAvP8ALEM1VICICHoggAAAAAIAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAYAOaBSAAAAAAAnH8AAAAAAAAAAAAYAAAAAAAAAAAAAAAMAAAAAAAAAAAAADyQAAAAAACA8w8gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8EACAAAAAADOfwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgM7C24d0D', 'base64'),
@@ -63,8 +55,8 @@ const PICTURES_PAGE = `<!doctype html><html lang="en"><head><title>Pictures in W
 <p>${'Older readers of books show neither as the site served it. '.repeat(6)}</p>
 </article></body></html>`;
 
-/** A page with one drawing: an SVG that is too large for a single message
- * from a browser to a native host. */
+/** Test page containing an SVG larger than Chrome's 1 MB native-messaging
+ * message limit, exercising multi-frame native host transfers. */
 const DRAWING = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48" viewBox="0 0 64 48"><!-- ${'a line of the drawing left out; '.repeat(40_000)} --><rect width="64" height="48" fill="#2266aa"/></svg>`);
 const DRAWING_PAGE = `<!doctype html><html lang="en"><head><title>A large drawing</title></head><body><article><h1>A large drawing</h1>
 <p>${'A drawing of many lines, which a site serves as it was drawn. '.repeat(6)}</p>
@@ -72,41 +64,35 @@ const DRAWING_PAGE = `<!doctype html><html lang="en"><head><title>A large drawin
 <p>${'A book that shows it keeps every one of its lines. '.repeat(6)}</p>
 </article></body></html>`;
 
-/** The extra response headers the server sends, by path. The page that its script fills in may not be shown in a frame of another site */
+/** Extra response headers by path; `/book/filled.html` forbids cross-origin framing. */
 const HEADERS = { '/book/filled.html': { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } };
 
-/** The entries the feed lists after its own, as `{ title, path }`. */
+/** Dynamic RSS feed entries appended during source-watch tests (`{ title, path }`). */
 const feedEntries = [];
-/** The URLs for which the server returns a temporary failure, while they are in this set. */
+/** URL paths currently forced to return HTTP 503. */
 const unavailable = new Set();
-/** The number of requests the server is answering at the same time, and the maximum it reached */
+/** Active and peak concurrent HTTP request counts on the test server. */
 const load = { now: 0, most: 0 };
-/** The number of times the server was requested for each path */
+/** Request hit counts keyed by pathname. */
 const requests = new Map();
 const timesAsked = (path) => requests.get(path) ?? 0;
-/** Returns the chapters of the book that were requested from the server, sorted by URL. */
+/** Returns sorted chapter pathnames requested from the test server. */
 const chaptersAsked = () => [...requests.keys()].filter((path) => /\/ch\d/.test(path)).sort();
-/** The delay of each answer in ms, as on a network, and the longer delays of some paths */
+/** Default simulated network latency (ms) and per-path extra delays. */
 const PACE = 40;
 const pace = { ms: PACE };
 const slower = new Map();
-/** The uncaught errors that pages of the extension threw, as `page: why`. */
+/** Uncaught `pageerror` messages collected from extension pages (`"page: error"`). */
 const thrown = [];
-/** Records the errors that `page`, named `name`, throws. No test may leave any. */
+/** Attaches a `pageerror` listener to `page`; any error fails `afterEach`. */
 const watched = (page, name) => page.on('pageerror', (error) => thrown.push(`${name}: ${error.message}`));
 
-/** The plugin repository that the server stands in for: its current
- * commit, and each file of that commit. `changed(path, text)` returns the
- * file as the commit changed it from the one the extension shipped with. */
+/** Mock built-in plugin repository commit hash and per-file transform callback. */
 const pluginsRepository = { revision: '', changed: (path, text) => text };
-/** The content of the site's robots.txt, when it has one. */
+/** Active `/robots.txt` response body, or null for 404. */
 const robots = { text: null };
-/** The server's refusals. The server refuses a download of a path that
- * matches `pattern` with `status`, and asks to wait `retryAfter` seconds
- * when that is set. It does not refuse a frame's own load of such a path,
- * which happens when a page is being read. It refuses `left` more times.
- * `at` records the time of each refusal. `then` records the time of the
- * first request for such a path after the last refusal. */
+/** Simulated rate-limit / refusal state for non-iframe requests matching
+ * `pattern` (tracks refusal timestamps in `at` and first post-refusal request in `then`). */
 const refusal = { pattern: null, status: 403, retryAfter: null, left: Infinity, at: [], then: null };
 const refusing = (pattern, details = {}) => Object.assign(refusal, { status: 403, retryAfter: null, left: Infinity, at: [], then: null, ...details, pattern });
 
@@ -124,7 +110,7 @@ const PLUGIN_ASSETS = {
   }),
 };
 
-/** Returns the file the server answers `path` with, or null. */
+/** Resolves the local fixture file backing `path`, or null if none. */
 function fileFor(path) {
   if (['/book/news.html', '/book/shell.html', '/book/feed.xml', '/sitemap.xml', '/book/filled.html', '/book/filled.js', '/book/filled.json'].includes(path)) {
     return { file: join(site, path.split('/').pop()), filled: true };
@@ -187,6 +173,16 @@ function serve() {
       answer(200, 'text/plain', pluginsRepository.changed(file, readFileSync(resolve(here, '../extension/plugins', file), 'utf8')));
       return;
     }
+    if (path === '/unlabeled.html') {
+      answer(200, MEDIA_TYPES.html, `<!doctype html><html lang="en"><head><title>Plain Links</title></head><body>
+        <div><ul>
+          <li><a href="/book/ch04-01-what-is-a-tally.html">Chapter One</a></li>
+          <li><a href="/book/ch04-02-counting-and-borrowing.html">Chapter Two</a></li>
+          <li><a href="/book/ch04-03-windows.html">Chapter Three</a></li>
+        </ul></div>
+      </body></html>`);
+      return;
+    }
     if (path === '/pictures.html') {
       answer(200, MEDIA_TYPES.html, PICTURES_PAGE);
       return;
@@ -234,7 +230,7 @@ function serve() {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-/** Returns the id that Chromium gives an extension loaded from `path`. */
+/** Computes the deterministic Chromium extension ID for unpacked `path`. */
 function extensionId(path) {
   const hash = createHash('sha256').update(path).digest('hex').slice(0, 32);
   return [...hash].map((digit) => String.fromCharCode(97 + parseInt(digit, 16))).join('');
@@ -243,19 +239,19 @@ function extensionId(path) {
 let server;
 let base;
 let context;
-/** The folder where Chromium stores the test's profile */
+/** Temporary Chromium user-data directory for this test run. */
 let profile;
 let library;
-/** The id of the book the crawl made, and the pages kept for it */
+/** Book ID created by the TOC crawl test, and its selected chapter paths. */
 let crawled;
 const CRAWLED_PAGES = [
   '/book/ch04-01-what-is-a-tally.html', '/book/ch04-02-counting-and-borrowing.html', '/book/ch04-03-windows.html', '/book/ch08-02-labels.html',
 ];
-/** The id of the book made from the links picked in the page */
+/** Book ID created by the Pick in Page test. */
 let picked;
 const id = extensionId(extension);
 
-/** Saves a screenshot of `page` as `name`, when screenshots are requested. */
+/** Saves a PNG screenshot of `page` as `name` when `READKNIT_SCREENSHOTS` is set. */
 async function screenshot(page, name) {
   if (process.env.READKNIT_SCREENSHOTS) {
     await page.screenshot({ path: join(process.env.READKNIT_SCREENSHOTS, `${name}.png`) });
@@ -272,7 +268,7 @@ before(async () => {
     viewport: { width: 1280, height: 800 },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP other.test 127.0.0.1, MAP api.github.com ~NOTFOUND'],
   });
-  // New Book explains how it works the first time and waits for the user to agree. The tests agree here, once.
+  // Pre-approve first-use consent so individual tests open directly into New Book.
   const page = await context.newPage();
   await page.goto(`chrome-extension://${id}/popup.html?tab=0`);
   await page.evaluate(() => chrome.storage.local.set({ agreedToHowItWorks: true }));
@@ -284,9 +280,7 @@ after(async () => {
   server?.close();
 });
 
-// Reset the server, so it answers each test the same way regardless of
-// what the previous test set up. Check that no extension page threw
-// during the test.
+// Reset test server state between tests and assert no extension page threw uncaught errors.
 afterEach(() => {
   slower.clear();
   unavailable.clear();
@@ -297,14 +291,14 @@ afterEach(() => {
   assert.deepEqual(thrown.splice(0), []);
 });
 
-/** Opens a tab that shows `address`, as a user has it open, and returns it. */
+/** Opens a browser tab at `address` and waits for it to load. */
 async function tabShowing(address) {
   const tab = await context.newPage();
   await tab.goto(address);
   return tab;
 }
 
-/** Opens the popup over `tab` and returns it. */
+/** Opens the New Book popup targeting `tab` and waits for its page card to render. */
 async function popupOver(tab) {
   const popup = await context.newPage();
   watched(popup, 'popup');
@@ -315,8 +309,7 @@ async function popupOver(tab) {
   return popup;
 }
 
-/** Keeps only the page itself, which stays selected, and the entries of the
- * list whose titles start with one of `titles`. */
+/** Keeps only the current page (always checked) and entries matching `titles`. */
 async function keepOnly(popup, titles) {
   await popup.getByRole('button', { name: 'Deselect All' }).click();
   await popup.locator('.outline-bar', { hasText: /^1 of / }).waitFor();
@@ -326,11 +319,10 @@ async function keepOnly(popup, titles) {
   }
 }
 
-/** Returns the row in the list of `popup` whose title starts with `title`. */
+/** Locates the first outline row matching `title`. */
 const rowOf = (popup, title) => popup.locator('.entry-row', { hasText: title }).first();
 
-/** Opens the row that adds pages above or below the row titled `title`,
- * and returns it. */
+/** Opens the inline add-pages row above or below `title` and returns its locator. */
 async function addingBeside(popup, title, where) {
   const row = rowOf(popup, title);
   await row.hover();
@@ -340,9 +332,7 @@ async function addingBeside(popup, title, where) {
   return adding;
 }
 
-/** Drags the row titled `title` to above the row titled `onto`. The list is
- * scrolled to `onto` on the way, as it scrolls when a row is dragged to its
- * edge. */
+/** Drags the row titled `title` above the row titled `onto`, scrolling as needed. */
 async function dragAbove(popup, title, onto) {
   const row = rowOf(popup, title);
   await row.hover();
@@ -355,22 +345,21 @@ async function dragAbove(popup, title, onto) {
   await popup.mouse.up();
 }
 
-/** Drags the row titled `title` above the page itself, so the book starts with it. */
+/** Drags `title` above "This page" so it becomes the first chapter in the book. */
 async function putFirst(popup, title) {
   await dragAbove(popup, title, 'This page');
   await popup.waitForFunction((title) => document.querySelector('.entry-row .entry-title')?.textContent.startsWith(title), title);
 }
 
-/** Returns the button that fetches only the page that `popup` is over,
- * once the pages the page leads to have been found and unchecked. */
+/** Waits for TOC discovery to finish, unchecks all discovered entries, and
+ * returns the "Fetch 1 Page" button. */
 async function thisPageAlone(popup) {
-  await popup.getByText('Looking for the pages this page leads to…').waitFor({ state: 'detached', timeout: 30_000 });
+  await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   await keepOnly(popup, []);
   return popup.getByRole('button', { name: 'Fetch 1 Page', exact: true });
 }
 
-/** Clicks `button`, which starts a fetch in `popup`. Returns the fetch as
- * the popup lists it, once it is listed. */
+/** Clicks `button` to start a fetch and returns the new `.fetch-item` locator. */
 async function started(popup, button) {
   const before = await popup.locator('.fetch-item').evaluateAll((items) => Math.max(0, ...items.map((item) => Number(item.dataset.fetch))));
   await button.click();
@@ -381,7 +370,7 @@ async function started(popup, button) {
   return popup.locator(`.fetch-item[data-fetch="${await latest.jsonValue()}"]`);
 }
 
-/** Returns the library page, and opens it if it is not open. */
+/** Returns the shared library tab, opening it first if needed. */
 async function libraryPage() {
   if (!library || library.isClosed()) {
     library = await context.newPage();
@@ -391,11 +380,10 @@ async function libraryPage() {
   return library;
 }
 
-/** Returns the chapters of the book shown, from its Chapters list, whether
- * the list is open or not. */
+/** Locates all chapter buttons in the open book's chapter popover. */
 const chaptersOf = (page) => page.locator('nav.contents button.chapter');
 
-/** Opens the Chapters list of the book shown, if it is not open. */
+/** Opens the Chapters popover if it is currently hidden. */
 async function openChapters(page) {
   const button = page.getByRole('button', { name: 'Chapters', exact: true });
   if (await button.getAttribute('aria-expanded') !== 'true') {
@@ -404,7 +392,7 @@ async function openChapters(page) {
   await page.locator('nav.contents').waitFor();
 }
 
-/** Opens book `bookId` in the library. */
+/** Opens book `bookId` directly in the library page. */
 async function openBookWithId(bookId) {
   const page = await libraryPage();
   await page.goto(`chrome-extension://${id}/library.html?book=${bookId}`);
@@ -412,7 +400,7 @@ async function openBookWithId(bookId) {
   return page;
 }
 
-/** Opens the book whose title starts with `title` in the library. */
+/** Reloads the library and opens the first book matching `title`. */
 async function openBook(title) {
   const page = await libraryPage();
   await page.reload();
@@ -422,9 +410,9 @@ async function openBook(title) {
   return page;
 }
 
-test('the first time, with no book yet, the library says how to make one, and Settings opens from it, at any of its panes', async () => {
+test('empty library explains how to create a book and opens Settings across tabs', async () => {
   const page = await libraryPage();
-  await page.getByText('Make a book from the ReadKnit button in the toolbar, on the page of a site you want to read.').waitFor();
+  await page.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
   await settings.getByRole('checkbox', { name: 'Check sources for new pages' }).waitFor();
@@ -436,7 +424,7 @@ test('the first time, with no book yet, the library says how to make one, and Se
   await page.close();
 });
 
-test('New Book says how a book is made the first time, and reads the page once that is agreed to; how many downloads run at a time is set there, and kept', async () => {
+test('New Book shows first-use consent before scanning the page and persists the concurrent download limit', async () => {
   const tab = await tabShowing(`${base}/book/news.html`);
   let popup = await context.newPage();
   watched(popup, 'popup');
@@ -446,12 +434,12 @@ test('New Book says how a book is made the first time, and reads the page once t
     return (await chrome.tabs.query({ url: address }))[0].id;
   }, tab.url());
   await popup.goto(`chrome-extension://${id}/popup.html?tab=${tabId}`);
-  await popup.getByRole('heading', { name: 'How ReadKnit makes a book' }).waitFor();
-  await popup.getByText('Nothing of them, of you or of what you read is sent to ReadKnit or to anyone else.').waitFor();
+  await popup.getByRole('heading', { name: 'How ReadKnit works' }).waitFor();
+  await popup.getByText('Nothing about you, your browsing, or your books is sent to ReadKnit or any third party.').waitFor();
   assert.equal(await popup.locator('.popup-body .page-line').count(), 0);
   await popup.getByRole('button', { name: 'Agree and Continue' }).click();
   await popup.locator('.popup-body .page-line').waitFor();
-  const atATime = popup.getByLabel('Downloads at once');
+  const atATime = popup.getByLabel('Concurrent downloads');
   assert.equal(await atATime.inputValue(), '6');
   await atATime.fill('2');
   await atATime.blur();
@@ -459,31 +447,45 @@ test('New Book says how a book is made the first time, and reads the page once t
 
   // The agreement is requested only once, and the number is kept as the user left it.
   popup = await popupOver(tab);
-  assert.equal(await popup.getByRole('heading', { name: 'How ReadKnit makes a book' }).count(), 0);
-  assert.equal(await popup.getByLabel('Downloads at once').inputValue(), '2');
-  await popup.getByLabel('Downloads at once').fill('6');
-  await popup.getByLabel('Downloads at once').blur();
+  assert.equal(await popup.getByRole('heading', { name: 'How ReadKnit works' }).count(), 0);
+  assert.equal(await popup.getByLabel('Concurrent downloads').inputValue(), '2');
+  await popup.getByLabel('Concurrent downloads').fill('6');
+  await popup.getByLabel('Concurrent downloads').blur();
   await popup.close();
   await tab.close();
 });
 
-test('a page\'s feed and the site\'s sitemap become tables of contents', async () => {
+test('discovers RSS feeds and site sitemaps as candidate tables of contents', async () => {
   const tab = await tabShowing(`${base}/book/news.html`);
   const popup = await popupOver(tab);
   const options = popup.locator('select.candidates option');
   await options.filter({ hasText: 'Sitemap' }).waitFor({ state: 'attached', timeout: 30_000 });
   await options.filter({ hasText: 'Feed' }).waitFor({ state: 'attached' });
   // The sitemap is narrowed to the pages under the page's folder. The feed's entries are unchanged.
-  assert.match(await options.filter({ hasText: 'Sitemap' }).textContent(), /8 pages$/);
-  assert.match(await options.filter({ hasText: 'Feed' }).textContent(), /3 pages$/);
+  const sitemapText = await options.filter({ hasText: 'Sitemap' }).textContent();
+  const feedText = await options.filter({ hasText: 'Feed' }).textContent();
+  assert.match(sitemapText, /^Sitemap · pages under \/book\/ · 8 pages$/);
+  assert.match(feedText, /^Feed · .+ · 3 pages$/);
+  assert.doesNotMatch(feedText, /Feed · Feed:/);
   await popup.close();
   await tab.close();
 });
 
-test('the page\'s table of contents is crawled into a book titled as its first page, side by side, with the popup closed and no tab or window opened', async () => {
+test('renders unlabeled in-page link lists without duplicating the source label', async () => {
+  const tab = await tabShowing(`${base}/unlabeled.html`);
+  const popup = await popupOver(tab);
+  const option = popup.locator('select.candidates option').first();
+  await option.waitFor({ state: 'attached', timeout: 30_000 });
+  const text = await option.textContent();
+  assert.equal(text, 'Links on this page · 3 pages');
+  await popup.close();
+  await tab.close();
+});
+
+test('crawls a discovered table of contents in parallel without opening tabs or windows and titles the book after its first chapter', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?crawl`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing', '4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   // The book starts with its first chapter, dragged above the page that lists the chapters.
   await putFirst(popup, '4.1. What Is a Tally?');
@@ -498,15 +500,14 @@ test('the page\'s table of contents is crawled into a book titled as its first p
 
   const book = await openBook('What Is a Tally?');
   await chaptersOf(book).nth(4).waitFor({ state: 'attached' });
-  // The four pages kept from the pages the page lists, and the page itself.
+  // The four selected chapters plus the TOC page itself.
   assert.equal(await chaptersOf(book).count(), 5);
   crawled = await book.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books[0].id);
-  // Only the pages the test opened and the library page exist. The fetch opened no page or window.
+  // Verify no extra browser tabs or windows were opened during fetching.
   assert.equal(context.pages().length, pages);
   assert.equal(await book.evaluate(async () => (await chrome.windows.getAll()).length), windows);
   assert.ok(load.most > 1, `${load.most} request at a time`);
-  // The title comes from the first page, as the fetch read it: that page was
-  // requested no more often than the others.
+  // The book title comes from the first chapter without fetching it twice.
   assert.equal(await book.locator('.book-row.selected').first().getAttribute('title'), 'What Is a Tally? - The Tally Handbook');
   const asked = CRAWLED_PAGES.map(timesAsked);
   assert.ok(asked[0] > 0 && asked.every((times) => times === asked[0]), `asked for ${asked} times`);
@@ -520,27 +521,27 @@ test('the page\'s table of contents is crawled into a book titled as its first p
   await tab.close();
 });
 
-test('the library is read while a fetch downloads, and a fetch cancelled stops at once and makes no book', async () => {
+test('library stays readable while fetching, and canceling a fetch stops immediately without creating a book', async () => {
   // A page that takes a long time to arrive, as on a slow network.
   const slow = '/book/ch04-03-windows.html';
   const tab = await tabShowing(`${base}${slow}?cancel`);
   const popup = await popupOver(tab);
-  // Make it slow only for the fetch, after the popup has searched it for tables of contents.
-  await popup.getByText('Looking for the pages this page leads to…').waitFor({ state: 'detached', timeout: 30_000 });
+  // Delay the page only during the fetch (after TOC discovery finishes).
+  await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   slower.set(slow, 20_000);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.locator('progress').waitFor();
 
-  // Meanwhile a book of the library opens, with its chapters and its preview.
+  // Meanwhile, open an existing library book and verify its chapters and preview load.
   const book = await openBookWithId(crawled);
   await book.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor({ timeout: 5_000 });
   await book.locator('#sidebar .book-row').first().waitFor({ timeout: 5_000 });
   const books = await book.locator('#sidebar .book-row').count();
   assert.equal(await fetch.locator('progress').count(), 1, 'the fetch is still under way');
 
-  // The fetch is cancelled without waiting for the page, which takes four times as long as this timeout.
+  // The fetch is canceled without waiting for the page, which takes four times as long as this timeout.
   await fetch.getByRole('button', { name: 'Cancel' }).click();
-  await fetch.getByText('Cancelled: no book was made').waitFor({ timeout: 5_000 });
+  await fetch.getByText('Canceled — no book was created.').waitFor({ timeout: 5_000 });
   slower.clear();
   await book.reload();
   await book.locator('#sidebar .book-row').first().waitFor();
@@ -548,28 +549,27 @@ test('the library is read while a fetch downloads, and a fetch cancelled stops a
 
   // The next fetch runs normally.
   const next = await started(popup, await thisPageAlone(popup));
-  await next.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await next.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await popup.close();
   await tab.close();
 });
 
-test('a new book is in the library while it is fetched, as far as it is read, the pages not read yet marked so, and whole once it is done', async () => {
+test('new book appears progressively in the library with unread chapters marked pending until complete', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?so-far`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
   await keepOnly(popup, ['4.2. Counting and Borrowing', '4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   // The last page takes a long time to arrive.
   slower.set('/book/ch08-02-labels.html', 15_000);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 4 Pages' }));
-  await fetch.getByText('You can start reading what is already stored while the rest downloads.').waitFor({ timeout: 30_000 });
+  await fetch.getByText('You can start reading stored chapters while the rest download.').waitFor({ timeout: 30_000 });
   const bookId = await popup.evaluate(async () => {
     const { refetches } = (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value;
     return Number(Object.entries(refetches).find(([, fetch]) => fetch.first && fetch.isWorking)[0]);
   });
 
   const book = await openBookWithId(bookId);
-  // The book has the pages read so far. The page not read yet is marked as
-  // pending, not as failed. The book's row shows the fetch's progress.
+  // Progressive snapshot: downloaded chapters are present, unread pages are marked pending, and progress shows in the sidebar.
   await book.locator('nav.contents button.chapter.pending', { hasText: 'Storing Labels' }).waitFor({ state: 'attached', timeout: 30_000 });
   assert.equal(await chaptersOf(book).count(), 4);
   assert.equal(await book.locator('nav.contents button.chapter.failed').count(), 0);
@@ -579,7 +579,7 @@ test('a new book is in the library while it is fetched, as far as it is read, th
   assert.equal(await fetch.locator('progress').count(), 1, 'the fetch is still under way');
 
   // When the fetch is done, the book has every page, and its row no longer shows the fetch.
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   slower.clear();
   await book.locator('nav.contents button.chapter.pending').waitFor({ state: 'detached', timeout: 30_000 });
   assert.equal(await chaptersOf(book).count(), 4);
@@ -591,18 +591,18 @@ test('a new book is in the library while it is fetched, as far as it is read, th
   await tab.close();
 });
 
-test('a link chosen that cannot be read stands in the book as a chapter, marked, saying why', async () => {
+test('unreachable selected link appears as a failed chapter showing the HTTP error reason', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?failed`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
   // The server has no page 1.1.
   await keepOnly(popup, ['4.1. What Is a Tally?', '1.1. Installation']);
   await putFirst(popup, '1.1. Installation');
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
-  await fetch.getByText('1 could not be downloaded').waitFor();
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('1 item couldn\'t be downloaded').waitFor();
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const failed = book.locator('nav.contents button.chapter.failed');
   await failed.waitFor({ state: 'attached' });
@@ -610,7 +610,7 @@ test('a link chosen that cannot be read stands in the book as a chapter, marked,
   assert.match(await failed.textContent(), /Installation/);
   // The title comes from the first page that was read, although the page that failed comes first.
   assert.equal(await book.locator('.book-row.selected').first().getAttribute('title'), 'The Tally Handbook');
-  assert.match(await failed.getAttribute('title'), /^Couldn't be read: HTTP error with code 404 for .*ch01-01-installation\.html/);
+  assert.match(await failed.getAttribute('title'), /^Failed to download: HTTP error with code 404 for .*ch01-01-installation\.html/);
   const warning = book.locator('.status-lines p.warning', { hasText: '1 page couldn\'t be read' });
   await warning.waitFor();
   await openChapters(book);
@@ -625,23 +625,23 @@ test('a link chosen that cannot be read stands in the book as a chapter, marked,
   await tab.close();
 });
 
-test('a page chosen with nothing readable in it stands in the book as a chapter, marked, saying why', async () => {
+test('page with no readable content appears as a failed chapter explaining why', async () => {
   const tab = await tabShowing(`${base}/book/ch04-03-windows.html?shell`);
   const popup = await popupOver(tab);
   // Add the page with nothing readable above the page itself.
   await thisPageAlone(popup);
   const adding = await addingBeside(popup, 'This page', 'above');
-  await adding.getByLabel('Addresses of the pages to add').fill(`${base}/book/shell.html`);
-  await adding.getByLabel('Addresses of the pages to add').press('Enter');
+  await adding.getByLabel('Page URLs to add').fill(`${base}/book/shell.html`);
+  await adding.getByLabel('Page URLs to add').press('Enter');
   await rowOf(popup, `${base}/book/shell.html`).locator('input:checked').waitFor();
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const failed = book.locator('nav.contents button.chapter.failed');
   await failed.waitFor({ state: 'attached' });
-  assert.match(await failed.getAttribute('title'), /^Couldn't be read: No readable content was found on the page\n.*shell\.html$/);
+  assert.match(await failed.getAttribute('title'), /^Failed to download: No readable content was found on the page\n.*shell\.html$/);
   await book.locator('.status-lines p.warning', { hasText: '1 page couldn\'t be read' }).waitFor();
   await openChapters(book);
   await failed.click();
@@ -651,7 +651,7 @@ test('a page chosen with nothing readable in it stands in the book as a chapter,
   await tab.close();
 });
 
-test('a link in a chapter leads to its place in the book, in the preview, and Back and Forward go over what was read', async () => {
+test('chapter anchor and cross-chapter links navigate within the preview and integrate with Back/Forward history', async () => {
   const book = await openBookWithId(crawled);
   const preview = () => book.frames().find((frame) => frame.url() === 'about:srcdoc');
   const scrolled = () => preview().evaluate(() => window.scrollY);
@@ -663,13 +663,13 @@ test('a link in a chapter leads to its place in the book, in the preview, and Ba
   await openChapters(book);
   await chaptersOf(book).filter({ hasText: 'Counting and Borrowing' }).click();
   await book.frameLocator('iframe.preview').getByText('The Borrow Rules').first().waitFor();
-  // A link to a place in the chapter shows the chapter at that place, in the library.
+  // Clicking an internal anchor scrolls to it inside the preview.
   await preview().locator('a[href="#the-borrow-rules"]').first().click();
   await book.waitForFunction(() => document.querySelector('iframe.preview').contentWindow.scrollY > 0);
   const atTheRules = await scrolled();
   assert.equal(preview().url(), 'about:srcdoc');
   assert.equal(await book.locator('#sidebar').count(), 1);
-  // A link to another chapter opens that chapter at the linked place.
+  // Clicking a cross-chapter link opens the target chapter at its anchor.
   await preview().getByText('a tally owns its counts').click();
   await selected.filter({ hasText: 'What Is a Tally?' }).waitFor({ state: 'attached' });
   await book.waitForFunction(() => document.querySelector('iframe.preview').contentDocument.getElementById('a-tally-owns-its-counts'));
@@ -696,13 +696,13 @@ test('a link in a chapter leads to its place in the book, in the preview, and Ba
   assert.ok(await back.isEnabled());
 });
 
-test('the library\'s search finds the chapters that say what is asked, and opens one where it says it', async () => {
+test('library search finds matching chapters and highlights matches when opened', async () => {
   const book = await openBookWithId(crawled);
   const search = book.locator('#sidebar input.search-field');
   const sidebar = book.locator('#sidebar');
   const first = await book.locator('nav.contents button.chapter.selected').textContent();
   await search.fill('bo');
-  await sidebar.getByText('Type three letters or more.').waitFor();
+  await sidebar.getByText('Type a word of at least three characters.').waitFor();
   await search.fill('borrow RULES');
   const hit = sidebar.locator('button.search-hit', { hasText: 'Counting and Borrowing' }).first();
   await hit.waitFor();
@@ -718,7 +718,7 @@ test('the library\'s search finds the chapters that say what is asked, and opens
   await screenshot(book, 'found');
   // A query with no match, then the list of books again.
   await search.fill('no such words anywhere');
-  await sidebar.getByText('No chapter says “no such words anywhere”.').waitFor();
+  await sidebar.getByText('No chapters match “no such words anywhere”.').waitFor();
   await search.press('Escape');
   await sidebar.locator('.book-row').first().waitFor();
   await sidebar.getByRole('button', { name: 'Sort by date added' }).waitFor();
@@ -727,13 +727,13 @@ test('the library\'s search finds the chapters that say what is asked, and opens
   await book.locator('nav.contents button.chapter.selected', { hasText: first }).waitFor({ state: 'attached' });
 });
 
-test('a chapter whose page says when it was published says so, in the one line under its title: its day, how long it takes to read, and Source, a link to its page', async () => {
+test('chapter preview renders publication date, estimated reading time, and Source link on a single byline', async () => {
   const tab = await tabShowing(`${base}/book/news.html?published`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const byline = book.frameLocator('iframe.preview').locator('.readknit-byline');
   const published = byline.locator('.published');
@@ -748,24 +748,23 @@ test('a chapter whose page says when it was published says so, in the one line u
   await tab.close();
 });
 
-test('links picked in the page are added to the list where they were asked for, those it has already checked where they are, and fetch', async () => {
+test('Pick in Page inserts new links, checks existing links in place without duplicates, and reports monotonic fetch progress', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?pick`);
   let popup = await popupOver(tab);
   await thisPageAlone(popup);
   const listed = await popup.locator('label.entry').count();
   const adding = await addingBeside(popup, 'This page', 'below');
   await adding.getByRole('button', { name: 'Pick in Page' }).click();
-  await tab.getByText('Click the part of the page that links to the pages you want to add.').waitFor();
+  await tab.getByText('Click the section of the page containing the links you want to add.').waitFor();
   await tab.locator('ol.chapter').first().dispatchEvent('click');
-  await tab.getByText(/pages picked\. Open ReadKnit again to see them in the list\./).waitFor();
+  await tab.getByText(/pages picked\. Reopen ReadKnit to review them in the list\./).waitFor();
   await screenshot(tab, 'picking');
   if (!popup.isClosed()) {
     await popup.close();
   }
 
   popup = await popupOver(tab);
-  // Every entry of the contents (chapters and their sections) was already in
-  // the list. None is duplicated, each is checked, and the adding row is closed.
+  // Every TOC entry was already listed: no duplicates added, all checked in place, and the add row closes.
   await popup.locator('.outline-bar', { hasText: /^27 of / }).waitFor();
   assert.equal(await popup.locator('label.entry').count(), listed);
   assert.equal(await popup.locator('.adding').count(), 0);
@@ -787,12 +786,11 @@ test('links picked in the page are added to the list where they were asked for, 
       }
     }).observe(document.body, { subtree: true, childList: true });
   });
-  // Slow answers, as on a slow network. The second page is slower than the
-  // first, so that the fetch's progress can be observed.
+  // Simulate slow responses so progressive fetch states can be observed.
   pace.ms = 250;
   slower.set('/book/ch04-02-counting-and-borrowing.html', 1500);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   pace.ms = 40;
   slower.clear();
   assert.equal(await fetch.locator('p.warning').count(), 0);
@@ -809,10 +807,10 @@ test('links picked in the page are added to the list where they were asked for, 
   await tab.close();
 });
 
-test('a fetch under way is named after its first page as the table of contents lists it, and after its book once it is in the library, over any tab', async () => {
+test('in-progress fetch shows its first-page title across tabs and updates to the saved book title when complete', async () => {
   const contents = await tabShowing(`${base}/book/toc.html?under-way`);
   let popup = await popupOver(contents);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
   await keepOnly(popup, ['4.2. Counting and Borrowing']);
   await putFirst(popup, '4.2. Counting and Borrowing');
   pace.ms = 600;
@@ -821,7 +819,7 @@ test('a fetch under way is named after its first page as the table of contents l
   await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
   await popup.close();
 
-  // In another tab, the popup lists the fetch too, separately from that page's own tables of contents.
+  // From another tab, the popup still tracks the active fetch independently of that tab's own TOC discovery.
   const other = await tabShowing(`${base}/book/news.html?under-way`);
   popup = await popupOver(other);
   const item = popup.locator('.fetch-item').first();
@@ -833,21 +831,21 @@ test('a fetch under way is named after its first page as the table of contents l
   await screenshot(popup, 'fetches');
   pace.ms = 40;
   slower.clear();
-  await item.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await item.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   assert.equal(await item.locator('.fetch-title').textContent(), 'Counting and Borrowing - The Tally Handbook');
   await popup.close();
   await contents.close();
   await other.close();
 });
 
-test('a page its script fills in is read once the script has, with the user\'s session, though the site forbids frames', async () => {
+test('captures script-rendered content with user cookies even when the site sends frame-blocking headers', async () => {
   await context.addCookies([{ name: 'session', value: 'signed-in', url: base, sameSite: 'Strict' }]);
   const tab = await tabShowing(`${base}/private/filled.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const preview = book.frameLocator('iframe.preview');
   await preview.getByText('This paragraph is written by the page\'s script').waitFor({ timeout: 30_000 });
@@ -857,19 +855,19 @@ test('a page its script fills in is read once the script has, with the user\'s s
   await tab.close();
 });
 
-test('a page behind a sign-in comes with the user\'s session', async () => {
+test('fetches authenticated pages using the browser session cookies', async () => {
   await context.addCookies([{ name: 'session', value: 'signed-in', url: base, sameSite: 'Strict' }]);
   const tab = await tabShowing(`${base}/private/ch04-03-windows.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await popup.close();
   const book = await openBook('The Window Type');
   await chaptersOf(book).filter({ hasText: 'The Window Type' }).waitFor({ state: 'attached' });
   await tab.close();
 });
 
-test('the popup\'s Library button brings forward the library already open, and opens no other', async () => {
+test('popup Library button focuses an existing library tab without opening a duplicate', async () => {
   const page = await libraryPage();
   const tab = await tabShowing(`${base}/book/ch04-03-windows.html?library`);
   const popup = await popupOver(tab);
@@ -884,14 +882,14 @@ test('the popup\'s Library button brings forward the library already open, and o
   await tab.close();
 });
 
-test('an image that failed for a reason of the moment is kept missing, and fetched with Retry Missing', async () => {
+test('temporarily unavailable image is recorded as missing and recovered via Retry Missing', async () => {
   unavailable.add('/book/img/tally04-01.svg');
   const tab = await tabShowing(`${base}/book/ch04-01-what-is-a-tally.html?retry`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const missing = book.locator('.status-lines p.warning', { hasText: '1 image didn\'t download' });
   await missing.waitFor();
@@ -899,8 +897,8 @@ test('an image that failed for a reason of the moment is kept missing, and fetch
   slower.set('/book/img/tally04-01.svg', 1000);
   await missing.getByRole('button', { name: 'Retry Missing' }).click();
   // Only the image is requested, and counted.
-  await book.getByText('Fetching what was missing: 0 of 1 images').waitFor();
-  const fetched = book.locator('.status-lines p.ok', { hasText: 'Fetched what was missing' });
+  await book.getByText('Retrying missing items: 0 of 1 images').waitFor();
+  const fetched = book.locator('.status-lines p.ok', { hasText: 'Downloaded missing items.' });
   await fetched.waitFor({ timeout: 30_000 });
   slower.clear();
   assert.equal(await book.locator('.status-lines p.warning').count(), 0);
@@ -912,47 +910,47 @@ test('an image that failed for a reason of the moment is kept missing, and fetch
   await tab.close();
 });
 
-test('a book made of pages kept from a table of contents is fetched again the same way, in its place', async () => {
+test('Refetch re-crawls a TOC book in place while keeping excluded pages out', async () => {
   const book = await openBookWithId(crawled);
   await chaptersOf(book).nth(4).waitFor({ state: 'attached' });
   const chapters = await chaptersOf(book).allTextContents();
   const books = await book.locator('#sidebar .book-row').count();
   requests.clear();
   await book.getByRole('button', { name: 'Refetch', exact: true }).click();
-  // The table of contents is found again in its page, then its pages are counted as they arrive.
-  await book.getByText(`Finding the pages again at ${base}/book/toc.html?crawl`).waitFor();
-  await book.getByText(/Fetching again: \d of 5 pages/).waitFor({ timeout: 30_000 });
-  await book.getByText('Fetched again from the source').waitFor({ timeout: 60_000 });
+  // Rediscovers the TOC from the source page, then fetches the selected pages.
+  await book.getByText(`Refetching: scanning ${base}/book/toc.html?crawl for pages…`).waitFor();
+  await book.getByText(/Refetching: \d of 5 pages/).waitFor({ timeout: 30_000 });
+  await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
   // Only the kept pages are requested. The excluded ones stay excluded.
   assert.deepEqual(chaptersAsked(), CRAWLED_PAGES);
   assert.deepEqual(await chaptersOf(book).allTextContents(), chapters);
   assert.equal(await book.locator('#sidebar .book-row').count(), books);
 });
 
-test('a book of a few pages of a list is fetched again as the page and those pages, in its place', async () => {
+test('Refetch updates an explicit link-list book in place', async () => {
   const book = await openBookWithId(picked);
   await chaptersOf(book).nth(2).waitFor({ state: 'attached' });
   const books = await book.locator('#sidebar .book-row').count();
   requests.clear();
   await book.getByRole('button', { name: 'Refetch', exact: true }).click();
-  await book.getByText('Fetched again from the source').waitFor({ timeout: 60_000 });
+  await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
   // Only the two pages kept from the list are requested.
   assert.deepEqual(chaptersAsked(), CRAWLED_PAGES.slice(0, 2));
   assert.equal(await chaptersOf(book).count(), 3);
   assert.equal(await book.locator('#sidebar .book-row').count(), books);
 });
 
-test('a book whose page does not come says why it was not fetched again, and stays as it was', async () => {
+test('failed Refetch reports the HTTP error and leaves the existing book intact', async () => {
   const book = await openBookWithId(picked);
   await chaptersOf(book).nth(1).waitFor({ state: 'attached' });
   unavailable.add('/book/toc.html');
   await book.getByRole('button', { name: 'Refetch', exact: true }).click();
-  await book.getByText(/Couldn't fetch again: .* 503 .*toc\.html/).waitFor({ timeout: 30_000 });
+  await book.getByText(/Couldn't refetch book: .* 503 .*toc\.html/).waitFor({ timeout: 30_000 });
   unavailable.clear();
   assert.equal(await chaptersOf(book).count(), 3);
 });
 
-test('the preview follows dark mode: the chapter\'s light text on a dark page', async () => {
+test('chapter preview adapts to dark color scheme with light text on a dark background', async () => {
   const book = await openBookWithId(crawled);
   await book.emulateMedia({ colorScheme: 'dark' });
   const preview = book.frameLocator('iframe.preview');
@@ -968,7 +966,7 @@ test('the preview follows dark mode: the chapter\'s light text on a dark page', 
   await book.emulateMedia({ colorScheme: 'light' });
 });
 
-test('the reading tools open in a bar of their own under the book\'s, each setting named, and set the preview\'s theme, font, width and text size from capsules of buttons of one size, kept; their button closes them again', async () => {
+test('Reading Tools open below the toolbar, persist theme/font/width/size across reloads, and toggle closed', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
@@ -981,7 +979,7 @@ test('the reading tools open in a bar of their own under the book\'s, each setti
   assert.ok(toolsBox.y >= barBox.y + barBox.height, JSON.stringify({ toolsBox, barBox }));
   assert.deepEqual(await tools.locator('.tool-label').allTextContents(), ['Theme', 'Font', 'Width', 'Size']);
   assert.deepEqual(await tools.locator('.tool-set').first().getByRole('button').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label'))),
-    ['Light', 'Paper', 'Sepia', 'Dusk', 'Dark', 'Match the System']);
+    ['Light', 'Paper', 'Sepia', 'Dusk', 'Dark', 'Match System']);
   await tools.getByRole('button', { name: 'Sepia' }).click();
   await tools.getByRole('button', { name: 'Serif', exact: true }).click();
   await tools.getByRole('button', { name: 'Narrow column' }).click();
@@ -1022,11 +1020,9 @@ test('the reading tools open in a bar of their own under the book\'s, each setti
   await book.evaluate(() => localStorage.removeItem('readingTools'));
 });
 
-/** Installs fake Chrome voices, as `chrome.tts` reports them. One of them
- * is an online voice. Chrome's own natural voices are added once
- * `naturalVoicesOn()` is called (Reading mode was opened). The fake also
- * records what the voices are asked to say: `spoken` contains what was
- * said, and `finishSaying()` ends the current utterance, as a voice does. */
+/** Installs a mock `chrome.tts` API with local and remote voices, plus
+ * `naturalVoicesOn()` to simulate Chrome unlocking local natural voices, and
+ * `spoken`/`finishSaying()` helpers to drive utterance progression. */
 function fakeVoices() {
   const voices = [
     { voiceName: 'Samantha', lang: 'en-US', remote: false },
@@ -1063,7 +1059,7 @@ function fakeVoices() {
   Object.defineProperty(navigator, 'userAgentData', { value: { brands: [{ brand: 'Google Chrome', version: '143' }] }, configurable: true });
 }
 
-test('Speak reads the chapter aloud from where the reader is, a sentence at a time, with the best of the computer\'s own voices, Chrome\'s natural ones first once Reading mode turns them on, its paragraph marked; it pauses, goes a paragraph on, speeds up, and reads the next chapter once this one is read', async () => {
+test('Speak reads chapters sentence-by-sentence with local voices, prioritizes Chrome natural voices, supports pause/skip/speed, and advances chapters', async () => {
   const page = await context.newPage();
   watched(page, 'speaking page');
   await page.setViewportSize({ width: 1280, height: 500 });
@@ -1083,7 +1079,7 @@ test('Speak reads the chapter aloud from where the reader is, a sentence at a ti
   // Only the computer's local voices are offered, in Chrome's order, with a note on where Chrome's natural voices come from.
   const voice = bar.getByRole('combobox', { name: 'Voice' });
   assert.deepEqual(await voice.locator('option').allTextContents(), ['Samantha (en-US)', 'Daniel (en-GB)']);
-  assert.equal(await voice.locator('optgroup').getAttribute('label'), 'Chrome\'s natural voices: open any page in Reading mode once');
+  assert.equal(await voice.locator('optgroup').getAttribute('label'), 'Chrome natural voices: open any page in Reading mode once to enable');
   // Reading starts from the first paragraph in view, which is marked.
   assert.deepEqual(await said(), { text: 'Moving a Tally', voice: 'Samantha', rate: 1 });
   assert.equal(await marked(), 'Moving a Tally');
@@ -1137,7 +1133,7 @@ test('Speak reads the chapter aloud from where the reader is, a sentence at a ti
   await page.close();
 });
 
-test('the book\'s bar holds Back and Forward, then Refetch, the book\'s name in its middle, then Speak and the Reading Tools, then Settings alone, its icons in capsules of one size; the library\'s toggle tops the library, and starts the bar once it is folded', async () => {
+test('book toolbar groups uniform icon capsules and relocates the sidebar toggle when collapsed', async () => {
   const book = await openBookWithId(crawled);
   const bar = book.locator('.book-toolbar');
   const sidebar = book.locator('#sidebar');
@@ -1150,27 +1146,27 @@ test('the book\'s bar holds Back and Forward, then Refetch, the book\'s name in 
     assert.doesNotMatch(await button.textContent(), /\S/, `${name} shows an icon alone`);
     assert.ok((await button.getAttribute('title')).startsWith(name), `${name} is named on hover`);
   }
-  // Every icon of the toolbar, and the library's toggle, is in a capsule, and all have the same size.
+  // All toolbar icons and the sidebar toggle use uniform-size capsules.
   const buttons = book.locator('.toolbar-start .tool-group button, .toolbar-end > .tool-group button, #sidebar .brand button');
   assert.ok(await buttons.evaluateAll((all) => all.every((button) => button.parentElement.matches('.tool-group'))));
   const sizes = await buttons.evaluateAll((all) => all.map((button) => `${button.offsetWidth}×${button.offsetHeight}`));
   assert.equal(new Set(sizes).size, 1, sizes.join(', '));
 
   // When the library is collapsed, the toggle is at the start of the toolbar, and the library stays collapsed until it is shown again.
-  await sidebar.locator('.brand').getByRole('button', { name: 'Fold the library' }).click();
+  await sidebar.locator('.brand').getByRole('button', { name: 'Hide sidebar' }).click();
   await sidebar.waitFor({ state: 'hidden' });
-  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Show the library'], ['Back', 'Forward'], ['Refetch']]);
+  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Show sidebar'], ['Back', 'Forward'], ['Refetch']]);
   await screenshot(book, 'library-folded');
   await book.reload();
   await chaptersOf(book).first().waitFor({ state: 'attached' });
   assert.ok(await sidebar.isHidden());
-  await bar.getByRole('button', { name: 'Show the library' }).click();
+  await bar.getByRole('button', { name: 'Show sidebar' }).click();
   await sidebar.locator('.book-row').first().waitFor();
-  await sidebar.locator('.brand').getByRole('button', { name: 'Fold the library' }).waitFor();
+  await sidebar.locator('.brand').getByRole('button', { name: 'Hide sidebar' }).waitFor();
   assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward'], ['Refetch']]);
 });
 
-test('the foot under the preview holds the chapters\' button, which says the one shown, with which of them it is beside it; the chapters open over it, whole rows that scroll in a short window, the one shown marked; choosing one opens it, and Escape or a click in the preview closes them; a line along the foot grows as the chapter is scrolled', async () => {
+test('chapter footer displays active chapter, position, and scroll progress; chapter popover scrolls, navigates, and closes on Escape or outside click', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
@@ -1214,13 +1210,9 @@ test('the foot under the preview holds the chapters\' button, which says the one
   await contents.waitFor({ state: 'hidden' });
 });
 
-/** Returns where the book screen reports that the export started at
- * `started` was saved (the message matches `named`), and what the browser
- * downloaded for it. Fails with the book screen's message when the export
- * failed. The message is shown in the status area under the toolbar,
- * whichever book is shown. Playwright stores the browser's downloads in
- * its own folder under its own names. The files are therefore read from
- * there, and nothing is written to the user's downloads folder. */
+/** Waits for an export status banner matching `named` after `started` and
+ * verifies the completed Chrome download inside Playwright's isolated artifact
+ * folder (never writing to the user's real Downloads folder). */
 async function downloadsSince(book, started, named) {
   const message = book.locator('.task-lines p.ok', { hasText: named });
   const failed = book.locator('.task-lines p.error', { hasText: 'Couldn\'t export' });
@@ -1228,7 +1220,7 @@ async function downloadsSince(book, started, named) {
   if (await failed.count()) {
     assert.fail(await failed.textContent());
   }
-  const path = (await message.locator('.task-says').textContent()).replace('Saved to your downloads: ', '');
+  const path = (await message.locator('.task-says').textContent()).replace('Saved to Downloads: ', '');
   // The download that the line reports, once Chrome has completed it.
   const complete = await book.waitForFunction(async (after) => {
     const found = await chrome.downloads.search({ startedAfter: after, state: 'complete' });
@@ -1241,13 +1233,12 @@ async function downloadsSince(book, started, named) {
   return { path, items };
 }
 
-/** Exports the book shown with Export's last selection. Returns the result
- * of `downloadsSince` for it. */
+/** Exports the active book using the last saved format selection. */
 async function exported(book, named) {
   return exportedFrom(await exportOptions(book), named);
 }
 
-/** Opens Export's dialog from the cover of the book shown, in its row, and returns it. */
+/** Opens the Export dialog from the active book's cover hover button. */
 async function exportOptions(book) {
   await book.locator('#sidebar .book-row.selected button.thumb-export').click();
   const sheet = book.locator('dialog.export-sheet');
@@ -1255,15 +1246,14 @@ async function exportOptions(book) {
   return sheet;
 }
 
-/** Exports the selection in `sheet`, Export's dialog, for the book shown.
- * Returns the result of `downloadsSince` for it. */
+/** Triggers export from open dialog `sheet` and awaits the saved download. */
 async function exportedFrom(sheet, named) {
   const started = new Date().toISOString();
   await sheet.locator('.sheet-actions button.primary').click();
   return downloadsSince(sheet.page(), started, named);
 }
 
-test('Export, on the cover of a book\'s row, asks for the formats in the middle of the window, as last chosen, in one list that scrolls, which a click outside closes, exporting nothing; it exports a valid EPUB, and every format as one .zip', async () => {
+test('Export modal centers over the library, closes on backdrop click, exports a valid EPUB, and bundles all formats into one .zip', async () => {
   const book = await openBookWithId(crawled);
   const exportButton = book.locator('#sidebar .book-row.selected button.thumb-export');
   assert.equal(await exportButton.getAttribute('aria-label'), `Export ${await book.locator('#sidebar .book-row.selected').getAttribute('title')}`);
@@ -1291,7 +1281,7 @@ test('Export, on the cover of a book\'s row, asks for the formats in the middle 
   await sheet.waitFor({ state: 'detached' });
   await exportButton.click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).click();
-  const epub = await downloadsSince(book, startedEpub, /Saved to your downloads: .*\.epub/);
+  const epub = await downloadsSince(book, startedEpub, /Saved to Downloads: .*\.epub/);
   assert.equal(epub.items.length, 1);
 
   // EPUBCheck requires a file named as an EPUB, and exits with an error on any finding.
@@ -1311,7 +1301,7 @@ test('Export, on the cover of a book\'s row, asks for the formats in the middle 
   assert.ok(await sheet.getByRole('checkbox', { name: 'EPUB (.epub)', exact: true }).isChecked());
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).check();
   await screenshot(book, 'export-all-formats');
-  const allZip = await exportedFrom(sheet, /Saved to your downloads: .*-all-formats\.zip/);
+  const allZip = await exportedFrom(sheet, /Saved to Downloads: .*-all-formats\.zip/);
   assert.equal(allZip.items.length, 1);
   const said = await book.evaluate(() => window.workingLines);
   assert.ok(said.length && said.every((text) => /^Exporting .+…$/.test(text)), said.join(' | '));
@@ -1323,7 +1313,7 @@ test('Export, on the cover of a book\'s row, asks for the formats in the middle 
   assert.equal(zipBytes[1], 0x4b);
 });
 
-test('Embedding Chunks chosen in Export with a tokenizer to download: Export downloads it into OPFS once, then exports from the cache', async () => {
+test('Embedding Chunks downloads a custom tokenizer to OPFS once and reuses the cache on subsequent exports', async () => {
   const book = await openBookWithId(crawled);
   const tokUrl = `${base}/tokenizers/tally-wp.json`;
 
@@ -1331,11 +1321,11 @@ test('Embedding Chunks chosen in Export with a tokenizer to download: Export dow
   await settings.getByRole('checkbox', { name: 'Select All', exact: true }).uncheck();
   await settings.getByRole('checkbox', { name: 'Embedding Chunks (.chunks.jsonl)' }).check();
   await settings.locator('select.candidates').selectOption('__custom__');
-  await settings.getByLabel('Custom HuggingFace repository or URL').fill(tokUrl);
+  await settings.getByLabel('Custom Hugging Face repository or URL').fill(tokUrl);
   await settings.getByLabel('Max tokens').fill('96');
   await settings.getByLabel('Overlap tokens').fill('12');
   await screenshot(book, 'chunks-settings');
-  const first = await exportedFrom(settings, /Saved to your downloads: .*\.chunks\.jsonl/);
+  const first = await exportedFrom(settings, /Saved to Downloads: .*\.chunks\.jsonl/);
   assert.equal(timesAsked('/tokenizers/tally-wp.json'), 1);
   assert.equal(first.items.length, 1);
   const records = readFileSync(first.items[0].filename, 'utf8')
@@ -1347,17 +1337,17 @@ test('Embedding Chunks chosen in Export with a tokenizer to download: Export dow
   assert.ok(records.some((c) => Array.isArray(c.images) && c.images.length > 0 && c.text.includes(c.images[0].alt)));
 
   // Export again: the tokenizer comes from the OPFS cache, and nothing is downloaded.
-  const second = await exported(book, /Saved to your downloads: .*\.chunks\.jsonl/);
+  const second = await exported(book, /Saved to Downloads: .*\.chunks\.jsonl/);
   assert.equal(second.items.length, 1);
   assert.equal(timesAsked('/tokenizers/tally-wp.json'), 1);
 
   // Export shows the tokenizer as cached.
   await exportOptions(book);
-  await settings.locator('.tokenizer-details').getByText(/Cached in OPFS/).waitFor();
+  await settings.locator('.tokenizer-details').getByText(/Cached in browser storage/).waitFor();
   await settings.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('a tokenizer the chunks plugin can\'t count with is refused, downloaded or imported, saying why, and none is kept', async () => {
+test('rejects invalid downloaded or imported tokenizers with parser errors without caching them', async () => {
   const book = await openBookWithId(crawled);
   const settings = await exportOptions(book);
   await settings.getByRole('checkbox', { name: 'Select All', exact: true }).uncheck();
@@ -1365,7 +1355,7 @@ test('a tokenizer the chunks plugin can\'t count with is refused, downloaded or 
   const candidates = settings.locator('select.candidates');
   const offered = await candidates.locator('option').allTextContents();
   await candidates.selectOption('__custom__');
-  await settings.getByLabel('Custom HuggingFace repository or URL').fill(`${base}/tokenizers/no-model.json`);
+  await settings.getByLabel('Custom Hugging Face repository or URL').fill(`${base}/tokenizers/no-model.json`);
   await settings.getByRole('button', { name: 'Download & Verify' }).click();
   await settings.locator('.export-status.error').getByText('tokenizer.json is missing a `model` object').waitFor();
   assert.equal(timesAsked('/tokenizers/no-model.json'), 1);
@@ -1379,7 +1369,7 @@ test('a tokenizer the chunks plugin can\'t count with is refused, downloaded or 
   await settings.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('a tokenizer that can\'t be downloaded offers the approximate count in its place: in Export\'s choice, and after an Export that needed it', async () => {
+test('offers offline Approximate fallback when a tokenizer download fails in Export dialog or during export', async () => {
   const book = await openBookWithId(crawled);
   const gone = `${base}/tokenizers/gone.json`;
   const settings = book.locator('dialog.export-sheet');
@@ -1387,7 +1377,7 @@ test('a tokenizer that can\'t be downloaded offers the approximate count in its 
   const countingWith = async (address) => {
     await exportOptions(book);
     await settings.locator('select.candidates').selectOption('__custom__');
-    await settings.getByLabel('Custom HuggingFace repository or URL').fill(address);
+    await settings.getByLabel('Custom Hugging Face repository or URL').fill(address);
   };
   await countingWith(gone);
   await settings.getByRole('button', { name: 'Download & Verify' }).click();
@@ -1404,16 +1394,16 @@ test('a tokenizer that can\'t be downloaded offers the approximate count in its 
   await failed.waitFor({ timeout: 30_000 });
   const started = new Date().toISOString();
   await failed.getByRole('button', { name: 'Export with Approximate' }).click();
-  const approximate = await downloadsSince(book, started, /Saved to your downloads: .*\.chunks\.jsonl/);
+  const approximate = await downloadsSince(book, started, /Saved to Downloads: .*\.chunks\.jsonl/);
   const records = readFileSync(approximate.items[0].filename, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.ok(records.length > 0 && records.every((record) => record.tokenizer === 'heuristic'));
 
   // Export counts again with the tokenizer that is available.
   await countingWith(`${base}/tokenizers/tally-wp.json`);
-  await exportedFrom(settings, /Saved to your downloads: .*\.chunks\.jsonl/);
+  await exportedFrom(settings, /Saved to Downloads: .*\.chunks\.jsonl/);
 });
 
-test('a click outside a dialog (Settings over the library, the bar or the preview; Details, Custom CSS and Watch Settings) closes it as Cancel does, keeping nothing it changed; text chosen in it and let go outside leaves it open', async () => {
+test('clicking outside Settings or per-book dialogs discards unsaved edits while dragging a text selection outside keeps dialogs open', async () => {
   const book = await openBookWithId(crawled);
   const settingsButton = book.getByRole('button', { name: 'Settings', exact: true });
   const settings = book.locator('dialog.settings-sheet');
@@ -1442,14 +1432,14 @@ test('a click outside a dialog (Settings over the library, the bar or the previe
   await settings.getByRole('button', { name: 'Cancel' }).click();
   await settings.waitFor({ state: 'detached' });
 
-  // The book's own dialogs, opened from its menu, also save none of the changes made in them.
+  // Per-book dialogs opened from the context menu also discard unsaved edits on backdrop click.
   const row = book.locator('#sidebar .book-row.selected');
   const sheet = book.locator('dialog.sheet');
   const typed = (field) => [(locator) => locator.fill(field), (locator) => locator.inputValue()];
   const dialogs = [
     ['Details…', sheet.getByLabel('Title', { exact: true }), ...typed('Not Kept')],
     ['Custom CSS…', sheet.getByRole('textbox', { name: 'Custom CSS' }), ...typed('h1 { color: red; }')],
-    ['Watch Settings…', sheet.getByRole('radio', { name: 'Never', exact: true }), (locator) => locator.check(), (locator) => locator.isChecked()],
+    ['Watch for New Pages…', sheet.getByRole('radio', { name: 'Never', exact: true }), (locator) => locator.check(), (locator) => locator.isChecked()],
   ];
   for (const [item, field, change, read] of dialogs) {
     const open = async () => {
@@ -1468,7 +1458,7 @@ test('a click outside a dialog (Settings over the library, the bar or the previe
   }
 });
 
-test('a book renamed, then deleted, leaves the library, which is kept across visits', async () => {
+test('renaming and deleting a book updates the library persistently across reloads', async () => {
   const book = await openBook('The Window Type');
   const books = await book.locator('#sidebar .book-row').count();
   // Its title and author are edited in Details, from its menu.
@@ -1492,14 +1482,14 @@ test('a book renamed, then deleted, leaves the library, which is kept across vis
   assert.deepEqual(await book.locator('#sidebar .book-row').allTextContents(), titles);
 });
 
-/** Returns the library's group of the books from `site`. */
+/** Locates the sidebar site group section for `site`. */
 const siteGroup = (page, site) => page.locator(`#sidebar section.site-group[aria-label="${site}"]`);
 
-test('the library lists its books by the site they came from, each with its cover, title, author and pages, in the order its foot sorts them', async () => {
+test('library groups books by site with covers and metadata and persists footer sort order', async () => {
   const tab = await tabShowing(`http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await popup.close();
   await tab.close();
   const book = await openBookWithId(crawled);
@@ -1534,7 +1524,7 @@ test('the library lists its books by the site they came from, each with its cove
   assert.deepEqual(await sidebar.locator('h2.site-name').allTextContents(), ['other.test', '127.0.0.1']);
 });
 
-test('a book is renamed by double-clicking its title in the library, or in its bar: Return keeps the new title, Escape the old', async () => {
+test('double-clicking a book title in the sidebar or toolbar renames inline (Enter saves, Escape cancels)', async () => {
   const book = await openBookWithId(crawled);
   const row = siteGroup(book, 'other.test').locator('.book-row');
   const title = await row.locator('.book-title').textContent();
@@ -1560,7 +1550,7 @@ test('a book is renamed by double-clicking its title in the library, or in its b
   assert.equal(await name.textContent(), 'Method Syntax, Renamed Twice');
 });
 
-test('books selected by their covers, with Command and Shift on their rows, or all at once, are exported from Export Selection together, as one .zip that holds each as it is saved alone', async () => {
+test('batch-selecting books via cover click, Cmd/Shift-click, or Select All exports them together into one .zip', async () => {
   const book = await openBookWithId(crawled);
   const sidebar = book.locator('#sidebar');
   const rows = sidebar.locator('.book-row');
@@ -1605,7 +1595,7 @@ test('books selected by their covers, with Command and Shift on their rows, or a
   await chooseOnly(sheet, 'EPUB (.epub)');
   await sheet.locator('.sheet-actions button.primary').click();
   // The status area reports the export, with the number of books.
-  const told = book.locator('.task-lines p.ok', { hasText: 'Saved to your downloads: ReadKnit 2 books.zip' });
+  const told = book.locator('.task-lines p.ok', { hasText: 'Saved to Downloads: ReadKnit 2 books.zip' });
   await told.waitFor({ timeout: 60_000 });
   assert.equal(await told.locator('.task-name').textContent(), '2 books');
   const complete = await book.waitForFunction(async (after) => {
@@ -1626,11 +1616,11 @@ test('books selected by their covers, with Command and Shift on their rows, or a
   await told.waitFor({ state: 'detached' });
 });
 
-test('a book\'s menu, the same from its row and its preview, goes to its source, exports it from Export\'s choice, as last chosen, the book shown staying shown, and deletes it', async () => {
+test('book context menu matches on sidebar rows and previews, opens source, exports in background, and deletes books', async () => {
   const book = await openBookWithId(crawled);
   const row = siteGroup(book, 'other.test').locator('.book-row');
   const menu = book.getByRole('menu', { name: 'Book' });
-  const items = ['Go to Source', 'Refetch', 'Export…', 'Details…', 'Watch Settings…', 'Custom CSS…', 'Delete…'];
+  const items = ['Go to Source', 'Refetch', 'Export…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
   await book.keyboard.press('Escape');
@@ -1644,13 +1634,13 @@ test('a book\'s menu, the same from its row and its preview, goes to its source,
   assert.equal(source.url(), `http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
   await source.close();
 
-  // The book is exported with Export's last selection (EPUB, for the selection) and reported in the status area with its name. The book shown stays shown.
+  // Export uses the saved selection (EPUB) in the background without switching the open book.
   const shown = await book.locator('.book-toolbar .book-name').textContent();
   const startedAt = new Date().toISOString();
   await row.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Export…' }).click();
   await book.locator('dialog.export-sheet').locator('.sheet-actions button.primary').click();
-  const saved = await downloadsSince(book, startedAt, /Saved to your downloads: .*\.epub/);
+  const saved = await downloadsSince(book, startedAt, /Saved to Downloads: .*\.epub/);
   assert.equal(saved.items.length, 1);
   assert.equal(await book.locator('.task-lines p.ok .task-name').textContent(), 'Method Syntax, Renamed Twice');
   assert.notEqual(shown, 'Method Syntax, Renamed Twice');
@@ -1665,13 +1655,13 @@ test('a book\'s menu, the same from its row and its preview, goes to its source,
   assert.equal(await siteGroup(book, 'other.test').count(), 0);
 });
 
-/** Waits until the title of the chapter in the preview has the color `color`. */
+/** Waits until the preview chapter title renders with computed `color`. */
 const titleColored = (page, color) => page.waitForFunction((color) => {
   const title = document.querySelector('iframe.preview')?.contentDocument?.querySelector('h1.title_head');
   return title && getComputedStyle(title).color === color;
 }, color);
 
-test('the CSS Settings sets for a site styles its books, and a book\'s own Custom CSS takes its place, kept across visits', async () => {
+test('site CSS styles all books from that site and per-book Custom CSS overrides it persistently', async () => {
   const book = await openBookWithId(crawled);
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
@@ -1686,7 +1676,7 @@ test('the CSS Settings sets for a site styles its books, and a book\'s own Custo
   await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
   await book.getByRole('menuitem', { name: 'Custom CSS…' }).click();
   const sheet = book.locator('dialog.sheet', { hasText: 'Custom CSS' });
-  assert.match(await sheet.getByRole('textbox', { name: 'Custom CSS' }).getAttribute('placeholder'), /CSS set for 127\.0\.0\.1 in Settings applies/);
+  assert.match(await sheet.getByRole('textbox', { name: 'Custom CSS' }).getAttribute('placeholder'), /site CSS configured for 127\.0\.0\.1 in Settings/);
   await sheet.getByRole('textbox', { name: 'Custom CSS' }).fill('h1.title_head { color: rgb(4, 5, 6); }');
   await sheet.getByRole('button', { name: 'Save' }).click();
   await titleColored(book, 'rgb(4, 5, 6)');
@@ -1697,16 +1687,16 @@ test('the CSS Settings sets for a site styles its books, and a book\'s own Custo
   await titleColored(book, 'rgb(1, 2, 3)');
 });
 
-test('a book\'s source is watched for pages it doesn\'t have, an interval after it was last fetched: their number shows beside it, and a click fetches them', async () => {
+test('source watching respects muted sites, custom intervals, manual Check Now, and robots.txt rules', async () => {
   const tab = await tabShowing(`${base}/book/news.html?watched`);
   const popup = await popupOver(tab);
   const feed = popup.locator('select.candidates option', { hasText: 'Feed' });
   await feed.waitFor({ state: 'attached', timeout: 30_000 });
   await popup.locator('select.candidates').selectOption(await feed.getAttribute('value'));
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 4 Pages' }));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   await popup.close();
   await tab.close();
@@ -1723,13 +1713,13 @@ test('a book\'s source is watched for pages it doesn\'t have, an interval after 
   await settings.getByRole('button', { name: 'Unmute 127.0.0.1' }).waitFor();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await row.click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Watch Settings…' }).click();
+  await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
   const sheet = book.locator('dialog.sheet', { hasText: 'Watch for New Pages' });
-  assert.ok(await sheet.getByRole('radio', { name: 'Use the default: never, 127.0.0.1 is muted' }).isChecked());
+  assert.ok(await sheet.getByRole('radio', { name: 'Use default: never (127.0.0.1 is muted)' }).isChecked());
   await sheet.getByText('No check is scheduled.').waitFor();
 
-  // Its own interval: one hour after it was fetched.
-  await sheet.getByRole('radio', { name: 'Its own interval' }).check();
+  // Custom interval: one hour after the last fetch.
+  await sheet.getByRole('radio', { name: 'Custom interval' }).check();
   await sheet.getByLabel('Interval: how many').fill('1');
   await sheet.getByLabel('Interval: hours or days').selectOption('hours');
   await screenshot(book, 'watch-settings');
@@ -1745,7 +1735,7 @@ test('a book\'s source is watched for pages it doesn\'t have, an interval after 
   // The feed lists a new page. Check Now finds it, and the book shows it.
   feedEntries.push({ title: 'Method Syntax', path: '/book/ch05-03-method-syntax.html' });
   await row.click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Watch Settings…' }).click();
+  await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
   await sheet.getByRole('button', { name: 'Check Now' }).click();
   await sheet.getByText(/^Last checked .*: 1 new page\.$/).waitFor({ timeout: 30_000 });
   await sheet.getByRole('button', { name: 'Cancel' }).click();
@@ -1756,11 +1746,9 @@ test('a book\'s source is watched for pages it doesn\'t have, an interval after 
   await row.locator('.meta', { hasText: '5 pages' }).waitFor({ timeout: 60_000 });
   await fresh.waitFor({ state: 'detached' });
 
-  // A check that runs on the book's interval was not requested by the user.
-  // It skips a listing page that the site's robots.txt disallows for
-  // automated clients, and reports why.
+  // Scheduled background checks respect robots.txt disallow rules and record the reason.
   robots.text = 'User-agent: *\nDisallow: /book/\n';
-  /** Makes the book's check due, runs the checks that are due, and returns the result of the book's check. */
+  /** Forces the book's scheduled watch check to become due and returns its recorded result. */
   const checkedOnItsInterval = () => book.evaluate(async () => {
     const { value: { books: [latest] } } = await chrome.runtime.sendMessage({ to: 'engine', command: 'state' });
     const { bookPreferences, watched } = await chrome.storage.local.get(['bookPreferences', 'watched']);
@@ -1781,26 +1769,25 @@ test('a book\'s source is watched for pages it doesn\'t have, an interval after 
   assert.equal(left.error, `The site's robots.txt asks programs not to fetch ${base}/book/news.html?watched: it is checked only when you ask`);
   assert.equal(timesAsked('/book/feed.xml'), listed);
   await row.click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Watch Settings…' }).click();
-  await sheet.getByText(/^Last checked .*: couldn't check \(The site's robots\.txt asks programs not to fetch .*: it is checked only when you ask\)\.$/).waitFor();
+  await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
+  await sheet.getByText(/^Last checked .*: check failed \(The site's robots\.txt asks programs not to fetch .*: it is checked only when you ask\)\.$/).waitFor();
   // Check Now is a request by the user, so the page is requested.
   await sheet.getByRole('button', { name: 'Check Now' }).click();
-  await sheet.getByText(/^Last checked .*: nothing new\.$/).waitFor({ timeout: 30_000 });
+  await sheet.getByText(/^Last checked .*: no new pages\.$/).waitFor({ timeout: 30_000 });
   assert.ok(timesAsked('/book/feed.xml') > listed);
   await sheet.getByRole('button', { name: 'Cancel' }).click();
-  // A development copy that is set to ignore robots.txt also requests the page on the book's interval.
-  await keepTo(book, 'Keep to a site\'s robots.txt', false);
+  // Unpacked development builds configured to ignore robots.txt still check on schedule.
+  await keepTo(book, 'Respect robots.txt rules', false);
   try {
     assert.equal((await checkedOnItsInterval()).error, undefined);
   } finally {
-    await keepTo(book, 'Keep to a site\'s robots.txt', true);
+    await keepTo(book, 'Respect robots.txt rules', true);
   }
   feedEntries.length = 0;
   await book.evaluate(() => chrome.storage.local.remove(['sourcePreferences', 'bookPreferences']));
 });
 
-/** Returns the files of a .zip, keyed by name. It reads the central
- * directory and inflates each entry that is deflated. */
+/** Extracts all file entries from a ZIP buffer (inflating deflated entries). */
 function unzipped(bytes) {
   const files = new Map();
   const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -1821,10 +1808,7 @@ function unzipped(bytes) {
 
 const OUTLINE_ICON = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#2a6"/></svg>').toString('base64')}`;
 
-/** Returns the source of a plugin written for the tests, as its author
- * would write the file. It writes a file per chapter with the chapter's
- * title, the book's images, and what the plugin could access on the web
- * (the test's server) and in the extension. */
+/** Test plugin source exporting chapter titles, assets, and sandbox isolation checks. */
 const outlinePlugin = () => `
 module.exports = {
   metadata: {
@@ -1854,9 +1838,7 @@ module.exports = {
 };
 `;
 
-/** Returns the plugins the user added, as Settings lists them after the
- * shipped ones, once there are `count` of them. `shipped` is the number of
- * shipped plugins listed: ten, minus those that an added plugin replaces. */
+/** Waits for `shipped` built-in rows and `count` user-added plugin rows in Settings. */
 async function addedPlugins(settings, count, shipped = 10) {
   await settings.locator('ul.plugin-list .plugin-shipped').nth(shipped - 1).waitFor();
   const added = settings.locator('ul.plugin-list li.plugin:not(:has(.plugin-shipped))');
@@ -1867,7 +1849,7 @@ async function addedPlugins(settings, count, shipped = 10) {
   return added;
 }
 
-/** Opens Settings at its Plugins pane, over `book`, and returns the dialog. */
+/** Opens Settings directly to the Plugins tab and returns the dialog locator. */
 async function pluginSettings(book) {
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
@@ -1875,8 +1857,7 @@ async function pluginSettings(book) {
   return settings;
 }
 
-/** Selects only `format` in Export's dialog. Select All deselects every
- * format once all of them are selected. */
+/** Checks only `format` in the Export dialog, unchecking all other formats. */
 async function chooseOnly(settings, format) {
   const all = settings.getByRole('checkbox', { name: 'Select All', exact: true });
   await all.check();
@@ -1884,11 +1865,11 @@ async function chooseOnly(settings, format) {
   await settings.getByRole('checkbox', { name: format, exact: true }).check();
 }
 
-/** Adds the plugin with script `source`, as the file `name`, from Settings. */
+/** Uploads plugin script `source` as file `name` in Settings → Plugins. */
 const addPluginFile = (settings, name, source) => settings.getByLabel('Plugin scripts')
   .setInputFiles({ name, mimeType: 'text/javascript', buffer: Buffer.from(source) });
 
-test('a plugin added in Settings is listed with its icon, name, version and description, and its format exports what it writes, run in a sandbox that reaches neither the web nor the extension; disabled, its format leaves Export, with nothing left to export, and removed, the plugin leaves Settings', async () => {
+test('user-added plugin runs isolated in the sandbox, exports its files, hides when disabled, and cleans up on removal', async () => {
   const book = await openBookWithId(crawled);
   let settings = await pluginSettings(book);
   const plugins = settings.locator('ul.plugin-list');
@@ -1910,7 +1891,7 @@ test('a plugin added in Settings is listed with its icon, name, version and desc
   await group.waitFor();
   assert.equal(await group.locator('img.export-format-icon').getAttribute('src'), OUTLINE_ICON);
   await chooseOnly(sheet, 'Outline');
-  const outline = await exportedFrom(sheet, /Saved to your downloads: .*\.zip/);
+  const outline = await exportedFrom(sheet, /Saved to Downloads: .*\.zip/);
   assert.equal(outline.items.length, 1);
 
   // The export has a file per chapter, in the book's order, and the images,
@@ -1954,12 +1935,11 @@ test('a plugin added in Settings is listed with its icon, name, version and desc
   await exportOptions(book);
   assert.equal(await group.count(), 0);
   await chooseOnly(sheet, 'EPUB (.epub)');
-  await exportedFrom(sheet, /Saved to your downloads: .*\.epub/);
+  await exportedFrom(sheet, /Saved to Downloads: .*\.epub/);
   assert.deepEqual(await book.evaluate(() => chrome.storage.local.get('plugins')), { plugins: [] });
 });
 
-/** Returns the source of a plugin that depends on three assets, one from
- * each kind of source, and writes what it receives for each. */
+/** Test plugin declaring fixed-URL, user-entered-URL, and website-option asset dependencies. */
 const wordsPlugin = () => `
 module.exports = {
   metadata: {
@@ -1980,28 +1960,28 @@ module.exports = {
 };
 `;
 
-test('a plugin that depends on assets is added once the user approves each, given where it asks to be given and picked where it asks to pick; they are downloaded once, kept, and handed to it as data, and go with it', async () => {
+test('plugin asset dependencies require user approval, cache once in OPFS, and delete when the plugin is removed', async () => {
   const book = await openBookWithId(crawled);
   await book.evaluate(() => chrome.storage.local.remove('plugins'));
   const settings = await pluginSettings(book);
   const approval = settings.locator('.plugin-approval');
 
-  // When the approval is cancelled, the plugin is not added and nothing is downloaded.
+  // When the approval is canceled, the plugin is not added and nothing is downloaded.
   await addPluginFile(settings, 'words.js', wordsPlugin());
-  await approval.getByText('Words 1.0.0 asks to download, as data it reads:').waitFor({ timeout: 30_000 });
+  await approval.getByText('Words 1.0.0 requests permission to download the following data assets:').waitFor({ timeout: 30_000 });
   await approval.getByText(`Text from ${base}/assets/common.txt`).waitFor();
   await approval.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await settings.getByText('Didn\'t add Words.').waitFor();
+  await settings.getByText('Canceled adding Words.').waitFor();
   await addedPlugins(settings, 0);
   assert.equal(timesAsked('/assets/common.txt'), 0);
 
   // Approve it, with a URL entered and one of the page's links picked.
   await addPluginFile(settings, 'words.js', wordsPlugin());
-  const pick = approval.getByLabel(`language: one of what ${base}/assets/languages.html lists`);
+  const pick = approval.getByLabel(`language: option from ${base}/assets/languages.html`);
   await pick.locator('option', { hasText: `${base}/assets/french.json` }).waitFor({ state: 'attached' });
   assert.deepEqual(await pick.locator('option').allTextContents(), [`${base}/assets/english.json`, `${base}/assets/french.json`]);
   await approval.getByRole('button', { name: 'Approve and Add', exact: true }).click();
-  await approval.getByText('Give mine an https address.').waitFor();
+  await approval.getByText('Enter an https:// URL for mine.').waitFor();
   await approval.getByLabel('mine: A list of your own words').fill(`${base}/assets/mine.txt`);
   await pick.selectOption(`${base}/assets/french.json`);
   await screenshot(book, 'settings-plugin-approval');
@@ -2017,8 +1997,8 @@ test('a plugin that depends on assets is added once the user approves each, give
   await chooseOnly(options, 'Words');
   for (let time = 0; time < 2; time += 1) {
     const { items } = time
-      ? await exported(book, /Saved to your downloads: words\.txt/)
-      : await exportedFrom(options, /Saved to your downloads: words\.txt/);
+      ? await exported(book, /Saved to Downloads: words\.txt/)
+      : await exportedFrom(options, /Saved to Downloads: words\.txt/);
     assert.equal(readFileSync(items.at(-1).filename, 'utf8'), 'tally count\nborrow window\nfenêtre');
     const line = book.locator('.task-lines p.ok', { hasText: 'words.txt' });
     await line.getByRole('button', { name: 'Dismiss' }).click();
@@ -2041,26 +2021,25 @@ test('a plugin that depends on assets is added once the user approves each, give
   await pane.waitFor({ state: 'detached' });
   assert.deepEqual(await kept(), []);
   await chooseOnly(await exportOptions(book), 'EPUB (.epub)');
-  await exportedFrom(options, /Saved to your downloads: .*\.epub/);
+  await exportedFrom(options, /Saved to Downloads: .*\.epub/);
 });
 
-test('a plugin the engine doesn\'t take is refused with why, one whose script never finishes is stopped, and what a plugin throws is what its export fails with', async () => {
+test('rejects invalid plugins, terminates timed-out plugin scripts, and surfaces render exceptions on export', async () => {
   const book = await openBookWithId(crawled);
   await book.evaluate(() => chrome.storage.local.remove('plugins'));
   const settings = await pluginSettings(book);
   const plugin = (metadata, render) => `module.exports = { metadata: ${JSON.stringify({ version: '1.0.0', ...metadata })}, render: ${render} };`;
 
-  // A plugin that would download over unencrypted HTTP, a script that sets
-  // no plugin, and a plugin that never finishes.
+  // Test HTTP-only dependency rejection, invalid module exports, and 5 s script timeout.
   await addPluginFile(settings, 'plain.js', plugin({
     id: 'plain', name: 'Plain', description: 'Downloads over http',
     approved_deps: [{ id: 'words', dependency: { asset_download: { asset_type: 'text', source: { url: 'http://example.com/words.txt' } } } }],
   }, '() => {}'));
   await settings.getByText('Couldn\'t add plain.js: The plugin\'s metadata downloads "http://example.com/words.txt" for "words", which is no https address').waitFor({ timeout: 30_000 });
   await addPluginFile(settings, 'nothing.js', 'module.exports = 42;');
-  await settings.getByText('Couldn\'t add nothing.js: the script sets no plugin: a plugin sets module.exports to its metadata and its render function').waitFor();
+  await settings.getByText('Couldn\'t add nothing.js: Script does not export a valid plugin (expected module.exports = { metadata, render })').waitFor();
   await addPluginFile(settings, 'endless.js', 'while (true) {}');
-  await settings.getByText('Couldn\'t add endless.js: its script didn\'t finish in 5 s').waitFor({ timeout: 30_000 });
+  await settings.getByText('Couldn\'t add endless.js: Plugin script timed out after 5 s').waitFor({ timeout: 30_000 });
   await addedPlugins(settings, 0);
 
   // The sandbox keeps working: a plugin that throws while it renders is added, and its export fails with the error it threw.
@@ -2078,8 +2057,7 @@ test('a plugin the engine doesn\'t take is refused with why, one whose script ne
   await book.evaluate(() => chrome.storage.local.remove('plugins'));
 });
 
-// The plugins the extension ships (extension/plugins/<id>.js), each with
-// the name of the format it writes.
+// Built-in export plugins (`extension/plugins/<id>.js`) mapped to their Export labels.
 const EXPORTER_PLUGINS = {
   epub: 'EPUB (.epub)',
   markdown: 'GitHub Markdown',
@@ -2093,9 +2071,7 @@ const EXPORTER_PLUGINS = {
   html: 'Google Docs & Confluence (.html)',
 };
 
-/** Returns the files of the export saved as `filename`. For a zip, they
- * are its entries, each without the export's folder. Otherwise the result
- * is the file itself. */
+/** Reads exported file bytes from `filename` (unpacking single-folder zips). */
 function filesSaved(filename) {
   const bytes = readFileSync(filename);
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
@@ -2107,9 +2083,8 @@ function filesSaved(filename) {
   return new Map([...files].map(([name, data]) => [inOne ? name.slice(name.indexOf('/') + 1) : name, data]));
 }
 
-/** Exports `book` in only the `formats` named (every format, when none is
- * named), selected in Export. Returns the name the export is saved under,
- * as the book's toolbar reports it, and its files. */
+/** Exports `book` in `formats` (or all formats when omitted) and returns
+ * `{ name, files }`. */
 async function exportedOf(book, ...formats) {
   const sheet = await exportOptions(book);
   const all = sheet.getByRole('checkbox', { name: 'Select All', exact: true });
@@ -2120,28 +2095,38 @@ async function exportedOf(book, ...formats) {
       await sheet.getByRole('checkbox', { name: format, exact: true }).check();
     }
   }
-  const { path, items } = await exportedFrom(sheet, /Saved to your downloads: /);
-  const line = book.locator('.task-lines p.ok', { hasText: 'Saved to your downloads: ' });
+  const { path, items } = await exportedFrom(sheet, /Saved to Downloads: /);
+  const line = book.locator('.task-lines p.ok', { hasText: 'Saved to Downloads: ' });
   await line.getByRole('button', { name: 'Dismiss' }).click();
   await line.waitFor({ state: 'detached' });
   assert.equal(items.length, 1);
   return { name: path, files: filesSaved(items[0].filename) };
 }
 
-/** Returns the number of icons the format `name` has in Export's dialog:
- * one, when a plugin writes it. */
+/** Returns the icon count rendered next to format `name` in the Export dialog. */
 async function iconsOf(settings, name) {
   const format = settings.locator('label.export-format-row', { has: settings.page().getByRole('checkbox', { name, exact: true }) });
   assert.equal(await format.count(), 1, name);
   return format.locator('img.export-format-icon').count();
 }
 
-test('ReadKnit\'s formats are written by the plugins the extension ships, listed in Settings as built in, with the book\'s CSS, its cover and the chunks Settings asks for, which the extension gives them; several are one zip, each format in its group\'s folder; a plugin added of a format\'s id writes it in its place while it is enabled', async () => {
+/** Returns the version of ReadKnit's shipped plugins from `extension/plugins/index.json`. */
+const shippedPluginsVersion = () => JSON.parse(readFileSync(resolve(extension, 'plugins/index.json'), 'utf8')).version;
+
+/** Returns the version declared by the shipped plugin `<id>.js`. */
+const shippedPluginVersion = (pluginId) => readFileSync(resolve(extension, 'plugins', `${pluginId}.js`), 'utf8')
+  .match(/version:\s*["']([^"']+)["']/)?.[1];
+
+/** Returns `version` (`major.minor.patch`) with its patch number raised by `delta`. */
+const bumpPatch = (version, delta) => {
+  const [major, minor, patch] = version.split('.').map(Number);
+  return `${major}.${minor}.${patch + delta}`;
+};
+
+test('built-in plugins export all ten formats with CSS/cover/chunk options, bundle into group folders, and allow custom ID overrides', async () => {
   const book = await openBookWithId(crawled);
   await book.evaluate(() => chrome.storage.local.remove('plugins'));
-  // The book has its own CSS, and Settings requests chunks of the sizes set
-  // there, counted with a tokenizer that it downloads. These are what the
-  // extension passes to the exporters and to its plugins.
+  // Configure custom book CSS and Embedding Chunks options to verify extension context passing.
   await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
   await book.getByRole('menuitem', { name: 'Custom CSS…' }).click();
   const sheet = book.locator('dialog.sheet', { hasText: 'Custom CSS' });
@@ -2151,18 +2136,19 @@ test('ReadKnit\'s formats are written by the plugins the extension ships, listed
   const chunking = await exportOptions(book);
   await chooseOnly(chunking, EXPORTER_PLUGINS.chunks);
   await chunking.locator('select.candidates').selectOption('__custom__');
-  await chunking.getByLabel('Custom HuggingFace repository or URL').fill(`${base}/assets/tokenizer.json`);
+  await chunking.getByLabel('Custom Hugging Face repository or URL').fill(`${base}/assets/tokenizer.json`);
   await chunking.getByLabel('Max tokens').fill('96');
   await chunking.getByLabel('Overlap tokens').fill('12');
-  await exportedFrom(chunking, /Saved to your downloads: .*\.chunks\.jsonl/);
+  await exportedFrom(chunking, /Saved to Downloads: .*\.chunks\.jsonl/);
 
-  // The plugins are listed in Settings, each built in and enabled, with no
-  // way to remove it. They are also listed in Export, each at its format's
-  // position, with its icon.
+  // All ten built-in plugins appear in Settings (non-removable) and in Export with icons.
   let settings = await pluginSettings(book);
   await addedPlugins(settings, 0);
   const names = Object.values(EXPORTER_PLUGINS);
-  assert.deepEqual(await settings.locator('li.plugin .plugin-name').allTextContents(), names.map((name) => `${name} 0.0.1`));
+  assert.deepEqual(
+    await settings.locator('li.plugin .plugin-name').allTextContents(),
+    Object.entries(EXPORTER_PLUGINS).map(([pluginId, name]) => `${name} ${shippedPluginVersion(pluginId)}`),
+  );
   assert.equal(await settings.locator('li.plugin .plugin-shipped').count(), 10);
   assert.equal(await settings.getByRole('checkbox', { name: /^Enable /, checked: true }).count(), 10);
   assert.equal(await settings.getByRole('button', { name: /^Remove / }).count(), 0);
@@ -2189,7 +2175,7 @@ test('ReadKnit\'s formats are written by the plugins the extension ships, listed
     assert.ok(written[id].files.size > 0, name);
   }
   // The EPUB has the book's CSS and the cover the extension draws. The
-  // chunks have the size set in Settings, counted with the tokenizer it downloaded.
+  // chunks have the size set in Export, counted with the tokenizer it downloaded.
   assert.equal(written.epub.files.get('Styles/book_stylesheet.css').toString(), 'p { line-height: 1.7; }');
   assert.ok(written.epub.files.get('cover.png').subarray(1, 4).equals(Buffer.from('PNG')));
   assert.match(written.epub.files.get('content.opf').toString(), /<meta name="cover" content="cover-image" \/>/);
@@ -2199,9 +2185,7 @@ test('ReadKnit\'s formats are written by the plugins the extension ships, listed
   assert.notEqual(chunks[0].tokenizer, 'heuristic');
   assert.ok(chunks.every((chunk) => chunk.token_count <= 96));
 
-  // Exported together, they are one zip. A format with one file is in its
-  // group's folder. A format with many files is in a folder named after its
-  // id, inside the group's folder.
+  // Multi-format exports bundle into group folders (multi-file formats get a nested `<id>/` folder).
   const FOLDERS = {
     epub: 'reading', markdown: 'reading', jsonl: 'embedding', chunks: 'embedding', obsidian: 'pkb',
     textpack: 'pkb', logseq: 'pkb', roam: 'pkb', notion: 'cloud-docs', html: 'cloud-docs',
@@ -2224,8 +2208,7 @@ test('ReadKnit\'s formats are written by the plugins the extension ships, listed
     assert.ok(all.files.get(`pkb/obsidian/${path}`).equals(written.obsidian.files.get(path)), path);
   }
 
-  // An added plugin with a format's id writes that format instead of the
-  // shipped plugin, while it is enabled.
+  // A user-added plugin sharing a built-in format ID overrides that format while enabled.
   settings = await pluginSettings(book);
   await addPluginFile(settings, 'lines.js', `module.exports = {
     metadata: { id: 'jsonl', name: 'Lines', description: 'The titles, a line each', version: '2.0.0' },
@@ -2263,9 +2246,7 @@ test('ReadKnit\'s formats are written by the plugins the extension ships, listed
   await settings.waitFor({ state: 'detached' });
 });
 
-/** Returns the source of a plugin that declares its group in Export, the
- * label of its button, and its own options, and writes the option values
- * it receives. */
+/** Test plugin declaring a `chrome` manifest with group, action label, and validated options. */
 const stampPlugin = () => `
 module.exports = {
   metadata: { id: 'stamp', name: 'Stamp', description: 'A mark, as many times as asked', version: '1.0.0' },
@@ -2285,7 +2266,7 @@ module.exports = {
 };
 `;
 
-test('a plugin\'s manifest lists its format in the group it names and says what its button says; the options it declares are shown under it while it is chosen, as it declares them, set only to what each takes, handed to it, and kept for it until it is removed', async () => {
+test('plugin chrome manifest configures Export group, action label, validated option inputs, and cleanup on removal', async () => {
   const book = await openBookWithId(crawled);
   await book.evaluate(() => chrome.storage.local.remove(['plugins', 'pluginOptions']));
   let settings = await pluginSettings(book);
@@ -2315,7 +2296,7 @@ test('a plugin\'s manifest lists its format in the group it names and says what 
   await options.getByLabel('Times').fill('3');
   await options.getByLabel('Mark').fill('read');
   await options.getByLabel('In capitals').check();
-  const { items } = await exportedFrom(sheet, /Saved to your downloads: stamp\.txt/);
+  const { items } = await exportedFrom(sheet, /Saved to Downloads: stamp\.txt/);
   assert.equal(readFileSync(items.at(-1).filename, 'utf8'), 'READ READ READ');
 
   // The values are stored for the plugin: they are shown the next time, and used for the export.
@@ -2333,18 +2314,17 @@ test('a plugin\'s manifest lists its format in the group it names and says what 
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
   await chooseOnly(await exportOptions(book), 'EPUB (.epub)');
-  await exportedFrom(book.locator('dialog.export-sheet'), /Saved to your downloads: .*\.epub/);
+  await exportedFrom(book.locator('dialog.export-sheet'), /Saved to Downloads: .*\.epub/);
 });
 
-/** Makes a book with New Book from only the page at `address`. Returns the
- * book, opened in the library. */
+/** Fetches a single page via New Book and returns its opened library tab. */
 async function bookOfPage(address) {
   const tab = await tabShowing(address);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'the new book');
   await popup.close();
@@ -2352,14 +2332,14 @@ async function bookOfPage(address) {
   return book;
 }
 
-test('a book keeps that its site reserved its pages from AI uses when it was fetched, and Export says so under the formats written for a model, asking the site nothing', async () => {
+test('persists AI/TDM reservation signals from robots.txt and displays them under Embedding formats without extra requests', async () => {
   robots.text = 'User-agent: *\nContent-Signal: search=yes, ai-train=no\nAllow: /\n';
   const book = await bookOfPage(`${base}/book/news.html?reserved`);
   robots.text = null;
   const asked = timesAsked('/robots.txt');
   let sheet = await exportOptions(book);
   const embedding = sheet.locator('section.export-group:has(.export-group-title:text-is("Embedding / LLM-Friendly"))');
-  await embedding.getByText(`${new URL(base).hostname} reserved its pages from AI training or data mining (its robots.txt) when they were fetched.`).waitFor();
+  await embedding.getByText(`${new URL(base).hostname} declared a reservation against AI training or data mining (in robots.txt) when these pages were fetched.`).waitFor();
   assert.equal(await sheet.locator('.reservation').count(), 1);
   assert.equal(timesAsked('/robots.txt'), asked);
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -2373,8 +2353,7 @@ test('a book keeps that its site reserved its pages from AI uses when it was fet
   await sheet.waitFor({ state: 'detached' });
 });
 
-/** Opens Settings → Debugging, in an unpacked copy, and sets the switch
- * `name` to `kept`. */
+/** Sets debugging switch `name` to `kept` in Settings → Debugging. */
 async function keepTo(page, name, kept) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
@@ -2384,7 +2363,7 @@ async function keepTo(page, name, kept) {
   await settings.waitFor({ state: 'detached' });
 }
 
-test('a page whose site says to wait is asked again once the wait has passed, and at once in a copy made to debug with that is set not to wait', async () => {
+test('honors Retry-After delays on HTTP 429 unless disabled in Debugging settings', async () => {
   const again = async (address) => {
     const tab = await tabShowing(address);
     const popup = await popupOver(tab);
@@ -2392,7 +2371,7 @@ test('a page whose site says to wait is asked again once the wait has passed, an
     await popup.locator('select.candidates option', { hasText: 'Feed' }).waitFor({ state: 'attached', timeout: 30_000 });
     refusing(/^\/book\/news\.html$/, { status: 429, retryAfter: 3, left: 1 });
     const fetch = await started(popup, await thisPageAlone(popup));
-    await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+    await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
     await popup.close();
     await tab.close();
     return refusal.then - refusal.at[0];
@@ -2401,41 +2380,41 @@ test('a page whose site says to wait is asked again once the wait has passed, an
   assert.ok(waited >= 3000, `asked again after ${waited} ms`);
 
   const page = await libraryPage();
-  await keepTo(page, 'Wait as a site asks, and stop asking one that keeps refusing', false);
+  await keepTo(page, 'Honor Retry-After delays and stop after repeated refusals', false);
   try {
     const hurried = await again(`${base}/book/news.html?hurry`);
     assert.ok(hurried < 2500, `asked again after ${hurried} ms`);
   } finally {
-    await keepTo(page, 'Wait as a site asks, and stop asking one that keeps refusing', true);
+    await keepTo(page, 'Honor Retry-After delays and stop after repeated refusals', true);
   }
 });
 
-test('a site that refuses page after page is asked for no more in that fetch', async () => {
+test('stops requesting pages from a site after repeated consecutive refusals', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?refused`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
   const pages = Number((await popup.getByRole('button', { name: /^Fetch \d+ Pages$/ }).textContent()).match(/\d+/)[0]);
   assert.ok(pages > 8, `${pages} pages`);
   // One download at a time, so the pages are requested in the order the fetch reads them.
-  await popup.getByLabel('Downloads at once').fill('1');
-  await popup.getByLabel('Downloads at once').blur();
+  await popup.getByLabel('Concurrent downloads').fill('1');
+  await popup.getByLabel('Concurrent downloads').blur();
   refusing(/^\/book\/ch\d/);
   try {
     const fetch = await started(popup, popup.getByRole('button', { name: `Fetch ${pages} Pages` }));
     // The page itself, which the site allowed, is the book. The pages the site refused are missing.
-    await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
-    await fetch.getByText(`${pages - 1} could not be downloaded`).waitFor();
+    await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+    await fetch.getByText(`${pages - 1} items couldn't be downloaded`).waitFor();
     // Five refusals in a row, plus the request that was already in progress.
     assert.ok(refusal.at.length >= 5 && refusal.at.length <= 6, `${refusal.at.length} of ${pages} pages asked for`);
   } finally {
-    await popup.getByLabel('Downloads at once').fill('6');
-    await popup.getByLabel('Downloads at once').blur();
+    await popup.getByLabel('Concurrent downloads').fill('6');
+    await popup.getByLabel('Concurrent downloads').blur();
     await popup.close();
     await tab.close();
   }
 });
 
-test('a later version of ReadKnit\'s own plugins is shown in Settings with what it changes, the Settings button marked, and taken only when Update is chosen; one with a script that is no plugin is not taken, and the ones in use stay', async () => {
+test('checks for built-in plugin updates, badges Settings, applies opt-in updates, and rejects invalid update commits', async () => {
   const book = await openBookWithId(crawled);
   await book.evaluate((source) => chrome.storage.local.set({ pluginsRepository: source }),
     { head: `${base}/js-plugins/head`, files: `${base}/js-plugins/files` });
@@ -2446,87 +2425,90 @@ test('a later version of ReadKnit\'s own plugins is shown in Settings with what 
     }
     return path === 'jsonl.js' ? jsonl(text) : text;
   };
+  const baseVersion = shippedPluginsVersion();
+  const nextVersion = bumpPatch(baseVersion, 1);
+  const brokenVersion = bumpPatch(baseVersion, 2);
+  const jsonlVersion = shippedPluginVersion('jsonl');
   const settingsButton = book.getByRole('button', { name: 'Settings', exact: true });
   try {
     pluginsRepository.revision = 'a1'.repeat(20);
-    pluginsRepository.changed = versioned('0.0.2', [{ version: '0.0.2', changes: ['Sections JSONL numbers its records'] }],
-      (text) => text.replace('version: "0.0.1"', 'version: "9.9.9"'));
+    pluginsRepository.changed = versioned(nextVersion, [{ version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
+      (text) => text.replace(`version: "${jsonlVersion}"`, 'version: "9.9.9"'));
     let settings = await pluginSettings(book);
-    await settings.getByText('ReadKnit\'s own plugins are version 0.0.1.').waitFor();
-    await settings.locator('.plugin-name', { hasText: 'Sections JSONL (.jsonl) 0.0.1' }).waitFor();
+    await settings.getByText(`ReadKnit's built-in plugins are at version ${baseVersion}.`).waitFor();
+    await settings.locator('.plugin-name', { hasText: `Sections JSONL (.jsonl) ${jsonlVersion}` }).waitFor();
     await settings.getByRole('button', { name: 'Check for Updates' }).click();
     const update = settings.locator('.plugin-update');
-    await update.getByText('Version 0.0.2 is available').waitFor({ timeout: 30_000 });
+    await update.getByText(`Version ${nextVersion} is available`).waitFor({ timeout: 30_000 });
     await update.getByText('Sections JSONL numbers its records').waitFor();
     // The check installs nothing.
-    await settings.getByText('ReadKnit\'s own plugins are version 0.0.1.').waitFor();
-    await settings.locator('.plugin-name', { hasText: 'Sections JSONL (.jsonl) 0.0.1' }).waitFor();
+    await settings.getByText(`ReadKnit's built-in plugins are at version ${baseVersion}.`).waitFor();
+    await settings.locator('.plugin-name', { hasText: `Sections JSONL (.jsonl) ${jsonlVersion}` }).waitFor();
     await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
     await settings.waitFor({ state: 'detached' });
 
     // The button shows that an update is available, and opens Settings at it.
     await book.locator('button.tool.marked[aria-label="Settings"]').waitFor();
-    assert.match(await settingsButton.getAttribute('title'), /Version 0\.0\.2 of ReadKnit's plugins is available/);
+    assert.match(await settingsButton.getAttribute('title'), new RegExp(`Version ${nextVersion.replaceAll('.', '\\.')} of ReadKnit's plugins is available`));
     await settingsButton.click();
     settings = book.locator('dialog.settings-sheet');
     await settings.locator('.plugin-update').getByRole('button', { name: 'Update', exact: true }).click();
-    await settings.getByText('ReadKnit\'s own plugins are version 0.0.2.').waitFor({ timeout: 30_000 });
+    await settings.getByText(`ReadKnit's built-in plugins are at version ${nextVersion}.`).waitFor({ timeout: 30_000 });
     await settings.locator('.plugin-name', { hasText: 'Sections JSONL (.jsonl) 9.9.9' }).waitFor();
     assert.equal(await settings.locator('.plugin-update').count(), 0);
     assert.equal(await book.locator('button.tool.marked').count(), 0);
     await addedPlugins(settings, 0);
 
     pluginsRepository.revision = 'b2'.repeat(20);
-    pluginsRepository.changed = versioned('0.0.3', [{ version: '0.0.3', changes: ['Broken'] }, { version: '0.0.2', changes: ['Sections JSONL numbers its records'] }],
+    pluginsRepository.changed = versioned(brokenVersion, [{ version: brokenVersion, changes: ['Broken'] }, { version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
       () => 'module.exports = {};');
     await settings.getByRole('button', { name: 'Check for Updates' }).click();
-    await settings.locator('.plugin-update').getByText('Version 0.0.3 is available').waitFor({ timeout: 30_000 });
+    await settings.locator('.plugin-update').getByText(`Version ${brokenVersion} is available`).waitFor({ timeout: 30_000 });
     // Changes that the version in use already has are not listed again.
     assert.equal(await settings.locator('.plugin-update').getByText('Sections JSONL numbers its records').count(), 0);
     await settings.locator('.plugin-update').getByRole('button', { name: 'Update', exact: true }).click();
-    await settings.getByText('jsonl.js is no plugin: the script sets no plugin').waitFor({ timeout: 30_000 });
-    await settings.getByText('ReadKnit\'s own plugins are version 0.0.2.').waitFor();
+    await settings.getByText('jsonl.js is not a valid plugin: Script does not export a valid plugin').waitFor({ timeout: 30_000 });
+    await settings.getByText(`ReadKnit's built-in plugins are at version ${nextVersion}.`).waitFor();
     await settings.locator('.plugin-name', { hasText: 'Sections JSONL (.jsonl) 9.9.9' }).waitFor();
     await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
     await settings.waitFor({ state: 'detached' });
 
     // The version in use is the one that exports.
     await chooseOnly(await exportOptions(book), 'Sections JSONL (.jsonl)');
-    await exportedFrom(book.locator('dialog.export-sheet'), /Saved to your downloads: .*\.jsonl/);
+    await exportedFrom(book.locator('dialog.export-sheet'), /Saved to Downloads: .*\.jsonl/);
   } finally {
     await book.evaluate(async () => {
       await chrome.storage.local.remove(['pluginsRepository', 'pluginsUpdate']);
       await (await navigator.storage.getDirectory()).removeEntry('plugins-update', { recursive: true }).catch(() => {});
     });
     await chooseOnly(await exportOptions(book), 'EPUB (.epub)');
-    await exportedFrom(book.locator('dialog.export-sheet'), /Saved to your downloads: .*\.epub/);
+    await exportedFrom(book.locator('dialog.export-sheet'), /Saved to Downloads: .*\.epub/);
   }
 });
 
-/** Enables or disables the plugin `name` in Settings' Plugins pane, then
- * waits until the pane lists the plugins again with the change applied. */
+/** Toggles plugin `name` in Settings → Plugins and waits for the list to re-render. */
 async function setEnabled(settings, name, enabled) {
   const toggle = await settings.getByRole('checkbox', { name: `Enable ${name}`, exact: true }).elementHandle();
   assert.equal(await toggle.isChecked(), !enabled);
-  // The pane lists the plugins again once the change has taken effect.
+  // Wait for the plugin list to redraw with the updated state.
   await toggle.click();
   await settings.page().waitForFunction((listed) => !listed.isConnected, toggle);
   assert.equal(await settings.getByRole('checkbox', { name: `Enable ${name}`, exact: true }).isChecked(), enabled);
 }
 
-test('a built-in plugin turned off in Settings leaves Export, which writes the other formats chosen, and the preview is laid out as before; with every plugin off Export says so and opens Plugins; turned on again, each is back, still chosen', async () => {
+test('disabling built-in plugins hides them from Export while keeping EPUB previews working, and shows an empty-state prompt when all are off', async () => {
   let book = await openBookWithId(crawled);
   const names = Object.values(EXPORTER_PLUGINS);
-  /** Dismisses the message in which the book's toolbar reports a saved export. */
+  /** Dismisses the saved-export status banner under the toolbar. */
   const dismissSaved = async () => {
-    const saved = book.locator('.task-lines p.ok', { hasText: 'Saved to your downloads: ' });
+    const saved = book.locator('.task-lines p.ok', { hasText: 'Saved to Downloads: ' });
     await saved.getByRole('button', { name: 'Dismiss' }).click();
     await saved.waitFor({ state: 'detached' });
   };
   let options = await exportOptions(book);
   await chooseOnly(options, EXPORTER_PLUGINS.epub);
   await options.getByRole('checkbox', { name: EXPORTER_PLUGINS.markdown, exact: true }).check();
-  await exportedFrom(options, /Saved to your downloads: /);
+  await exportedFrom(options, /Saved to Downloads: /);
   await dismissSaved();
 
   // When EPUB is disabled, it stays listed in Settings and is removed from
@@ -2540,7 +2522,7 @@ test('a built-in plugin turned off in Settings leaves Export, which writes the o
   options = await exportOptions(book);
   await options.getByRole('checkbox', { name: EXPORTER_PLUGINS.markdown, exact: true }).waitFor();
   assert.equal(await options.getByRole('checkbox', { name: EXPORTER_PLUGINS.epub, exact: true }).count(), 0);
-  const { path } = await exportedFrom(options, /Saved to your downloads: /);
+  const { path } = await exportedFrom(options, /Saved to Downloads: /);
   assert.ok(path.includes('.markdown.zip'), path);
   await dismissSaved();
 
@@ -2556,7 +2538,7 @@ test('a built-in plugin turned off in Settings leaves Export, which writes the o
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
   await book.locator('#sidebar .book-row.selected button.thumb-export').click();
-  const none = book.locator('.task-lines p.error', { hasText: 'No plugin is enabled to export with.' });
+  const none = book.locator('.task-lines p.error', { hasText: 'No export plugins are enabled.' });
   await none.getByRole('button', { name: 'Open Plugins' }).click();
   await none.waitFor({ state: 'detached' });
   settings = book.locator('dialog.settings-sheet');
@@ -2577,7 +2559,7 @@ test('a built-in plugin turned off in Settings leaves Export, which writes the o
   await options.waitFor({ state: 'detached' });
 });
 
-test('the preview is the book as the EPUB plugin enabled lays it out: one added of its id, in the order of its spine, then the one the extension ships once it is removed', async () => {
+test('chapter preview renders via the active EPUB plugin spine order and reverts to built-in EPUB when an override is removed', async () => {
   let book = await openBookWithId(crawled);
   let settings = await pluginSettings(book);
   await addPluginFile(settings, 'my-epub.js', `module.exports = {
@@ -2614,13 +2596,13 @@ test('the preview is the book as the EPUB plugin enabled lays it out: one added 
   assert.equal(await book.frameLocator('iframe.preview').locator('h2.mine').count(), 0);
 });
 
-test('a page\'s WebP pictures are kept as the site served them, and the EPUB, its preview too, holds them redrawn, as older readers show no WebP: as a JPEG, or with transparency as a PNG', async () => {
+test('keeps original WebP images in Markdown while transcoding opaque/transparent WebP to JPEG/PNG in EPUB and previews', async () => {
   const tab = await tabShowing(`${base}/pictures.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   await popup.close();
   await tab.close();
@@ -2659,8 +2641,7 @@ test('a page\'s WebP pictures are kept as the site served them, and the EPUB, it
   assert.deepEqual([...markdown.files.keys()].filter((name) => /\.(jpg|png)$/.test(name)), []);
 });
 
-/** Runs `rknit`, built from the rknit checkout next to this folder, with
- * `args` on the library file the test shares. Returns its output. */
+/** Runs the sibling `rknit` CLI binary against the test's shared library file. */
 function rknit(...args) {
   return execFileSync(rknitBuilt(), ['--library', join(profile, 'shared-library.sqlite'), ...args], { encoding: 'utf8' });
 }
@@ -2671,10 +2652,7 @@ function rknitBuilt() {
   return join(rustCore, 'target/debug/rknit');
 }
 
-/** Starts `rknit mcp` on the library file the test shares, and communicates
- * with it over its standard input and output, as an assistant's client
- * does. `call(tool, arguments)` returns the text of the tool's answer, and
- * `close()` ends the server. */
+/** Spawns `rknit mcp` against the shared library file over stdio JSON-RPC. */
 async function assistant() {
   const server = spawn(rknitBuilt(), ['--library', join(profile, 'shared-library.sqlite'), 'mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
   const answers = new Map();
@@ -2701,8 +2679,7 @@ async function assistant() {
   };
 }
 
-/** Opens Settings at its MCP pane, over `page`. Returns the dialog, the
- * pane's switch, and the pane's message about the result. */
+/** Opens Settings directly to the MCP tab and returns `{ settings, share, said }`. */
 async function mcpSettings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
@@ -2716,8 +2693,8 @@ async function mcpSettings(page) {
   };
 }
 
-// This is the last test: after it, the books are the shared library's.
-test('the library shared with ReadKnit on this computer, from Settings, whose panes are MCP, Content Updates and Plugins: MCP says how to install it with cargo and let the browser run it, and until that is done, sharing says so; shared, it says the command an assistant\'s client runs, with the library file; then the browser\'s books are in the library file readknit lists, in their order, each with what it set for itself; a book fetched here is in the file, with a picture too large for one message, and is previewed and exported from it; an assistant lists, reads and searches it through `rknit mcp`, and a book it deletes leaves the library once the user is back, and the library is still the shared one once the engine starts again; turned off, the browser keeps its own library again', async () => {
+// Moves the earlier browser books into the shared library, then turns sharing back off so later tests start with an empty browser library.
+test('sharing the library in Settings → MCP moves existing books and their preferences into rknit\'s library file, stores, previews and exports new books including large images through it, syncs with `rknit mcp` and across engine restarts, and returns to the browser library when turned off', async () => {
   const page = await libraryPage();
   await page.goto(`chrome-extension://${id}/library.html`);
   const titles = () => page.locator('#sidebar .book-row .book-title').allTextContents();
@@ -2727,20 +2704,20 @@ test('the library shared with ReadKnit on this computer, from Settings, whose pa
   const styled = own.at(-1);
   await page.evaluate((bookId) => chrome.storage.local.set({ bookPreferences: { [bookId]: { css: 'p { color: teal; }' } } }), styled.id);
 
-  // Nothing allows the browser to run ReadKnit yet.
+  // Native messaging host is not yet registered for this Chromium profile.
   let { settings, share, said } = await mcpSettings(page);
-  // The pane explains how: install it with cargo and allow the browser to run it. There is no command for an assistant yet.
+  // MCP tab shows install + registration commands and hides the assistant command until shared.
   const commands = settings.locator('code.command');
-  await settings.getByText('Once the library is shared, the command an assistant\'s MCP client runs shows here').waitFor();
+  await settings.getByText('Once library sharing is enabled, the MCP server command for your shared library file will appear here.').waitFor();
   assert.deepEqual(await commands.allTextContents(), ['cargo install rknit', `rknit share --extension ${id}`]);
   await share.check();
-  await said.filter({ hasText: `ReadKnit on this computer can't be reached` }).waitFor();
-  assert.ok((await said.textContent()).includes(`In a terminal, install it (“cargo install rknit”) when it is not, and run “rknit share --extension ${id}”; then try again.`), await said.textContent());
+  await said.filter({ hasText: `Couldn't connect to ReadKnit on this computer` }).waitFor();
+  assert.ok((await said.textContent()).includes(`In a terminal, install rknit (“cargo install rknit”) if needed, run “rknit share --extension ${id}”, and try again.`), await said.textContent());
   assert.equal(await share.isChecked(), false);
 
   rknit('share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts'));
   await share.check();
-  await said.filter({ hasText: `The books are kept in ReadKnit's library on this computer: ${own.length} book${own.length === 1 ? '' : 's'} of this browser moved there.` }).waitFor({ timeout: 60_000 });
+  await said.filter({ hasText: `Library sharing is on — moved ${own.length} book${own.length === 1 ? '' : 's'} to ReadKnit's local library.` }).waitFor({ timeout: 60_000 });
   assert.equal(await share.isChecked(), true);
   // The command for an assistant's client names the shared file.
   await commands.nth(2).waitFor();
@@ -2759,9 +2736,9 @@ test('the library shared with ReadKnit on this computer, from Settings, whose pa
   const tab = await tabShowing(`${base}/drawing.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (opening) => opening.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'the shared book');
   await popup.close();
@@ -2797,20 +2774,20 @@ test('the library shared with ReadKnit on this computer, from Settings, whose pa
   await page.reload();
   await page.locator('#sidebar .book-row').nth(own.length - 1).waitFor();
 
-  // When sharing is turned off, the library is the browser's own, which no longer has the books.
+  // Turning off sharing switches back to the empty browser library while keeping shared books intact.
   ({ settings, share, said } = await mcpSettings(page));
   await share.uncheck();
-  await said.filter({ hasText: 'The books are kept in this browser again. Those of the shared library stay in it.' }).waitFor();
+  await said.filter({ hasText: 'Library sharing is off. Chrome is using its local browser library again; books already in the shared library remain there.' }).waitFor();
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByText('Make a book from the ReadKnit button in the toolbar, on the page of a site you want to read.').waitFor();
+  await page.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
   assert.equal(JSON.parse(rknit('list', '--json')).length, own.length);
 });
 
-test('the pages of a book are put in another order by dragging, with pages added among them, and the book is fetched again as they were left', async () => {
+test('reordering chapters via drag/keyboard and inserting links persists custom order across refetches', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?arranged`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
-  await popup.getByText('Looking for the pages this page leads to…').waitFor({ state: 'detached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
   // The page itself is in the book and stays in it.
   assert.ok(await rowOf(popup, 'This page').locator('input').isDisabled());
@@ -2820,7 +2797,7 @@ test('the pages of a book are put in another order by dragging, with pages added
   // inserted there. The other is already in the list and is checked where it is.
   const added = `${base}/book/news.html?arranged`;
   const adding = await addingBeside(popup, '4.2. Counting and Borrowing', 'below');
-  await adding.getByLabel('Addresses of the pages to add').fill(`${added} ${base}/book/ch04-03-windows.html`);
+  await adding.getByLabel('Page URLs to add').fill(`${added} ${base}/book/ch04-03-windows.html`);
   await adding.getByRole('button', { name: 'Add', exact: true }).click();
   await popup.locator('.outline-bar', { hasText: /^5 of / }).waitFor();
   const checked = () => popup.locator('label.entry:has(input:checked) .entry-title').allTextContents();
@@ -2842,9 +2819,9 @@ test('the pages of a book are put in another order by dragging, with pages added
   await screenshot(popup, 'popup-arranged');
 
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 5 Pages' }));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
-  await fetch.getByRole('button', { name: 'Open It' }).click();
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'the arranged book');
   await popup.close();
@@ -2866,7 +2843,7 @@ test('the pages of a book are put in another order by dragging, with pages added
 
   // After a refetch, the book is unchanged.
   await book.getByRole('button', { name: 'Refetch', exact: true }).click();
-  await book.getByText('Fetched again from the source').waitFor({ timeout: 60_000 });
+  await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
   const again = await book.evaluate(async () => {
     const id = Number(new URLSearchParams(location.search).get('book'));
     return (await chrome.runtime.sendMessage({ to: 'engine', command: 'outline', id })).value.sections.map((section) => section.source_url);
@@ -2875,7 +2852,7 @@ test('the pages of a book are put in another order by dragging, with pages added
   await book.close();
 });
 
-test('Advanced, in Settings, sets ReadKnit back, each asked once more: its settings, the CSS and the books staying; its books; and all of it, as it was installed', async () => {
+test('Settings → Advanced confirms each destructive action before resetting settings (keeping CSS and books), deleting all books, or resetting everything to its installed state', async () => {
   const book = await bookOfPage(`${base}/drawing.html?reset`);
   const kept = () => book.evaluate(async () => ({
     stored: await chrome.storage.local.get(null),
@@ -2892,7 +2869,7 @@ test('Advanced, in Settings, sets ReadKnit back, each asked once more: its setti
     });
     localStorage.setItem('downloadsAtATime', '2');
   }, bookId);
-  /** Clicks `name` under Advanced and answers its confirmation. The page is reloaded when the action is done. */
+  /** Clicks an Advanced reset button, checks its confirmation prompt, and awaits reload if accepted. */
   const advanced = async (name, accept, asks) => {
     await book.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = book.locator('dialog.settings-sheet');
@@ -2916,23 +2893,23 @@ test('Advanced, in Settings, sets ReadKnit back, each asked once more: its setti
   await book.locator('dialog.settings-sheet .danger-zone').scrollIntoViewIfNeeded();
   await screenshot(book, 'settings-advanced');
   await book.locator('dialog.settings-sheet').getByRole('button', { name: 'Cancel', exact: true }).click();
-  await advanced('Reset All Settings', true, /^Reset all settings to how they come\?/);
+  await advanced('Reset All Settings', true, /^Reset all settings to their defaults\?/);
   let now = await kept();
   assert.deepEqual(now.stored.bookPreferences, { [bookId]: { css: 'p { color: teal; }' } });
   assert.deepEqual(now.stored.sourcePreferences, { watchHours: 0, muted: [], css: { 'example.com': 'p { color: red; }' } });
   assert.deepEqual([now.stored.pluginOptions, now.atOnce, now.books], [undefined, null, before]);
 
   // Delete the books. Nothing is deleted when the confirmation is declined.
-  await advanced('Delete All Content…', false, /^Delete every book in the library\?\n\nThis can't be undone\./);
+  await advanced('Delete All Content…', false, /^Delete every book in the library\?\n\nThis cannot be undone\./);
   assert.deepEqual((await kept()).books, before);
-  await advanced('Delete All Content…', true, /can't be undone/);
-  await book.getByText('Make a book from the ReadKnit button in the toolbar, on the page of a site you want to read.').waitFor();
+  await advanced('Delete All Content…', true, /cannot be undone/);
+  await book.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
   now = await kept();
   assert.deepEqual([now.books, now.stored.bookPreferences], [[], undefined]);
   assert.deepEqual(now.stored.sourcePreferences.css, { 'example.com': 'p { color: red; }' });
   await book.close();
 
-  // Reset everything: a book made since, the CSS, and the agreement to how a book is made are removed.
+  // Reset Everything deletes newly created books, custom CSS, and first-use consent.
   const other = await bookOfPage(`${base}/drawing.html?everything`);
   await other.getByRole('button', { name: 'Settings', exact: true }).click();
   let asked = '';
@@ -2943,8 +2920,8 @@ test('Advanced, in Settings, sets ReadKnit back, each asked once more: its setti
   const read = other.waitForEvent('load');
   await other.locator('dialog.settings-sheet').getByRole('button', { name: 'Reset Everything…', exact: true }).click();
   await read;
-  assert.match(asked, /^Reset everything\? This deletes every book in the library, your settings, your CSS/);
-  await other.getByText('Make a book from the ReadKnit button in the toolbar, on the page of a site you want to read.').waitFor();
+  assert.match(asked, /^Reset everything\? This deletes every book in the library, your settings, custom CSS/);
+  await other.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
   const left = await other.evaluate(async () => ({
     stored: Object.keys(await chrome.storage.local.get(['bookPreferences', 'sourcePreferences', 'pluginOptions', 'plugins', 'libraryShared', 'agreedToHowItWorks'])),
     books: (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books.length,
@@ -2952,7 +2929,7 @@ test('Advanced, in Settings, sets ReadKnit back, each asked once more: its setti
   assert.deepEqual(left, { stored: [], books: 0 });
   await other.close();
 
-  // New Book explains how a book is made again, and a book is made as before.
+  // New Book prompts for first-use consent again and fetches normally afterward.
   const tab = await tabShowing(`${base}/drawing.html?afresh`);
   const popup = await context.newPage();
   watched(popup, 'popup');
@@ -2961,15 +2938,15 @@ test('Advanced, in Settings, sets ReadKnit back, each asked once more: its setti
   await popup.goto(`chrome-extension://${id}/popup.html?tab=${tabId}`);
   await popup.getByRole('button', { name: 'Agree and Continue' }).click();
   const fetch = await started(popup, await thisPageAlone(popup));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await popup.close();
   await tab.close();
 });
 
-test('a fetch started is brought into view', async () => {
+test('starting a fetch scrolls its progress card into view in a short popup window', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?view`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option', { hasText: 'Links in the page' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await popup.locator('select.candidates option', { hasText: 'Links on this page' }).waitFor({ state: 'attached', timeout: 30_000 });
   await keepOnly(popup, ['4.2. Counting and Borrowing']);
 
   // In a window too short to show the fetches under the list.
@@ -2979,7 +2956,7 @@ test('a fetch started is brought into view', async () => {
     const at = document.querySelector(`.fetch-item[data-fetch="${item}"]`).getBoundingClientRect();
     return at.top >= 0 && at.bottom <= window.innerHeight;
   }, await fetch.getAttribute('data-fetch'));
-  await fetch.getByText('The book is in the library.').waitFor({ timeout: 60_000 });
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await popup.close();
   await tab.close();
 });

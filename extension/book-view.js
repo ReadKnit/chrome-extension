@@ -1,33 +1,15 @@
-// The view of one book in the library: a preview of each chapter as it will
-// be exported, and the book's exports. The book stays in the library, so it
-// can be exported again at any time and to any format.
+// Reader view for a single book in the library: EPUB-rendered chapter preview,
+// chapter navigation footer, Reading Tools, Speak read-aloud, and status lines.
 //
-// The toolbar contains, in groups of icons that are named on hover:
-// - the library's toggle, first, while the library is collapsed;
-// - Back and Forward, then Refetch;
-// - the book's name in the middle, which a double-click renames;
-// - Speak and Reading Tools (which open in a separate bar under this one),
-//   and Settings.
+// Toolbar layout (icon-only buttons with tooltips):
+// - Left: sidebar toggle (when collapsed), Back/Forward history, Refetch.
+// - Center: book title (double-click to rename inline).
+// - Right: Speak, Reading Tools (expands a secondary bar below), Settings.
 //
-// The book's menu opens on a right-click on the preview, as it does on the
-// book's row. Export is in that menu and on the book's cover in the library.
-//
-// A footer under the preview has a button for the previous chapter and one
-// for the next. Between them is the chapters button. It shows the current
-// chapter and its position among the book's chapters, and opens the chapter
-// list over it. A line along the top of the footer shows how far the chapter
-// has been read.
-//
-// The preview follows the reading tools' settings. Speak reads it aloud,
-// chapter after chapter (`speech.js`). Each chapter opened, and each place
-// in a chapter that a link leads to, is a step that the library stores
-// (`steps`). Back and Forward move through these steps.
-//
-// Under the toolbar is the library's status area, which shows the tasks
-// running for any book. Under that are the status lines for this book: the
-// result of its fetch, what it is missing, and the new pages its source
-// lists. Each is on its own line, and a line that is no longer needed can
-// be dismissed.
+// Right-clicking the preview opens the same context menu as the sidebar row.
+// History navigation (`steps`) tracks every visited chapter and anchor link.
+// Status lines beneath the toolbar show global tasks followed by dismissible
+// per-book fetch outcomes, missing items, and newly discovered pages.
 
 import { h, fill, count } from './dom.js';
 import { missingText, searchWords, sourceOf } from './books.js';
@@ -40,32 +22,24 @@ import { cssOf, newPagesOf, siteOf, sitesOf } from './preferences.js';
 import { menu } from './menu.js';
 import { ICONS, toolButton } from './icons.js';
 
-/** Returns a status line for the area under the toolbar. It shows `content`,
- * and a dismiss button when `dismiss` is given: `dismiss` is the function
- * the button calls. */
+/** Builds a status banner line with an optional dismiss button callback. */
 export function statusLine(kind, content, { title = null, dismiss = null } = {}) {
   return h(`p.${kind}`, { title },
     ...content,
     dismiss ? h('button.dismiss', { type: 'button', title: 'Dismiss', 'aria-label': 'Dismiss', innerHTML: ICONS.dismiss, onclick: dismiss }) : null);
 }
 
-/** The CSS of a chapter's byline in the preview: one line of entries, each
- * preceded by its icon, with a dot between entries. */
+/** Preview stylesheet for the compact single-line chapter byline. */
 const BYLINE_CSS = `.readknit-byline { display: flex; flex-wrap: wrap; align-items: center; margin: 0.5em 0 1.4em; font-size: 0.8em; line-height: 1.6; opacity: 0.72; }
 .readknit-byline > span { display: inline-flex; align-items: center; gap: 0.4em; white-space: nowrap; }
 .readknit-byline > span + span::before { content: "·"; margin: 0 0.3em 0 0.7em; font-weight: 700; }
 .readknit-byline svg { flex: none; width: 1.05em; height: 1.05em; }`;
 
-/** The reading speed, in words per minute, used to estimate a chapter's
- * reading time. This is the speed at which adults read English prose
- * silently. */
+/** Average adult silent English reading speed (WPM) for reading-time estimates. */
 const WORDS_A_MINUTE = 238;
 
-/** Rewrites the chapter's byline in `page`. The EPUB plugin lays it out on
- * two lines: the source on one, the author and date on another. This
- * function puts it on one line under the title: the author, the publication
- * date, the reading time, and Source, a link to the page the chapter was
- * read from. */
+/** Condenses the EPUB header's source/credits lines into a single preview
+ * byline (author, publication date, estimated reading time, and Source link). */
 function setByline(page, lang) {
   const source = page.querySelector('.source_host a[href]');
   const author = page.querySelector('.credits .author')?.textContent;
@@ -90,15 +64,14 @@ function setByline(page, lang) {
   lines.forEach((line) => line.remove());
 }
 
-/** Returns the path, within the package, of the file that a link in the
- * package file `from` points to. */
+/** Resolves a relative href inside EPUB package path `from`. */
 const resolved = (href, from) => decodeURIComponent(new URL(href, `https://package.invalid/${from}`).pathname.slice(1));
 
-/** The CSS of a search match in the preview. */
+/** Highlight style for in-chapter search matches. */
 const FOUND_CSS = 'mark.readknit-found { background: rgb(250 204 21 / 0.45); color: inherit; border-radius: 2px; }';
 
-/** Marks every place in `document` where the text contains one of the search
- * words of `query`, ignoring case. Returns the first mark. */
+/** Highlights case-insensitive occurrences of `query` words inside `document`
+ * and returns the first `<mark>` element, or null. */
 function markFound(document, query) {
   const words = searchWords(query);
   if (!words.length || !document.body) {
@@ -132,16 +105,15 @@ function markFound(document, query) {
 }
 
 export class BookView {
-  /** Creates the view of book `id`.
-   * - `state`: the library state the engine reports.
-   * - `place`: where in the book to open (`{ chapter, fragment, scroll, found }`).
-   * - `steps`: the library's navigation steps, used to go to a place and back.
-   * - `preferences()`: returns the user's preferences for the books.
-   * - `bookMenu()`: returns the items of the book's menu.
-   * - `rename(label)`: turns `label`, the book's title, into a field for
-   *   renaming the book.
-   * - `toggle`: where the library puts its toggle while it is collapsed.
-   * - `tasks`: the library's status area. */
+  /** Mounts the reader view for book `id`.
+   * - `state`: current library state from the engine.
+   * - `place`: initial reading position (`{ chapter, fragment, scroll, found }`).
+   * - `steps`: history controller for Back/Forward navigation and scroll persistence.
+   * - `preferences()`: returns active user preferences.
+   * - `bookMenu()`: returns context menu items for this book.
+   * - `rename(label)`: activates inline title editing on `label`.
+   * - `toggle`: toolbar slot hosting the sidebar toggle when collapsed.
+   * - `tasks`: shared global task status container. */
   constructor(id, state, { toggle = null, tasks = null, place = null, steps, preferences, bookMenu, rename }) {
     this.id = id;
     this.tasks = tasks;
@@ -152,16 +124,16 @@ export class BookView {
     this.toggle = toggle;
     this.steps = steps;
     this.chapters = [];
-    /** The chapter shown, and the place it was opened at */
+    /** Active chapter display order and target position. */
     this.selected = place?.chapter ?? null;
     this.place = place ?? {};
-    /** The laid-out package: each chapter's page, and the URLs of the other files */
+    /** Rendered EPUB layout (`sections`, chapter HTML map, asset blob URLs). */
     this.layout = null;
-    /** The layout in progress, and whether to lay out again when it finishes */
+    /** In-flight layout promise and flag to coalesce trailing re-layouts. */
     this.layingOut = null;
     this.layOutAgain = false;
     this.tools = new ReadingTools(() => this.applyReading(), () => this.refreshHeader());
-    /** Aborts the view's listeners on the page when the view is closed */
+    /** AbortController cleaning up document listeners when the view closes. */
     this.listening = new AbortController();
     this.speech = new Speech({
       lang: state.books.find((book) => book.id === id)?.lang_code,
@@ -171,14 +143,14 @@ export class BookView {
     });
     this.message = '';
     this.messageIsError = false;
-    /** The dismissed status lines, keyed by their text */
+    /** Dismissed status-line keys for this view instance. */
     this.dismissed = new Set();
     this.build();
     this.load();
   }
 
-  /** Sends `command` for this book to the engine. If the command cannot be
-   * sent, shows an error that names the action as `couldnt`. */
+  /** Sends a book-scoped engine command and displays an error banner prefixed
+   * with `couldnt` if it fails. */
   async ask(command, details, couldnt) {
     try {
       await engine(command, { id: this.id, ...details });
@@ -200,14 +172,13 @@ export class BookView {
     return this.state.refetches[this.id];
   }
 
-  /** Updates the view with the library state the engine now reports. */
+  /** Syncs the view with updated library state from the engine. */
   update(state) {
     this.state = state;
     if (!this.summary) {
       return;
     }
-    // The book's new chapters are in the library: either all of them, or, for a
-    // new book that is being fetched, the ones read so far.
+    // Reload outline and preview when a fetch finishes or writes a new progressive snapshot.
     const fetch = this.refetch?.fetch;
     const readSoFar = fetch ? `${fetch.id}:${fetch.readSoFar}` : null;
     if ((fetch?.state === 'done' && this.lastFetched !== 'done') || (fetch?.readSoFar && readSoFar !== this.lastReadSoFar)) {
@@ -218,7 +189,7 @@ export class BookView {
     this.refreshHeader();
   }
 
-  /** Shows `message`, the result of an action. */
+  /** Displays an ephemeral status or error banner for this book. */
   show(message, isError = false) {
     this.message = message;
     this.messageIsError = isError;
@@ -235,30 +206,26 @@ export class BookView {
       this.refreshChapters();
       await this.layOutPreview();
     } catch (error) {
-      this.show(`Couldn't read the book: ${error.message}`, true);
+      this.show(`Couldn't open book: ${error.message}`, true);
     }
   }
 
-  /** The CSS applied on top of the reader stylesheet: the book's CSS, or
-   * otherwise its site's CSS. */
+  /** Effective custom CSS for this book (per-book override, else site CSS). */
   get css() {
     return cssOf(this.summary, this.preferences());
   }
 
-  /** Handles a change to the user's preferences. If the CSS changed, a preview
-   * that is laid out, or being laid out, is laid out again. */
+  /** Refreshes header notices and re-renders the preview if custom CSS changed. */
   preferencesChanged() {
-    // The new pages the source lists may have changed.
+    // Watch notices (new pages) may have changed alongside CSS.
     this.refreshHeader();
     if (this.summary && (this.layout || this.layingOut) && this.css !== this.laidOutCss) {
       this.layOutPreview();
     }
   }
 
-  /** Lays the book out for the preview, with its current CSS. Only one layout
-   * runs at a time. A call made while a layout is running causes one more
-   * layout when that one finishes, so the final layout uses the book and CSS
-   * of the latest call. */
+  /** Renders the preview via the active EPUB plugin, running at most one layout
+   * at a time and coalescing overlapping requests so the latest CSS always wins. */
   layOutPreview() {
     this.layOutAgain = true;
     this.layingOut ??= this.layOut().finally(() => {
@@ -275,16 +242,15 @@ export class BookView {
         this.layout = await engineApart('preview', { id: this.id, css: this.laidOutCss, plugin: await previewPlugin() });
       }
     } catch (error) {
-      this.show(`Couldn't lay out the preview: ${error.message}`, true);
+      this.show(`Couldn't render preview: ${error.message}`, true);
       return;
     }
     this.showChapter(this.place);
     this.refreshChapters();
   }
 
-  /** Goes to `place` (`{ chapter, fragment, scroll, found }`), one of the
-   * library's steps. If the place is in the chapter shown, the chapter is not
-   * opened again. */
+  /** Navigates the view to `place` (`{ chapter, fragment, scroll, found }`),
+   * scrolling in place when the target chapter is already loaded. */
   go(place) {
     const chapter = place?.chapter ?? this.chapters[0]?.display_order ?? null;
     const shown = this.place;
@@ -299,15 +265,13 @@ export class BookView {
     this.refreshHeader();
   }
 
-  /** Opens a place in the book as a new step: `chapter`, and the `fragment`
-   * in it that a link leads to. */
+  /** Pushes a new browser history step for `chapter` and optional `fragment`. */
   navigate(chapter, fragment = null) {
     this.steps.navigate({ book: this.id, chapter, fragment });
   }
 
-  /** Scrolls the chapter shown to `place`. It uses the reader's saved scroll
-   * position, otherwise the link's fragment, otherwise the search match,
-   * otherwise the top. */
+  /** Scrolls the preview to the saved offset, target fragment, first search
+   * match, or top of the chapter (in that priority order). */
   scrollTo({ scroll = null, fragment = null }, found = null) {
     const document = this.preview.contentDocument;
     const window = this.preview.contentWindow;
@@ -326,9 +290,8 @@ export class BookView {
     }
   }
 
-  /** Shows the selected chapter in the preview, as the EPUB will show it, at
-   * `place`. Each chapter gets a new frame, so the frame adds no entry of its
-   * own to the tab's history. */
+  /** Renders the active chapter inside a fresh `srcdoc` iframe so iframe
+   * navigations never pollute the parent tab's Back/Forward history. */
   showChapter(place = {}) {
     const path = this.layout?.sections.find((s) => s.display_order === this.selected)?.path;
     if (!path) {
@@ -337,7 +300,7 @@ export class BookView {
       return;
     }
     const page = new DOMParser().parseFromString(this.layout.chapters[path], 'text/html');
-    // The chapter's stylesheets and images are files of the package.
+    // Rewrite relative stylesheet and image paths to package blob URLs.
     for (const [selector, attribute] of [['link[href]', 'href'], ['img[src]', 'src'], ['image[href]', 'href']]) {
       for (const element of page.querySelectorAll(selector)) {
         const address = this.layout.addresses[resolved(element.getAttribute(attribute), path)];
@@ -349,7 +312,7 @@ export class BookView {
     page.head.append(Object.assign(page.createElement('style'), { id: 'readknit-reading', textContent: this.tools.css }));
     setByline(page, this.summary?.lang_code);
     page.head.append(Object.assign(page.createElement('style'), { textContent: `${FOUND_CSS}\n${SPEAKING_CSS}\n${BYLINE_CSS}` }));
-    const frame = h('iframe.preview', { title: 'Preview of the chapter' });
+    const frame = h('iframe.preview', { title: 'Chapter preview' });
     frame.style.colorScheme = this.tools.colorScheme;
     frame.onload = () => this.previewLoaded(frame, path, place);
     frame.srcdoc = `<!doctype html>${page.documentElement.outerHTML}`;
@@ -357,10 +320,8 @@ export class BookView {
     this.preview = frame;
   }
 
-  /** Sets up the chapter shown, at its place. A link to a place in the chapter
-   * goes to that place, a link to another chapter opens that chapter, and a
-   * link to the web opens a tab. Each of these is a step. The reader's scroll
-   * position is stored with the step. */
+  /** Wires scroll tracking, search highlighting, context menus, and link
+   * interception once the preview iframe finishes loading. */
   previewLoaded(frame, path, place) {
     if (frame !== this.preview) {
       return;
@@ -369,7 +330,7 @@ export class BookView {
     const found = place.found ? markFound(document, place.found) : null;
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
-    // The chapter grows as its images load and as the reading tools restyle it.
+    // Recompute scroll progress as images load or Reading Tools change reflow.
     new frame.contentWindow.ResizeObserver(() => this.refreshProgress()).observe(document.documentElement);
     let keeping;
     frame.contentWindow.addEventListener('scroll', () => {
@@ -381,11 +342,10 @@ export class BookView {
         }
       }, 200);
     });
-    // A click in the frame closes anything that is open over it. A right-click
-    // opens the book's menu there, unless text is selected or the target is a
-    // link or an image: the browser's own menu copies or saves those.
-    // On macOS a right-click first selects the word under it, so the selection
-    // is checked as it was before the button went down.
+    // Close overlays on click; open the book context menu on right-click unless
+    // text is selected or the target is a link/image (keep Chrome's native menu).
+    // Capture selection state on mousedown because macOS selects the word under
+    // the cursor before dispatching `contextmenu`.
     let chosen = false;
     document.addEventListener('mousedown', () => {
       chosen = !document.getSelection().isCollapsed;
@@ -408,10 +368,9 @@ export class BookView {
       if (!href) {
         return;
       }
-      // The page's URL is the library's, so a link is never followed in the frame.
+      // Never navigate the srcdoc iframe directly.
       event.preventDefault();
-      // A link to the web opens in a tab. A link with any other scheme opens
-      // nothing.
+      // Open external HTTP(S) links in a new tab; ignore other schemes.
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
         if (/^https?:/i.test(href)) {
           chrome.tabs.create({ url: href });
@@ -426,9 +385,7 @@ export class BookView {
     });
   }
 
-  /** Updates the reading progress of the chapter shown: the scrolled distance
-   * as a fraction of the scrollable distance. At the top it is zero,
-   * regardless of how much of the chapter is in view. */
+  /** Updates the footer scroll progress bar (`0%` at top, `100%` at bottom). */
   refreshProgress() {
     const page = this.preview.contentDocument?.scrollingElement;
     const scrolls = page ? page.scrollHeight - page.clientHeight : 0;
@@ -437,8 +394,7 @@ export class BookView {
     this.readTrack.setAttribute('aria-valuenow', String(Math.round(read * 100)));
   }
 
-  /** Applies the reading tools' settings to the chapter shown, keeping the
-   * reader's position. */
+  /** Applies Reading Tools style overrides in place without reloading the iframe. */
   applyReading() {
     this.preview.style.colorScheme = this.tools.colorScheme;
     const style = this.preview.contentDocument?.getElementById('readknit-reading');
@@ -454,9 +410,8 @@ export class BookView {
 
   // Actions
 
-  /** Called when Speak has read the chapter to its end. Opens the next
-   * chapter, which is read once it is shown. Returns false at the end of the
-   * book. */
+  /** Advances to the next chapter when Speak finishes the current one;
+   * returns false at the end of the book. */
   speakNext() {
     const rows = this.flatChapters();
     const next = rows[rows.findIndex(({ chapter }) => chapter.display_order === this.selected) + 1]?.chapter;
@@ -466,7 +421,7 @@ export class BookView {
     return Boolean(next);
   }
 
-  /** Opens the book's menu at the point `at`. */
+  /** Opens the book context menu at `{ x, y }`. */
   openMenu(at) {
     menu.open(this.bookMenu(), { name: 'Book', ...at });
   }
@@ -481,7 +436,7 @@ export class BookView {
       this.chapterRows);
     this.buildToolbar();
     this.buildFoot();
-    this.preview = h('iframe.preview', { title: 'Preview of the chapter' });
+    this.preview = h('iframe.preview', { title: 'Chapter preview' });
     this.element = h('section.book',
       h('header.book-header', this.toolbar, this.tools.element, this.tasks, this.statusLines),
       h('div.book-body', h('div.preview-area', this.preview, this.speech.element, this.foot)));
@@ -495,27 +450,25 @@ export class BookView {
     this.refreshHeader();
   }
 
-  /** Builds the toolbar over the book: the library's toggle while the library
-   * is collapsed, Back and Forward through the reading steps, and Refetch;
-   * the book's name in the middle, which a double-click renames; Speak and
-   * Reading Tools; and Settings. */
+  /** Builds the book toolbar (sidebar toggle when collapsed, Back/Forward,
+   * Refetch, double-click-to-rename title, Speak, Reading Tools, Settings). */
   buildToolbar() {
     const group = (...buttons) => h('div.tool-group', ...buttons);
-    this.backButton = toolButton({ name: 'Back', icon: ICONS.back, title: 'Back to what you read before (Alt+←)', onclick: () => history.back() });
-    this.forwardButton = toolButton({ name: 'Forward', icon: ICONS.forward, title: 'Forward again (Alt+→)', onclick: () => history.forward() });
+    this.backButton = toolButton({ name: 'Back', icon: ICONS.back, title: 'Back to previous location', onclick: () => history.back() });
+    this.forwardButton = toolButton({ name: 'Forward', icon: ICONS.forward, title: 'Forward to next location', onclick: () => history.forward() });
     this.settingsButton = markingUpdates(toolButton({
       name: 'Settings', icon: ICONS.settings, title: SETTINGS_TITLE, onclick: () => openSettings({ pane: 'sources', sites: sitesOf(this.state.books) }),
     }));
     this.toolsButton = toolButton({
-      name: 'Reading Tools', icon: ICONS.text, title: 'Reading Tools: theme, font, width and text size of the preview',
+      name: 'Reading Tools', icon: ICONS.text, title: 'Reading Tools: adjust preview theme, font, width, and text size',
       'aria-controls': this.tools.element.id,
       onclick: () => this.tools.toggle(),
     });
     this.speakButton = toolButton({
-      name: 'Speak', icon: ICONS.speak, title: 'Speak: read the chapter aloud, from where you are',
+      name: 'Speak', icon: ICONS.speak, title: 'Speak: read this chapter aloud from your current position',
       onclick: () => (this.speech.open ? this.speech.stop() : this.speech.start(this.preview.contentDocument, this.selected)),
     });
-    this.refetchButton = toolButton({ name: 'Refetch', icon: ICONS.refetch, onclick: () => this.ask('refetch', {}, 'Couldn\'t fetch again') });
+    this.refetchButton = toolButton({ name: 'Refetch', icon: ICONS.refetch, onclick: () => this.ask('refetch', {}, 'Couldn\'t refetch book') });
     this.nameLabel = h('div.book-name', { ondblclick: () => this.rename(this.nameLabel) });
     this.toolbarStart = h('div.toolbar-start',
       this.toggle,
@@ -528,11 +481,8 @@ export class BookView {
       this.toolbarStart, h('div.book-heading', this.nameLabel), this.toolbarEnd);
   }
 
-  /** Builds the footer under the preview. It has a button for the previous
-   * chapter and one for the next. Between them is the chapters button, which
-   * shows the current chapter and its position among the book's chapters, and
-   * opens the chapter list over it. A line along the top of the footer shows
-   * how far the current chapter has been read. */
+  /** Builds the chapter navigation footer with previous/next buttons, chapter
+   * picker popover button, position counter, and top scroll progress bar. */
   buildFoot() {
     const to = (icon, before) => {
       const label = h('span');
@@ -548,16 +498,15 @@ export class BookView {
     }, h('span.tool-icon', { innerHTML: ICONS.chapters }), this.chapterLabel, h('span.tool-icon.chevron', { innerHTML: ICONS.chevron }));
     this.placeLabel = h('span.book-place');
     this.readFill = h('div.read-fill');
-    this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'How far the chapter is read', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
-    this.foot = h('nav.chapter-foot', { 'aria-label': 'The chapters' },
+    this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'Chapter reading progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
+    this.foot = h('nav.chapter-foot', { 'aria-label': 'Chapter navigation' },
       this.readTrack,
       this.previous.button,
       h('div.foot-middle', h('div.contents-anchor', h('div.tool-group', this.chaptersButton), this.contents), this.placeLabel),
       this.next.button);
   }
 
-  /** Updates the footer to the chapter shown: the chapters button, the
-   * position beside it, and the previous and next chapter buttons. */
+  /** Updates the footer labels and previous/next navigation buttons. */
   refreshPlace() {
     const rows = this.flatChapters();
     const at = rows.findIndex(({ chapter }) => chapter.display_order === this.selected);
@@ -575,7 +524,7 @@ export class BookView {
     }
   }
 
-  /** Opens the chapter list over its button, scrolled to the chapter shown. */
+  /** Opens the chapter popover scrolled to the active chapter. */
   openContents() {
     this.contents.hidden = false;
     this.chaptersButton.setAttribute('aria-expanded', 'true');
@@ -591,9 +540,7 @@ export class BookView {
     }
   }
 
-  /** Returns a function that dismisses a status line until its text changes,
-   * or null if the line is already dismissed. `key` identifies the line by
-   * its text. */
+  /** Returns a dismiss callback for status line `key`, or null if already dismissed. */
   dismissable(key) {
     return this.dismissed.has(key) ? null : () => {
       this.dismissed.add(key);
@@ -612,8 +559,7 @@ export class BookView {
     if (this.message) {
       lines.push(statusLine(this.messageIsError ? 'error' : 'ok', [this.message], { dismiss: () => this.show('') }));
     }
-    // A fetch in progress is shown in the library's status area. Its result is
-    // shown here.
+    // Active fetches display in the shared task area; terminal outcomes display here.
     if (refetch) {
       const fetch = refetch.fetch;
       const outcome = (kind, text) => {
@@ -622,46 +568,44 @@ export class BookView {
       };
       const state = refetch.finding ? 'finding' : fetch.state;
       if (state === 'cancelled') {
-        lines.push(outcome('meta', refetch.first ? 'Cancelled: the book has what was read, the rest missing' : 'Cancelled: the book is as it was'));
+        lines.push(outcome('meta', refetch.first ? 'Canceled — downloaded chapters were kept; remaining pages are marked missing.' : 'Canceled — the book was left unchanged.'));
       } else if (state === 'failed') {
-        lines.push(outcome('error', `Couldn't fetch${refetch.first ? '' : ' again'}: ${fetch.reason}`));
+        lines.push(outcome('error', `Couldn't ${refetch.first ? 'fetch' : 'refetch'} book: ${fetch.reason}`));
       } else if (state === 'done' && !refetch.first && !(refetch.onlyMissing && missingText(summary.missing))) {
-        lines.push(outcome('ok', refetch.onlyMissing ? 'Fetched what was missing' : 'Fetched again from the source'));
+        lines.push(outcome('ok', refetch.onlyMissing ? 'Downloaded missing items.' : 'Refetched from source.'));
       }
       const dismissFailures = this.dismissable(`${fetch.id}:failures:${fetch.failures.length}`);
       if (fetch.failures.length && dismissFailures) {
-        lines.push(statusLine('warning', [`${fetch.failures.length} could not be downloaded`], {
+        lines.push(statusLine('warning', [`${count(fetch.failures.length, 'item')} couldn't be downloaded`], {
           title: fetch.failures.slice(0, 20).join('\n'), dismiss: dismissFailures,
         }));
       }
     }
-    // What the last fetch could not get for a temporary reason, with a way to
-    // fetch only that.
+    // Missing items from the previous fetch, with an option to retry only those.
     const missing = missingText(summary.missing);
     const dismissMissing = this.dismissable(`missing:${missing}`);
     if (missing && !refetch?.isWorking && dismissMissing) {
       lines.push(statusLine('warning', [
         `⚠ ${missing}`,
-        h('button.small', { onclick: () => this.ask('retryMissing', {}, 'Couldn\'t fetch what was missing'), title: 'Fetch only what didn\'t download, in its place' }, 'Retry Missing'),
+        h('button.small', { onclick: () => this.ask('retryMissing', {}, 'Couldn\'t retry missing items'), title: 'Retry only the pages and images that failed to download' }, 'Retry Missing'),
       ], { title: summary.missing.slice(0, 20).map((m) => `${m.address}: ${m.reason}`).join('\n'), dismiss: dismissMissing }));
     }
-    // The pages the source lists that the book does not have yet, with a way to
-    // fetch them.
+    // Newly discovered pages at the book's source, with a button to fetch them.
     const newPages = newPagesOf(summary, this.preferences());
     const dismissNew = this.dismissable(`new:${newPages.join('\n')}`);
     if (newPages.length && !refetch?.isWorking && dismissNew) {
       lines.push(statusLine('new-pages', [
-        `${count(newPages.length, 'new page')} at ${siteOf(summary)}`,
-        h('button.small.primary', { onclick: () => this.ask('refetch', {}, 'Couldn\'t fetch again'), title: newPages.slice(0, 10).join('\n') },
-          newPages.length === 1 ? 'Fetch It' : 'Fetch Them'),
+        `${count(newPages.length, 'new page')} found on ${siteOf(summary)}`,
+        h('button.small.primary', { onclick: () => this.ask('refetch', {}, 'Couldn\'t refetch book'), title: newPages.slice(0, 10).join('\n') },
+          newPages.length === 1 ? 'Fetch Page' : 'Fetch Pages'),
       ], { dismiss: dismissNew }));
     }
     fill(this.statusLines, lines);
 
     this.refetchButton.disabled = !source || Boolean(refetch?.isWorking);
     this.refetchButton.title = source
-      ? `Refetch: fetch the book again from ${source.address}. Its table of contents is found again, so new pages come in. Pages you unchecked stay out, and the title and author stay.`
-      : 'This book doesn\'t say where its pages came from. Fetch it again from New Book.';
+      ? `Refetch: update this book from ${source.address}. New pages are added while unchecked pages stay excluded and your title and author are kept.`
+      : 'This book has no saved source URL. Create a new copy from New Book to update it.';
     this.nameLabel.textContent = summary.title;
     this.nameLabel.title = `${summary.author ? `${summary.title} — ${summary.author}` : summary.title}\nDouble-click to rename`;
     this.backButton.disabled = !this.steps.canGoBack;
@@ -683,8 +627,8 @@ export class BookView {
     return rows;
   }
 
-  /** Returns the reason the page of `chapter` could not be read, if it could
-   * not. Returns `pending` while the book's fetch has not read it yet. */
+  /** Returns the missing/failed record for `chapter`, marked `pending: true`
+   * while an active fetch has not yet attempted or failed that page. */
   failureOf(chapter) {
     const missing = this.summary?.missing.find((item) => item.kind === 'page' && item.address === chapter.source_url);
     const fetch = this.refetch?.isWorking ? this.refetch.fetch : null;
@@ -694,9 +638,7 @@ export class BookView {
     return missing ?? null;
   }
 
-  /** Updates the chapter list. Each chapter is nested under its parent. The
-   * chapter shown is marked, and a page that could not be read is marked with
-   * the reason. */
+  /** Re-renders the nested chapter popover with active, pending, and failed indicators. */
   refreshChapters() {
     this.refreshPlace();
     const rows = this.flatChapters();
@@ -709,25 +651,25 @@ export class BookView {
           className: `chapter${selected ? ' selected' : ''}${failure?.pending ? ' pending' : failure ? ' failed' : ''}`,
           'aria-current': selected ? 'page' : null,
           style: { paddingLeft: `${depth * 16 + 12}px` },
-          title: failure?.pending ? `Not read yet\n${chapter.source_url}`
-            : failure ? `Couldn't be read: ${failure.reason}\n${chapter.source_url}` : chapter.source_url,
+          title: failure?.pending ? `Not downloaded yet\n${chapter.source_url}`
+            : failure ? `Failed to download: ${failure.reason}\n${chapter.source_url}` : chapter.source_url,
           onclick: () => this.select(chapter.display_order),
           oncontextmenu: (event) => this.chapterMenu(event, chapter),
-        }, failure?.pending ? h('span.pending-mark', { 'aria-label': 'Not read yet' }, '…')
-          : failure ? h('span.failed-mark', { 'aria-label': 'Couldn\'t be read' }, '⚠') : null, chapter.title);
+        }, failure?.pending ? h('span.pending-mark', { 'aria-label': 'Not downloaded yet' }, '…')
+          : failure ? h('span.failed-mark', { 'aria-label': 'Failed to download' }, '⚠') : null, chapter.title);
       })
       : h('p.hint', {}, 'No chapters'));
   }
 
-  /** Opens a chapter's menu, which has the page the chapter was read from. */
+  /** Opens a chapter's context menu with links to its original source page. */
   chapterMenu(event, chapter) {
     if (!chapter.source_url) {
       return;
     }
     event.preventDefault();
     menu.open([
-      { label: 'Open the Original Page', act: () => chrome.tabs.create({ url: chapter.source_url }) },
-      { label: 'Copy the Original Address', act: () => navigator.clipboard.writeText(chapter.source_url) },
+      { label: 'Open Original Page', act: () => chrome.tabs.create({ url: chapter.source_url }) },
+      { label: 'Copy Original URL', act: () => navigator.clipboard.writeText(chapter.source_url) },
     ], { name: 'Chapter', x: event.clientX, y: event.clientY });
   }
 }
