@@ -325,27 +325,6 @@ async function lookAgain() {
   }
 }
 
-/** `chrome.storage.local` key recording first-use consent. */
-const AGREED = 'agreedToHowItWorks';
-const PRIVACY = 'https://github.com/ReadKnit/chrome-extension/blob/main/PRIVACY.md';
-
-/** Shows the first-use explanation and waits for consent before reading the
- * active tab or contacting its site. */
-async function agreed() {
-  if ((await chrome.storage.local.get(AGREED))[AGREED]) {
-    return;
-  }
-  await new Promise((resolve) => {
-    fill(view, h('section.how-it-works',
-      h('h2', {}, 'How ReadKnit works'),
-      h('p', {}, 'ReadKnit scans the current page—along with the site\'s robots.txt, any linked feeds, and its sitemap—to discover chapters, then downloads the pages you choose using your browser session (including active sign-ins).'),
-      h('p', {}, 'Books are stored locally in your browser. Nothing about you, your browsing, or your books is sent to ReadKnit or any third party.'),
-      h('p.meta', {}, h('a', { href: PRIVACY, target: '_blank', rel: 'noreferrer' }, 'Privacy Policy')),
-      h('button.primary', { onclick: resolve }, 'Agree and Continue')));
-  });
-  await chrome.storage.local.set({ [AGREED]: true });
-}
-
 async function start() {
   const asked = new URLSearchParams(location.search).get('tab');
   [tab] = asked ? [await chrome.tabs.get(Number(asked))] : await chrome.tabs.query({ active: true, currentWindow: true });
@@ -356,8 +335,6 @@ async function start() {
       h('span.spacer'),
       h('button.quiet', { onclick: () => openLibrary(), title: 'Open your library to read, edit, and export books' }, 'Library')),
     view);
-  render();
-  await agreed();
   fill(view, h('p.working', {}, h('span.spinner'), 'Reading page…'));
   onEngineChange(refresh);
   const page = await pageInTab();

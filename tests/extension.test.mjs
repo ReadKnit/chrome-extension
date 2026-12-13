@@ -268,11 +268,6 @@ before(async () => {
     viewport: { width: 1280, height: 800 },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP other.test 127.0.0.1, MAP api.github.com ~NOTFOUND'],
   });
-  // Pre-approve first-use consent so individual tests open directly into New Book.
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${id}/popup.html?tab=0`);
-  await page.evaluate(() => chrome.storage.local.set({ agreedToHowItWorks: true }));
-  await page.close();
 });
 
 after(async () => {
@@ -424,20 +419,9 @@ test('empty library explains how to create a book and opens Settings across tabs
   await page.close();
 });
 
-test('New Book shows first-use consent before scanning the page and persists the concurrent download limit', async () => {
+test('New Book scans the current page immediately and persists the concurrent download limit', async () => {
   const tab = await tabShowing(`${base}/book/news.html`);
-  let popup = await context.newPage();
-  watched(popup, 'popup');
-  await popup.goto(`chrome-extension://${id}/popup.html?tab=0`);
-  const tabId = await popup.evaluate(async (address) => {
-    await chrome.storage.local.remove('agreedToHowItWorks');
-    return (await chrome.tabs.query({ url: address }))[0].id;
-  }, tab.url());
-  await popup.goto(`chrome-extension://${id}/popup.html?tab=${tabId}`);
-  await popup.getByRole('heading', { name: 'How ReadKnit works' }).waitFor();
-  await popup.getByText('Nothing about you, your browsing, or your books is sent to ReadKnit or any third party.').waitFor();
-  assert.equal(await popup.locator('.popup-body .page-line').count(), 0);
-  await popup.getByRole('button', { name: 'Agree and Continue' }).click();
+  let popup = await popupOver(tab);
   await popup.locator('.popup-body .page-line').waitFor();
   const atATime = popup.getByLabel('Concurrent downloads');
   assert.equal(await atATime.inputValue(), '6');
@@ -445,9 +429,8 @@ test('New Book shows first-use consent before scanning the page and persists the
   await atATime.blur();
   await popup.close();
 
-  // The agreement is requested only once, and the number is kept as the user left it.
+  // The concurrency limit is kept as the user left it across openings.
   popup = await popupOver(tab);
-  assert.equal(await popup.getByRole('heading', { name: 'How ReadKnit works' }).count(), 0);
   assert.equal(await popup.getByLabel('Concurrent downloads').inputValue(), '2');
   await popup.getByLabel('Concurrent downloads').fill('6');
   await popup.getByLabel('Concurrent downloads').blur();
@@ -2909,7 +2892,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
   assert.deepEqual(now.stored.sourcePreferences.css, { 'example.com': 'p { color: red; }' });
   await book.close();
 
-  // Reset Everything deletes newly created books, custom CSS, and first-use consent.
+  // Reset Everything deletes newly created books, custom CSS, and stored preferences.
   const other = await bookOfPage(`${base}/drawing.html?everything`);
   await other.getByRole('button', { name: 'Settings', exact: true }).click();
   let asked = '';
@@ -2923,20 +2906,15 @@ test('Settings → Advanced confirms each destructive action before resetting se
   assert.match(asked, /^Reset everything\? This deletes every book in the library, your settings, custom CSS/);
   await other.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
   const left = await other.evaluate(async () => ({
-    stored: Object.keys(await chrome.storage.local.get(['bookPreferences', 'sourcePreferences', 'pluginOptions', 'plugins', 'libraryShared', 'agreedToHowItWorks'])),
+    stored: Object.keys(await chrome.storage.local.get(['bookPreferences', 'sourcePreferences', 'pluginOptions', 'plugins', 'libraryShared'])),
     books: (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books.length,
   }));
   assert.deepEqual(left, { stored: [], books: 0 });
   await other.close();
 
-  // New Book prompts for first-use consent again and fetches normally afterward.
+  // New Book opens cleanly and fetches normally afterward.
   const tab = await tabShowing(`${base}/drawing.html?afresh`);
-  const popup = await context.newPage();
-  watched(popup, 'popup');
-  await popup.goto(`chrome-extension://${id}/popup.html?tab=0`);
-  const tabId = await popup.evaluate(async (address) => (await chrome.tabs.query({ url: address }))[0].id, tab.url());
-  await popup.goto(`chrome-extension://${id}/popup.html?tab=${tabId}`);
-  await popup.getByRole('button', { name: 'Agree and Continue' }).click();
+  const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await popup.close();

@@ -335,9 +335,6 @@ body.popup { width: 480px; }
 .toc-row label.from { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .fetch-row label.downloads { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
 .fetch-row label.downloads input { width: 48px; min-height: 28px; }
-.how-it-works { display: flex; flex-direction: column; gap: 8px; }
-.how-it-works h2, .how-it-works p { margin: 0; }
-.how-it-works button { align-self: flex-start; margin-top: 4px; }
 select.candidates { flex: 1; min-width: 0; height: 34px; }
 .toc-row button.reload { flex: none; width: 34px; min-height: 34px; padding: 0; }
 .toc-row button.reload svg { display: block; margin: auto; }
