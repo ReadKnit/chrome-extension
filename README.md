@@ -58,8 +58,6 @@ scripts/fetch_engine.sh
 
 </details>
 
-## Privacy & License
-
-ReadKnit runs locally with no account, analytics, or telemetry—see [PRIVACY.md](PRIVACY.md) for full details.
+## License
 
 Released under the [MIT License](LICENSE).
