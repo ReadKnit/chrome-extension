@@ -196,7 +196,7 @@ function advanced() {
     localStorage.clear();
   };
   const sharedWarning = async () => (await isLibraryShared()
-    ? '\n\nYour library is shared, so books in ReadKnit\'s local library on this computer (used by the Mac app and rknit) will also be deleted.'
+    ? '\n\nYour library is shared, so books in the local library on this computer (the file rknit opens) will also be deleted.'
     : '');
   return [
     h('h3', {}, 'Advanced'),
@@ -301,7 +301,7 @@ function mcpPane() {
   drawAssistant();
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
-    h('p.meta', {}, 'Connect an AI assistant to your books—including pages fetched in Chrome with your sign-ins—through ReadKnit\'s MCP server, which uses the local library shared with the Mac app and the rknit CLI. By default, Chrome keeps books inside the browser; enabling sharing moves them into that shared local library. Books fetched or exported in Chrome are still fetched and exported by the browser.'),
+    h('p.meta', {}, 'Connect an AI assistant to your books—including pages fetched in Chrome with your sign-ins—through ReadKnit\'s MCP server, which uses the local library the rknit CLI opens. By default, Chrome keeps books inside the browser; enabling sharing moves them into that library. Books fetched or exported in Chrome are still fetched and exported by the browser.'),
     h('h3', {}, 'Share Library with ReadKnit on This Computer'),
     h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
       h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Skip this step if rknit is already installed:'),

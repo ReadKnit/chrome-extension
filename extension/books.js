@@ -1,4 +1,4 @@
-// Book helpers shared across UI screens, matching the Mac app: book source
+// Book helpers shared across UI screens: book source
 // metadata, selected table-of-contents entries, URL parsing, and missing-item
 // summaries.
 
@@ -56,7 +56,7 @@ export function addressesIn(text) {
  * - `arranged`: pages in the user's custom order, including added links.
  * - `excluded`: unchecked page URLs.
  * - `follow_internal_links`: whether to follow same-site links.
- * Uses snake_case with sorted keys to match the Mac app. */
+ * Uses snake_case with sorted keys. */
 export function sourceJson(source) {
   const sorted = Object.fromEntries(Object.entries(source)
     .filter(([, value]) => value !== undefined && value !== null)

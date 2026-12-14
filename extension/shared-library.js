@@ -1,5 +1,5 @@
-// Native-messaging client for the shared local `rknit` library (the SQLite file
-// shared with the Mac app and `rknit` CLI). When library sharing is enabled,
+// Native-messaging client for the local `rknit` library (the SQLite file the
+// `rknit` CLI opens). When library sharing is enabled,
 // Chrome launches `rknit browser-host` (registered via `rknit share`) and
 // library operations (listing, outline, search, reading, storing) route to the
 // host instead of the browser's OPFS database. Page fetching and plugin exports
