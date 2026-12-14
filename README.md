@@ -21,7 +21,7 @@ The demo shows a chapter from [The Rust Programming Language](https://doc.rust-l
 - **Page capture:** Fetches pages in the background without opening tabs. It renders dynamic pages with your browser session, including pages behind sign-in.
 - **Library and reader:** Browse books grouped by site. Search full text across chapters. Adjust themes, fonts, width, and text size in **Reading Tools**. Listen with local **Speak** voices. Monitor sources for new pages. Style books with Custom CSS.
 - **Sandboxed export plugins:** Each format runs in an isolated JavaScript sandbox. It has no network access and no Chrome API access. Built-in plugins ship from [ReadKnit/js-plugins](https://github.com/ReadKnit/js-plugins). Updates are opt-in. You can load custom `.js` plugins from disk.
-- **Local-first, optionally shared:** Books remain in your browser by default. On macOS and Linux, connect a local [rknit](https://github.com/ReadKnit/rknit) library from **Settings → MCP**. This shares books with the CLI, the [Mac app](https://github.com/ReadKnit/swiftui), and AI assistants through `rknit mcp`.
+- **Local-first, optionally shared:** Books remain in your browser by default. On macOS and Linux you can make your library MCP ready by installing the [rknit](https://github.com/ReadKnit/rknit) tool and update MCP settings in **Settings → MCP**. This shares stored documents with the `rknit` tool and its MCP.
 
 <p align="center"><img src="art/toc-selection.png" width="880" alt="ReadKnit New Book dialog with table of contents. Four of 111 pages selected."></p>
 
