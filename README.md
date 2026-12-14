@@ -37,36 +37,33 @@ Requires Chrome 134 or later.
 
 Only fetch content you are permitted to read and use.
 
-## Custom Export Plugins
+## Custom export plugins
 
-Add custom export formats from local `.js` files in **Settings → Plugins**.
-
-- Engine plugin contract: [rknit/plugins](https://github.com/ReadKnit/rknit/blob/main/plugins/README.md)
-- Built-in plugins and Chrome extension manifest (`chrome` export options): [ReadKnit/js-plugins](https://github.com/ReadKnit/js-plugins)
-- Complete working plugin: [examples/asciidoc.js](examples/asciidoc.js)
+Add a format from a local `.js` file in **Settings → Plugins**. [examples/asciidoc.js](examples/asciidoc.js) is a complete plugin. The format is documented in [ReadKnit/js-plugins](https://github.com/ReadKnit/js-plugins).
 
 ## Development
 
-The extension uses Manifest V3 and plain ES modules. It has no build step. It uses the [ReadKnit engine](https://github.com/ReadKnit/rknit).
-
-<details>
-<summary>Build from source, test, and package</summary>
-
-Clone the repository and install the WebAssembly engine and built-in plugins. This requires the [GitHub CLI](https://cli.github.com/) `gh`. Then load `extension/` unpacked in `chrome://extensions`:
+The extension is Manifest V3 and plain ES modules. There is no build step. Clone it, install dependencies, and load `extension/` unpacked:
 
 ```bash
 git clone https://github.com/ReadKnit/chrome-extension
 cd chrome-extension
-scripts/fetch_engine.sh
+npm install
 ```
 
-- **Switch engine release:** `scripts/fetch_engine.sh v0.0.4`. It copies plugins from a sibling `../js-plugins` checkout if present. Otherwise it downloads them from GitHub.
-- **Refresh built-in plugins after local edits:** `npm run plugins`
-- **Run a side-by-side dev build:** `npm run side-by-side`. It creates an isolated copy named `"ReadKnit (<branch>)"` in `dist/side-by-side/`. Load it unpacked alongside your regular copy.
-- **Run tests:** `npm test`. It runs Playwright Chromium end-to-end tests and Rust↔JS plugin parity checks. It requires `epubcheck` and a sibling `../rknit` checkout for fixtures. Set `READKNIT_SCREENSHOTS=<dir>` to capture screen snapshots.
-- **Package a release zip:** `npm run package`. It builds `dist/readknit-<version>.zip` with the engine, built-in plugins, license, and third-party notices.
+Open `chrome://extensions`, turn on **Developer mode**, and load `extension/`. `npm install` fetches the pinned engine package and the built-in export plugins.
 
-</details>
+- **Side-by-side copy:** `npm run side-by-side` writes `"ReadKnit (<branch>)"` to `dist/side-by-side/`. Load that folder unpacked next to your regular copy.
+- **Package:** `npm run package` writes `dist/readknit-<version>.zip` with the engine, built-in plugins, license, and third-party notices.
+- **Tests:** `npm test` runs the Playwright tests. Install Chromium with `npx playwright install chromium`, and have `epubcheck` on your `PATH`. The tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`, and one test builds the `rknit` command from that checkout. Set `READKNIT_SCREENSHOTS=<dir>` to save screenshots.
+
+### Export formats
+
+A change to a built-in format belongs in [ReadKnit/js-plugins](https://github.com/ReadKnit/js-plugins). Clone it next to this repository and run `npm run plugins` to copy it into `extension/plugins/`. A format only you need stays a local `.js` file, as above.
+
+### Another engine build
+
+`scripts/fetch_engine.sh` installs a released engine package: the version in `package.json`, or the version you name (`scripts/fetch_engine.sh v0.0.4`). It needs the [GitHub CLI](https://cli.github.com/) `gh`. Change the engine in [ReadKnit/rknit](https://github.com/ReadKnit/rknit) when the extension needs behavior that release does not have.
 
 ## License
 

@@ -2,9 +2,9 @@
 // section (compatible with Asciidoctor and Antora), an `index.adoc` table of
 // contents, prev/next cross-links, and sibling image assets.
 //
-// Plugins export `{ metadata, render }` via `module.exports`, can import
-// shared helpers via `require("readknit/<module>")` (`js-plugins/library`),
-// and conform to the `ReadKnitPlugin` contract (`rknit-api` / `rknit-wasm`).
+// Plugins export `{ metadata, render }` via `module.exports`. The format is
+// documented at https://github.com/ReadKnit/js-plugins. Shared helpers are
+// `require("readknit/<module>")`.
 
 "use strict";
 
