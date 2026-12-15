@@ -27,9 +27,10 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const here = new URL('.', import.meta.url).pathname;
+const here = fileURLToPath(new URL('.', import.meta.url));
 const extension = resolve(here, '../extension');
 const handbook = resolve(here, '../../rknit/fixtures/handbook');
 const site = resolve(here, 'fixtures');
@@ -2632,7 +2633,7 @@ function rknit(...args) {
 function rknitBuilt() {
   const rustCore = resolve(here, '../../rknit');
   execFileSync('cargo', ['build', '--quiet', '-p', 'rknit'], { cwd: rustCore });
-  return join(rustCore, 'target/debug/rknit');
+  return resolve(rustCore, process.env.CARGO_TARGET_DIR || 'target', 'debug/rknit');
 }
 
 /** Spawns `rknit mcp` against the shared library file over stdio JSON-RPC. */

@@ -79,15 +79,15 @@ On macOS and Linux, you can share your library with [`rknit`](https://github.com
 
 ## Development
 
-ReadKnit uses Manifest V3 and plain ES modules. There’s no build step. The engine download requires the [GitHub CLI](https://cli.github.com/) (`gh`).
+ReadKnit uses Manifest V3 and plain ES modules. You need Node.js, npm, Bash, curl, and tar.
 
 ```bash
 git clone https://github.com/ReadKnit/chrome-extension
 cd chrome-extension
-npm install
+scripts/fetch_engine.sh
 ```
 
-`npm install` fetches the pinned engine package and the built-in export plugins. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
+The script downloads the pinned engine archive into `vendor/` before running npm. A fresh checkout needs this download because Git ignores the archive. The install script copies the engine into the extension and installs the built-in plugins. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
 
 ### Run a second copy or package a release
 
@@ -96,7 +96,7 @@ npm install
 
 ### Run the tests
 
-The Playwright tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`. One test also builds the `rknit` command from that checkout. Make sure `epubcheck` is on your `PATH`.
+The Playwright tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`. One test builds the `rknit` command from that checkout. Install Rust and put `epubcheck` on your `PATH` before running the suite.
 
 ```bash
 npx playwright install chromium

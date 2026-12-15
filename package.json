@@ -8,7 +8,7 @@
     "postinstall": "mkdir -p extension/engine/generated && cp node_modules/rknit-wasm/rknit_wasm.js node_modules/rknit-wasm/rknit_wasm_bg.wasm extension/engine/generated/ && bash scripts/fetch_plugins.sh",
     "plugins": "bash scripts/fetch_plugins.sh",
     "pretest": "bash scripts/fetch_plugins.sh",
-    "test": "node --test --test-concurrency=1 tests/",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "package": "bash scripts/package.sh",
     "side-by-side": "bash scripts/side_by_side.sh"
   },

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Downloads and installs the rknit-wasm npm package from a release of
-# github.com/ReadKnit/rknit into vendor/ using the GitHub CLI, then runs
+# github.com/ReadKnit/rknit into vendor/, then runs
 # `npm install` to copy the WebAssembly engine into extension/engine/generated/.
 # Without a tag argument, installs the release listed in package.json; with a
 # tag, switches to that release.
@@ -20,9 +20,13 @@ version=${1:-v${named}}
 version=${version#v}
 
 mkdir -p vendor
-gh release download "v${version}" --repo ReadKnit/rknit --dir vendor \
-  --pattern "rknit-wasm-${version}.tgz" --clobber
+archive="rknit-wasm-${version}.tgz"
+download=$(mktemp vendor/.engine.XXXXXX)
+trap 'rm -f "$download"' EXIT
+curl --fail --silent --show-error --location \
+  "https://github.com/ReadKnit/rknit/releases/download/v${version}/${archive}" --output "$download"
+mv "$download" "vendor/$archive"
 rm -rf node_modules/rknit-wasm
-npm install --prefer-offline --no-audit --no-fund "file:vendor/rknit-wasm-${version}.tgz"
+npm install --prefer-offline --no-audit --no-fund "file:vendor/$archive"
 npm run --silent postinstall
 echo "The extension runs rknit-wasm ${version}"
