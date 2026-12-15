@@ -241,7 +241,15 @@ function advanced() {
 /** Builds the MCP tab for opting into local shared-library storage with `rknit`
  * and displaying the exact MCP server command for AI assistant clients. Changes
  * take effect immediately. */
-function mcpPane() {
+async function mcpPane() {
+  const [{ os }, shared] = await Promise.all([chrome.runtime.getPlatformInfo(), isLibraryShared()]);
+  const platform = os === 'mac' ? 'macOS' : os === 'linux' ? 'Linux' : null;
+  // Keep the off switch available if an already shared profile changes hosts.
+  if (!platform && !shared) {
+    return h('section.settings-pane',
+      h('h2', {}, 'MCP'),
+      h('p.meta', {}, 'Sharing your library with the ReadKnit MCP server is supported on macOS and Linux. You can still fetch, read and export books in this browser.'));
+  }
   const status = h('p.library-status', { hidden: true });
   const say = (text, { error = false, working = false } = {}) => {
     status.className = error ? 'error library-status' : 'meta library-status';
@@ -265,7 +273,7 @@ function mcpPane() {
   };
   const toggle = h('input.switch', {
     type: 'checkbox',
-    disabled: true,
+    checked: shared,
     'aria-label': 'Share the library with ReadKnit on this computer',
     onchange: async () => {
       toggle.disabled = true;
@@ -290,25 +298,23 @@ function mcpPane() {
         say(error.message, { error: true });
       }
       toggle.checked = await isLibraryShared();
-      toggle.disabled = false;
+      toggle.disabled = !platform && !toggle.checked;
       await drawAssistant();
     },
-  });
-  isLibraryShared().then((shared) => {
-    toggle.checked = shared;
-    toggle.disabled = false;
   });
   drawAssistant();
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
     h('p.meta', {}, 'Connect an AI assistant to your books—including pages fetched in Chrome with your sign-ins—through ReadKnit\'s MCP server, which uses the local library the rknit CLI opens. By default, Chrome keeps books inside the browser; enabling sharing moves them into that library. Books fetched or exported in Chrome are still fetched and exported by the browser.'),
-    h('h3', {}, 'Share Library with ReadKnit on This Computer'),
-    h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
-      h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Skip this step if rknit is already installed:'),
-    h('code.command', {}, INSTALL_COMMAND),
-    h('p.meta', {}, '2. Register Chrome\'s native messaging host (macOS and Linux; for other browsers, add --browser chromium, edge, or brave):'),
-    h('code.command', {}, shareCommand()),
-    h('p.meta', {}, '3. Turn on library sharing below to move your browser books into the shared library. Turning it off leaves those books in the shared library and switches Chrome back to its own browser library.'),
+    h('h3', {}, platform ? `Share Library on ${platform}` : 'Library Sharing'),
+    platform ? [
+      h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
+        h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Skip this step if rknit is already installed:'),
+      h('code.command', {}, INSTALL_COMMAND),
+      h('p.meta', {}, '2. Register Chrome’s native messaging host. For another browser, add --browser chromium, --browser edge or --browser brave.'),
+      h('code.command', {}, shareCommand()),
+      h('p.meta', {}, '3. Turn on library sharing below to move your browser books into the shared library. Turning it off leaves those books in the shared library and switches Chrome back to its own browser library.'),
+    ] : h('p.meta', {}, 'Library sharing is supported on macOS and Linux. Turn it off to return to this browser’s library.'),
     h('div.watch-row', h('label.toggle', {}, toggle, 'Share the library')),
     status,
     h('h3', {}, 'Connect an Assistant'),
@@ -607,7 +613,7 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
     mcp: {
       title: 'MCP',
       icon: ICONS.library,
-      element: mcpPane(),
+      element: await mcpPane(),
     },
     plugins: {
       title: 'Plugins',

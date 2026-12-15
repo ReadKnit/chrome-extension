@@ -420,6 +420,25 @@ test('empty library explains how to create a book and opens Settings across tabs
   await page.close();
 });
 
+test('MCP setup follows the host platform and keeps browser-only users out of native setup', async () => {
+  const page = await libraryPage();
+  for (const [os, platform] of [['linux', 'Linux'], ['mac', 'macOS'], ['win', null]]) {
+    await page.evaluate((os) => { chrome.runtime.getPlatformInfo = async () => ({ os }); }, os);
+    const { settings, share } = await mcpSettings(page);
+    if (platform) {
+      await settings.getByRole('heading', { name: `Share Library on ${platform}` }).waitFor();
+      assert.equal(await share.isEnabled(), true);
+    } else {
+      await settings.getByText(/supported on macOS and Linux/).waitFor();
+      assert.equal(await share.count(), 0);
+      assert.equal(await settings.locator('code.command').count(), 0);
+    }
+    await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await settings.waitFor({ state: 'detached' });
+  }
+  await page.close();
+});
+
 test('New Book scans the current page immediately and persists the concurrent download limit', async () => {
   const tab = await tabShowing(`${base}/book/news.html`);
   let popup = await popupOver(tab);

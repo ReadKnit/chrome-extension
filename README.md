@@ -75,7 +75,7 @@ All export plugins run in isolated JavaScript sandboxes without network or Chrom
 
 ## Connect an AI assistant
 
-On macOS and Linux, you can share your library with [`rknit`](https://github.com/ReadKnit/rknit) and its Model Context Protocol (MCP) server. Install the command-line tool, then configure sharing in **Settings → MCP** to give a compatible AI assistant access to your books.
+Fetching, reading and exporting books in Chrome works without installing the CLI. On macOS and Linux, you can also share your library with [`rknit`](https://github.com/ReadKnit/rknit) and its Model Context Protocol (MCP) server. Follow **Settings → MCP** on that computer. After you enable sharing, the pane shows the command for your assistant with the exact library path.
 
 ## Development
 
