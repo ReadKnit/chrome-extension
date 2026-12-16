@@ -18,6 +18,9 @@
 // offscreen engine runs independently.
 
 import { h, fill, count } from './dom.js';
+import { readingTips } from './guides.js';
+import { Organization, organizeBook } from './organization.js';
+import { parseFilter, matches } from './filters.js';
 import { coverUrl } from './cover.js';
 import { engine, onEngineChange } from './messages.js';
 import { BookView, statusLine } from './book-view.js';
@@ -55,41 +58,31 @@ const addressOf = (place) => {
 /** Builds a fine-stroke SVG icon for sidebar footer controls. */
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
-  added: svg('<circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.3 1.4"/>'),
-  pages: svg('<path d="M4.5 2.5h5l2.5 2.5v8.5h-7.5z"/><path d="M6.6 7.5h3.2M6.6 9.8h3.2"/>'),
-  title: svg('<path d="m2.2 12.5 2.6-8 2.6 8M3.1 9.8h3.4M9.4 4.5h4l-4 8h4"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
   picked: svg('<path d="m3.5 8.5 3 3 6-7"/>'),
-  up: svg('<path d="M8 12.5v-9M4.8 6.7 8 3.5l3.2 3.2"/>'),
-  down: svg('<path d="M8 3.5v9M4.8 9.3 8 12.5l3.2-3.2"/>'),
 };
 
-/** Sidebar sort modes: ascending comparator, default direction, and tooltip labeler. */
+/** The order and direction are a single choice. Preserve existing saved keys. */
 const SORTS = {
   added: {
-    name: 'Sort by date added',
     compare: (a, b) => a.created_at - b.created_at || a.id - b.id,
-    descending: true,
-    says: (descending) => (descending ? 'Newest first' : 'Oldest first'),
-  },
-  pages: {
-    name: 'Sort by number of pages',
-    compare: (a, b) => a.section_count - b.section_count,
-    descending: true,
-    says: (descending) => (descending ? 'Most pages first' : 'Fewest pages first'),
+    orders: [[true, 'Newest first'], [false, 'Oldest first']],
   },
   title: {
-    name: 'Sort by title',
     compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
-    descending: false,
-    says: (descending) => (descending ? 'Titles Z to A' : 'Titles A to Z'),
+    orders: [[false, 'Title A–Z'], [true, 'Title Z–A']],
   },
+  pages: {
+    compare: (a, b) => a.section_count - b.section_count,
+    orders: [[true, 'Most pages first'], [false, 'Fewest pages first']],
+  },
+  manual: { orders: [[false, 'Custom order']] },
 };
 
 function readSort() {
   try {
     const { key, descending } = JSON.parse(localStorage.getItem(SORT));
-    return key in SORTS ? { key, descending: Boolean(descending) } : null;
+    return Object.hasOwn(SORTS, key) ? { key, descending: key !== 'manual' && Boolean(descending) } : null;
   } catch {
     return null;
   }
@@ -107,7 +100,7 @@ function reservedBy(books) {
 class LibraryPage {
   constructor() {
     this.state = { books: [], errorMessage: '', refetches: {} };
-    this.preferences = { books: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
+    this.preferences = { books: {}, folders: [], filters: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
     /** Active book ID shown in the reader pane (or null on the empty screen). */
     this.route = null;
     this.screen = null;
@@ -142,6 +135,8 @@ class LibraryPage {
       oninput: (event) => this.search(event.target.value),
       onkeydown: (event) => event.key === 'Escape' && this.search(''),
     });
+    this.organization = new Organization(this);
+    this.filter = parseFilter('');
     this.bookList = h('div.book-list');
     this.footBar = h('div.library-foot', { role: 'toolbar', 'aria-label': 'Sort' });
     /** The number of books in the library, displayed at the end of the footer. */
@@ -153,12 +148,13 @@ class LibraryPage {
     this.barSlot = h('div.toggle-slot');
     fill(sidebar, h('div.sidebar-inner',
       h('div.brand', h('img', { src: 'icons/icon32.png', alt: '' }), h('span', {}, 'ReadKnit'), h('span.brand-section', {}, '- Library'), this.sidebarSlot),
-      h('label.library-search', h('span.foot-icon', { innerHTML: ICONS.search }), this.searchField),
+      h('div.library-search', h('span.foot-icon', { innerHTML: ICONS.search }), this.searchField,
+        this.organization.button, this.organization.completions),
       this.notice,
       this.bookList,
       this.selectionBar,
       this.footBar));
-    this.refreshFoot();
+    this.buildFoot();
   }
 
   fold(folded) {
@@ -196,7 +192,8 @@ class LibraryPage {
   /** Applies updated user preferences or watch check results across sidebar and reader. */
   preferencesChanged(preferences) {
     this.preferences = preferences;
-    this.refreshSidebar();
+    if (this.query) this.search(this.query);
+    else this.refreshSidebar();
     this.screen?.preferencesChanged();
   }
 
@@ -265,7 +262,16 @@ class LibraryPage {
     }
     clearTimeout(this.searchTimer);
     const asked = ++this.searches;
-    if (!this.query.trim()) {
+    this.queryError = '';
+    try {
+      this.filter = parseFilter(query, this.preferences.filters);
+    } catch (error) {
+      this.queryError = error.message;
+      this.refreshSidebar();
+      return;
+    }
+    const text = this.filter.text;
+    if (!text) {
       this.hits = [];
       this.refreshSidebar();
       return;
@@ -273,7 +279,12 @@ class LibraryPage {
     this.searchTimer = setTimeout(async () => {
       let hits;
       try {
-        hits = await engine('search', { query });
+        const faceted = Boolean(this.filter.topic.size || this.filter.collection.size);
+        hits = await engine('search', { query: text, all: faceted });
+        if (faceted) {
+          const ids = new Set(this.sortedBooks().map((book) => book.id));
+          hits = hits.filter((hit) => ids.has(hit.document_id));
+        }
       } catch (error) {
         hits = error;
       }
@@ -290,7 +301,7 @@ class LibraryPage {
     if (this.hits instanceof Error) {
       return h('p.hint.error', {}, `Couldn't search: ${this.hits.message}`);
     }
-    if (!searchWords(this.query).length) {
+    if (!searchWords(this.filter.text).length) {
       return h('p.hint', {}, 'Type a word of at least three characters.');
     }
     if (!this.hits.length) {
@@ -305,7 +316,7 @@ class LibraryPage {
       h('div.result-book', {}, hits[0].document_title),
       hits.map((hit) => h('button.search-hit', {
         className: place?.book === hit.document_id && place?.chapter === hit.display_order ? 'search-hit selected' : 'search-hit',
-        onclick: () => this.navigate({ book: hit.document_id, chapter: hit.display_order, found: this.query }),
+        onclick: () => this.navigate({ book: hit.document_id, chapter: hit.display_order, found: this.filter.text }),
       },
       h('span.hit-title', {}, hit.title),
       h('span.hit-excerpt', {}, hit.excerpt.map((part) => (part.matched ? h('mark', {}, part.text) : part.text))))),
@@ -605,6 +616,7 @@ class LibraryPage {
       },
       { label: 'Export…', act: () => this.export(book), disabled: exporting },
       SEPARATOR,
+      { label: 'Organize…', act: () => organizeBook(book, this.preferences) },
       { label: 'Details…', act: () => editBookDetails(book) },
       { label: 'Watch for New Pages…', act: () => editBookWatch(book) },
       { label: 'Custom CSS…', act: () => editBookCss(book) },
@@ -624,7 +636,7 @@ class LibraryPage {
 
   /** Replaces `label` with an inline rename input for `book` (Enter saves, Escape cancels). */
   rename(book, label) {
-    if (this.renaming !== null) {
+    if (this.renaming !== null || this.organization.drag) {
       return;
     }
     this.renaming = book.id;
@@ -699,13 +711,20 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
+  showTips(replay = false) {
+    const ready = !this.folded && !this.state.refetches[this.route]?.isWorking;
+    readingTips(this.screen, ready && this.rowOf(this.route), replay);
+  }
+
   /** Renders a sidebar book row (cover, hover Export, metadata, progress, and new-page badge). */
-  bookRow(book) {
-    const fetch = this.state.refetches[book.id];
-    const fetching = fetch?.isWorking;
+  bookRow(book, groupSite = '') {
+    const refetch = this.state.refetches[book.id];
+    const fetch = refetch?.isWorking ? refetch.fetch : null;
+    const progress = refetch?.finding && !fetch?.cancelling ? 'Finding pages…' : fetch?.progressText;
     const newPages = newPagesOf(book, this.preferences);
     const selected = this.route === book.id;
     const picked = this.picked.has(book.id);
+    const record = this.preferences.books[book.id] ?? {};
     const row = h('div.book-row', {
       className: `book-row${selected ? ' selected' : ''}${picked ? ' picked' : ''}`,
       tabIndex: 0,
@@ -739,10 +758,11 @@ class LibraryPage {
     })),
     h('span.book-text', {},
       h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) }, book.title),
-      book.author ? h('span.book-author', {}, book.author) : null,
-      h('span.meta', {}, `${count(book.section_count, 'page')}${fetching ? ' · fetching…' : ''}`),
-      fetching ? h('progress.book-progress', { value: fetch.fetch.fraction, max: 1, title: fetch.fetch.progressText }) : null),
-    newPages.length && !fetching ? h('button.new-pages', {
+      book.author && book.author !== groupSite ? h('span.book-author', {}, book.author) : null,
+      h('span.meta', {}, progress ?? count(book.section_count, 'page')),
+      record.topics?.length ? h('span.row-topics', { title: record.topics.join(', ') }, record.topics.join('  ·  ')) : null,
+      fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null),
+    newPages.length && !fetch ? h('button.new-pages', {
       title: `${count(newPages.length, 'new page')} found on ${siteOf(book)} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
       'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
       onclick: (event) => {
@@ -750,14 +770,28 @@ class LibraryPage {
         this.refetch(book);
       },
     }, `${newPages.length} new`) : null);
+    row.querySelector('img.thumb').draggable = false;
+    this.organization.draggable(row, { book: book.id, parent: record.folder || '' });
     return row;
+  }
+
+  sortedBooks(filter = this.filter) {
+    const rank = (book) => this.preferences.books[book.id]?.rank ?? Infinity;
+    const compare = SORTS[this.sort.key].compare ?? ((a, b) => rank(a) - rank(b));
+    const sign = this.sort.descending ? -1 : 1;
+    return this.state.books.filter((book) => matches(book, this.preferences, filter))
+      .sort((a, b) => sign * compare(a, b) || b.created_at - a.created_at || b.id - a.id);
   }
 
   /** Groups sorted books by source site, ordered by each site's top-ranked book. */
   groupedBooks() {
-    const { compare } = SORTS[this.sort.key];
-    const sign = this.sort.descending ? -1 : 1;
-    const sorted = [...this.state.books].sort((a, b) => sign * compare(a, b) || b.created_at - a.created_at || b.id - a.id);
+    const sorted = this.sortedBooks();
+    this.countLabel.textContent = count(sorted.length, 'book');
+    if (this.query && !sorted.length) {
+      this.order = [];
+      return h('p.hint', {}, 'No books match this filter.');
+    }
+    if (this.preferences.folders.length || this.sort.key === 'manual') return this.organization.tree(sorted);
     const sites = new Map();
     for (const book of sorted) {
       const site = siteOf(book) ?? '';
@@ -766,7 +800,7 @@ class LibraryPage {
     this.order = [...sites.values()].flat().map((book) => book.id);
     return [...sites].map(([site, books]) => h('section.site-group', { 'aria-label': site || 'Other books' },
       h('h2.site-name', {}, site || 'Other books'),
-      books.map((book) => this.bookRow(book))));
+      books.map((book) => this.bookRow(book, site))));
   }
 
   /** Re-renders the sidebar toggle, selection bar, and either book list or search hits. */
@@ -783,46 +817,66 @@ class LibraryPage {
         this.toggle.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease' });
       }
     }
-    // Defer sidebar redraws while an inline rename input is active.
-    if (this.renaming !== null) {
+    // Keep the source row mounted through inline editing and drag operations.
+    if (this.renaming !== null || this.organization.drag) {
       return;
     }
     const { books, errorMessage } = this.state;
     this.countLabel.textContent = count(books.length, 'book');
-    // Prune deleted books from the active batch selection.
-    this.picked = new Set([...this.picked].filter((id) => books.some((book) => book.id === id)));
+    // Chapter hits are ranked by relevance and have no book selection.
+    this.footBar.hidden = !books.length || Boolean(this.queryError || this.filter.text);
+    this.customOrder.hidden = this.sort.key !== 'manual' && !books.some(({ id }) => Number.isFinite(this.preferences.books[id]?.rank));
+    const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
+    this.order = [];
+    fill(this.bookList, this.queryError ? h('p.hint.error', {}, this.queryError)
+      : this.filter.text ? this.searchResults()
+      : books.length || this.preferences.folders.length ? this.groupedBooks() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
+    this.showTips();
+    const visible = new Set(this.order);
+    this.picked = new Set([...this.picked].filter((id) => visible.has(id)));
     this.refreshSelection();
-    fill(this.bookList, this.query
-      ? this.searchResults()
-      : books.length ? this.groupedBooks() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const row of this.bookList.querySelectorAll('[data-book]')) {
+        const delta = before.get(row.dataset.book) - row.offsetTop;
+        if (delta && Math.abs(delta) < this.bookList.clientHeight) {
+          row.animate([{ transform: 'translateY(' + delta + 'px)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+        }
+      }
+    }
   }
 
-  /** Renders the sidebar footer: sort buttons, Select All Books, and book count. */
-  refreshFoot() {
+  setSort(key, descending) {
+    this.sort = { key, descending };
+    localStorage.setItem(SORT, JSON.stringify(this.sort));
+    this.syncSort();
+    this.refreshSidebar();
+  }
+
+  /** Keep the native menu mounted so keyboard selection retains focus. */
+  buildFoot() {
+    const choices = Object.entries(SORTS).flatMap(([key, sort]) =>
+      sort.orders.map(([descending, label]) => ({ key, descending, label })));
+    this.sortMenu = h('select.book-sort', {
+      'aria-label': 'Sort books',
+      onchange: () => {
+        const { key, descending } = choices[this.sortMenu.selectedIndex];
+        this.setSort(key, descending);
+      },
+    }, choices.map(({ label }) => h('option', {}, label)));
+    this.customOrder = this.sortMenu.options[choices.findIndex(({ key }) => key === 'manual')];
+    this.syncSort = () => {
+      this.sortMenu.selectedIndex = choices.findIndex(({ key, descending }) =>
+        key === this.sort.key && descending === this.sort.descending);
+    };
+    this.syncSort();
     fill(this.footBar,
-      Object.entries(SORTS).map(([key, sort]) => {
-        const chosen = this.sort.key === key;
-        const descending = chosen ? this.sort.descending : sort.descending;
-        const other = sort.says(!descending);
-        return h('button.foot-button.sort', {
-          title: chosen ? `${sort.says(descending)} (click for ${other[0].toLowerCase()}${other.slice(1)})` : sort.says(descending),
-          'aria-label': sort.name,
-          'aria-pressed': String(chosen),
-          onclick: () => {
-            this.sort = { key, descending: chosen ? !descending : descending };
-            localStorage.setItem(SORT, JSON.stringify(this.sort));
-            this.refreshFoot();
-            this.refreshSidebar();
-          },
-        }, h('span.foot-icon', { innerHTML: ICONS[key] }), chosen ? h('span.sort-way', { innerHTML: descending ? ICONS.down : ICONS.up }) : null);
-      }),
+      this.sortMenu,
       h('span.spacer'),
       h('button.foot-button', {
-        innerHTML: ICONS.picked,
         title: 'Select all books for batch export (⌘A / Ctrl+A)',
         'aria-label': 'Select All Books',
         onclick: () => this.pickAll(),
-      }),
+      }, 'Select all'),
       this.countLabel);
   }
 }

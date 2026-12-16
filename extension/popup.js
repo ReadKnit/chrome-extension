@@ -10,11 +10,12 @@
 
 import { DOWNLOADS_AT_A_TIME, downloadsAtATime, setDownloadsAtATime } from './loading.js';
 import { h, fill, count, info } from './dom.js';
+import { captureTips, grip } from './guides.js';
 import { ICONS } from './icons.js';
 import { engine, onEngineChange } from './messages.js';
 
 const SOURCE_NAMES = {
-  navigation: 'Links on this page',
+  navigation: 'Navigation',
   article_list: 'Article list',
   feed: 'Feed',
   sitemap_xml: 'Sitemap',
@@ -131,7 +132,7 @@ function outline() {
         rows.push(addingRow(depth));
       }
       const row = h('div.entry-row', {
-        draggable: true,
+        draggable: session.listedCount > 1, tabIndex: own ? 0 : -1,
         'data-entry': entry.id,
         style: { paddingLeft: `${depth * 16}px` },
         ondragstart: (event) => {
@@ -168,7 +169,7 @@ function outline() {
           }
         },
       },
-      h('span.grip', { 'aria-hidden': 'true', title: 'Drag to reorder' }, '⋮⋮'),
+      session.listedCount > 1 ? grip() : null,
       h('label.entry', { title: entry.url },
         h('input', {
           type: 'checkbox', checked: own || !excluded.has(entry.url), disabled: own,
@@ -178,7 +179,7 @@ function outline() {
         own ? h('span.entry-tag', { title: 'The current page is always included in the book' }, 'This page') : null),
       // Hover `+` buttons on the top and bottom edges to insert pages above or below.
       [false, true].map((below) => h(`button.insert.${below ? 'below' : 'above'}`, {
-        onclick: () => ask('beginAdding', { id: entry.id, below }), 'aria-label': `Add pages ${below ? 'below' : 'above'} ${name}`, title: 'Add pages here', innerHTML: ICONS.plus,
+        onclick: () => ask('beginAdding', { id: entry.id, below }), 'aria-label': `Add pages ${below ? 'below' : 'above'} ${name}`, title: below ? 'Insert links below' : 'Insert links above', innerHTML: ICONS.plus,
       })));
       rows.push(row);
       if (here && adding.below) {
@@ -191,19 +192,21 @@ function outline() {
   return rows;
 }
 
-/** Formats a candidate list's source name (and distinct descriptor, if any). */
-const nameOf = ({ source, label }) => {
-  const found = SOURCE_NAMES[source] ?? source;
-  const detail = source === 'sitemap_xml' && label ? `pages under ${label}` : label;
-  return [found, detail && detail.toLowerCase() !== found.toLowerCase() && detail].filter(Boolean).join(' · ');
-};
-
-/** Formats a candidate list option label, disambiguating duplicate names with
- * their first page title and appending the page count. */
-function listName(list) {
-  const name = nameOf(list);
-  const alike = session.candidates.some((other) => other.id !== list.id && nameOf(other) === name);
-  return [name, alike && list.first && `from “${list.first}”`, count(list.url_count, 'page')].filter(Boolean).join(' · ');
+// Lead with what distinguishes each list. Keep the count visible even when
+// a page title is long, and retain the full title in the option tooltip.
+function listNames(lists) {
+  const names = lists.map(({ source, label, first }) => {
+    const name = label?.trim();
+    if (source === 'navigation') return name || first || SOURCE_NAMES.navigation;
+    const kind = SOURCE_NAMES[source] ?? source;
+    return name && name.toLowerCase() !== kind.toLowerCase() ? name + ' · ' + kind : kind;
+  });
+  return lists.map(({ first, url_count }, i) => {
+    let name = names[i];
+    if (first && first !== name && names.indexOf(name) !== names.lastIndexOf(name)) name += ' · ' + first;
+    const short = name.length > 36 ? name.slice(0, 35).trimEnd() + '…' : name;
+    return { title: name, text: short + ' · ' + count(url_count, 'page') };
+  });
 }
 
 function render() {
@@ -229,30 +232,32 @@ function render() {
   // Preserve scroll position while redrawing during fetch updates.
   const scrolled = view.querySelector('.popup-outline')?.scrollTop ?? 0;
   const typing = document.activeElement === links;
+  const names = listNames(session.candidates);
+  const outlineBox = h('div.popup-outline', outline());
   fill(view,
     pageCard(session.page),
-    h('p.intro', {}, 'Your book will include this page and the selected pages below, in order.'),
 
     h('div.toc-row',
-      h('label.from', {}, 'Pages from',
+      session.candidates.length || session.discovering ? h('label.from', {}, 'Page list',
         h('select.candidates', { disabled: session.candidates.length === 0, onchange: (event) => ask('select', { id: Number(event.target.value) }) },
           // When no candidate list is selected, the book contains only this page and manually added links.
           session.selectedId === null ? h('option', { selected: true, disabled: session.candidates.length > 0 }, session.discovering ? 'Searching…' : 'This page only') : null,
-          session.candidates.map((c) => h('option', { value: c.id, selected: c.id === session.selectedId }, listName(c))))),
-      info('Lists of related pages found by ReadKnit—from links on this page, article lists, RSS/Atom feeds, or the site\'s sitemap. Choose a source to preview and select its pages below.'),
+          session.candidates.map((c, i) => h('option', { value: c.id, selected: c.id === session.selectedId, title: names[i].title, 'data-source': c.source }, names[i].text)))) : h('span.meta.spacer', {}, 'No page lists found'),
       h('button.reload', {
-        onclick: lookAgain, disabled: session.discovering, 'aria-label': 'Reload', title: 'Reload: re-scan the current page if more content has loaded since you opened ReadKnit', innerHTML: ICONS.refetch,
+        onclick: lookAgain, disabled: session.discovering, 'aria-label': 'Reload', title: 'Scan this page again for links', innerHTML: ICONS.refetch,
       })),
     session.discovering ? h('p.working', {}, h('span.spinner'), 'Scanning for pages…') : null,
     session.message ? h('p.message', {}, session.message) : null,
 
     h('div.outline-bar',
-      h('span.meta', {}, `${session.pageCount} of ${count(session.listedCount, 'page')} selected`),
-      info('Select the pages to include. Drag rows—or press Alt+Up/Down—to reorder chapters. Hover a row and click + on its top or bottom edge to insert extra pages. The current page is always included.'),
+      h('span.meta', {}, session.listedCount === 1 ? '1 page selected' : `${session.pageCount} of ${count(session.listedCount, 'page')} selected`),
+      h('button.quiet.page-help', { title: 'Show page tips', 'aria-label': 'Show page tips', onclick: () => captureTips(outlineBox, true) }, '?'),
       h('span.spacer'),
-      h('button.small', { onclick: () => ask('checkAll') }, 'Select All'),
-      h('button.small', { onclick: () => ask('uncheckAll'), title: 'Keep only the current page selected' }, 'Deselect All')),
-    h('div.popup-outline', outline()),
+      session.listedCount > 1 ? [
+        h('button.small', { onclick: () => ask('checkAll') }, 'Select All'),
+        h('button.small', { onclick: () => ask('uncheckAll'), title: 'Keep only the current page selected' }, 'Deselect All'),
+      ] : null),
+    h('div.outline-panel', outlineBox),
 
     h('div.option-row',
       h('label.toggle', {},
@@ -278,8 +283,8 @@ function render() {
       info(`Maximum pages and images downloaded at the same time (${DOWNLOADS_AT_A_TIME.least}–${DOWNLOADS_AT_A_TIME.most}). Higher values are faster; lower values are gentler on rate-limited sites. Saved for future books.`)),
 
     fetches());
-  const outlineBox = view.querySelector('.popup-outline');
   outlineBox.scrollTop = scrolled;
+  if (!session.discovering && !adding) captureTips(outlineBox);
   if (adding && (at !== addingAt || typing)) {
     links.focus();
     links.scrollIntoView({ block: 'nearest' });

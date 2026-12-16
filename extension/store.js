@@ -89,7 +89,7 @@ class BookFetch {
    * with unread chapters marked missing, and record failed URLs in `failedPages`. */
   begin(state) {
     Object.assign(this, {
-      state, reason: '', bookId: null, pagesDone: 0, pagesTotal: 0, imagesDone: 0, imagesTotal: 0, fraction: 0, failures: [],
+      state, reason: '', bookId: null, pagesDone: 0, pagesTotal: 0, imagesDone: 0, imagesTotal: 0, failures: [],
       failedPages: [], readSoFar: 0, soFar: null, storing: null, cancelling: false,
     });
     this.changed();
@@ -109,13 +109,11 @@ class BookFetch {
     return this.pagesTotal + this.imagesTotal > 0;
   }
 
-  /** Estimated completion fraction (`0`–`1`): pages account for the first half
-   * and images for the second half; failed downloads count toward completion. */
-  get shareDone() {
-    const part = (done, total) => (total === 0 ? null : Math.min(1, done / total));
-    const pages = part(this.pagesDone, this.pagesTotal);
-    const images = part(this.imagesDone, this.imagesTotal);
-    return images === null ? (pages ?? 0) / 2 : ((pages ?? 1) + images) / 2;
+  /** Fraction of announced downloads that have finished, including failures.
+   * The engine can discover more pages or images after a batch completes. */
+  get fraction() {
+    const total = this.pagesTotal + this.imagesTotal;
+    return total ? Math.min(1, (this.pagesDone + this.imagesDone) / total) : 0;
   }
 
   /** Human-readable progress string (for example, "3 of 12 pages · 1 of 5 images"),
@@ -167,8 +165,6 @@ class BookFetch {
         this.imagesTotal += message.count;
         break;
     }
-    // Never move progress backward when additional batches are announced.
-    this.fraction = Math.max(this.fraction, this.shareDone);
     this.changed();
   }
 
@@ -398,6 +394,13 @@ export class Store {
     return this.isShared ? this.engine.path() : null;
   }
 
+  async mcpAccess({ action, filter, ids }) {
+    if (!this.isShared) throw new Error('Connect the local library first.');
+    if (action === 'restrict') await this.engine.ask({ method: 'setMcpScope', filter, ids });
+    if (action === 'allowAll') await this.engine.ask({ method: 'allowAllMcp' });
+    return this.engine.ask({ method: 'mcpScope' });
+  }
+
   /** Switches the active library backend, clearing fetch history and preview
    * URLs from the previous library. Caller must ensure no fetch is running. */
   async turnTo(library) {
@@ -419,7 +422,11 @@ export class Store {
       return { moved, failed: '' };
     }
     const shared = new SharedLibrary(this.own);
-    await shared.call('documents');
+    // Verify host support and close access before moving any private books.
+    // Keep an existing restricted selection on reconnect.
+    if (await shared.ask({ method: 'mcpScope' }) === null) {
+      await shared.ask({ method: 'setMcpScope', filter: '', ids: [] });
+    }
     try {
       for (const book of (await this.own.call('documents')).reverse()) {
         const { id, title, author, publisher, description, lang_code, source } = book;
@@ -438,6 +445,7 @@ export class Store {
    * the shared library file. */
   async unshare() {
     this.mustBeIdle();
+    if (this.isShared) await this.engine.ask({ method: 'setMcpScope', filter: '', ids: [] });
     await this.turnTo(this.own);
   }
 
@@ -553,8 +561,8 @@ export class Store {
   }
 
   /** Searches all chapters for `query`, returning up to `SEARCH_LIMIT` ranked snippets. */
-  search(query) {
-    return this.engine.call('search', [query, SEARCH_LIMIT]);
+  search(query, all = false) {
+    return this.engine.call('search', [query, all ? 0x7fffffff : SEARCH_LIMIT]);
   }
 
   async update(id, details) {

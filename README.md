@@ -45,8 +45,31 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 
 - **Browse** books by site in **Library**. Jump between chapters offline or search the full text of every book at once.
 - **Customize** the theme, font, column width, and text size in **Reading Tools**, or add your own CSS.
+- **Read code** with syntax highlighting for supported language tags. Use the controls above a listing to wrap long lines or copy the original code.
+- **Read equations** offline. The preview displays MathML and typesets common TeX delimiters in prose, including `$…$`, `$$…$$`, `\(…\)` and `\[…\]`.
+- **Sort tables** by selecting a column heading. Select it twice for descending order and a third time to restore the original order. Sorting is available for regular tables with one header row and affects only the current preview.
 - **Listen** to a chapter with **Speak**, which uses voices on your device.
 - **Schedule checks** for new pages. Choose which ones to add to your existing book.
+
+## Organize your library
+
+The first time you capture a page, tips appear below the list. Open your first book to see a tip under its title and labels on the reader controls. Click **×** or press Escape to hide them. To bring them back, use **?** beside the page count or choose **Show reading tips** in **Collections and filters** beside the library search field.
+
+- Choose **New collection** in that menu. Use the collection’s **…** menu to nest, rename, move, or remove it. Removing a collection moves its contents up one level.
+- Right-click a book and choose **Organize** to assign a collection and comma-separated topics. A book has one location and can have many topics.
+- Drag a book above or below another to set your own order. Drop a book on a collection to move it there, or on **Library** to move it out. Drop a collection in the middle of another to nest it, or near an edge to reorder it. Use the menu at the bottom of the sidebar to sort by date, page count, or title in either direction. Choose **Custom order** to restore your last drag order.
+
+Type in **Search library** or pick values from **Collections and filters**. Plain words search chapters. Use **Save filter** to name a query, then type `@` to find it again. Filter names can contain letters, numbers, underscores, and hyphens.
+
+| Search | Matches |
+| --- | --- |
+| `css, java` | Either topic |
+| `topic: football` | A single topic |
+| `collection: Full Stack, AI Research, topic: rust, pytorch` | Either topic within either collection, including subcollections |
+| `@research, topic: football` | Adds football to the topic choices of the saved search and keeps its collection and text conditions |
+| `@research, text: gradient` | Chapters matching gradient within the saved search |
+
+You can save a combination under another name. Collection names in saved queries are literal. Review those queries if you rename a collection. Organization and saved searches stay in this Chrome profile.
 
 ## Export formats
 
@@ -75,7 +98,11 @@ All export plugins run in isolated JavaScript sandboxes without network or Chrom
 
 ## Connect an AI assistant
 
-Fetching, reading and exporting books in Chrome works without installing the CLI. On macOS and Linux, you can also share your library with [`rknit`](https://github.com/ReadKnit/rknit) and its Model Context Protocol (MCP) server. Follow **Settings → MCP** on that computer. After you enable sharing, the pane shows the command for your assistant with the exact library path.
+Chrome keeps books in browser storage until you enable **Settings → MCP** on macOS or Linux. Connecting moves books to the local SQLite library. The CLI has access to the entire file. Use the matching updated `rknit` for both the native host and the MCP server. Stop older servers before connecting because they ignore the access list.
+
+MCP access starts paused on a new connection. Enter a search or a combination of filters, choose **Preview filter**, review the titles, then choose **Share only…**. Changes apply immediately across MCP clients using this file, independently of the Settings Save button. A selection permits reading, searching, and exporting those books. It follows updates to the selected books. Adding books or changing topics does not change the list until you preview and apply again.
+
+**Pause access** clears the list. **Share all** grants full access, including edits and deletion, to current and future books. Disconnecting pauses access and leaves the local copies in place. These controls do not recall previous results or restrict tools with direct filesystem access.
 
 ## Development
 
@@ -87,7 +114,7 @@ cd chrome-extension
 scripts/fetch_engine.sh
 ```
 
-The script downloads the pinned engine archive into `vendor/` before running npm. A fresh checkout needs this download because Git ignores the archive. The install script copies the engine into the extension and installs the built-in plugins. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
+The script downloads the pinned engine archive into `vendor/` before running npm. A fresh checkout needs this download because Git ignores the archive. The install script copies the engine, Highlight.js, and Temml into the extension and installs the built-in plugins. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
 
 ### Run a second copy or package a release
 

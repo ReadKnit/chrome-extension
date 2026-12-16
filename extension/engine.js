@@ -22,6 +22,7 @@ function sessionOf(tabId) {
 
 /** Engine command handlers; each returns the response value. */
 const commands = {
+  ready: () => true,
   // Library snapshot once initial load finishes (queried immediately by the service worker).
   state: async () => {
     await read;
@@ -31,6 +32,7 @@ const commands = {
   reload: () => store.reload(),
   shareLibrary: () => store.share(),
   unshareLibrary: () => store.unshare(),
+  mcpAccess: (request) => store.mcpAccess(request),
   sharedLibraryPath: () => store.sharedPath(),
   deleteAll: ({ everything }) => store.deleteAll({ everything }),
 
@@ -56,7 +58,7 @@ const commands = {
 
   // The books
   outline: ({ id }) => store.outline(id),
-  search: ({ query }) => store.search(query),
+  search: ({ query, all }) => store.search(query, all),
   update: ({ id, details }) => store.update(id, details),
   delete: ({ id }) => store.delete(id),
   refetch: ({ id }) => store.refetch(id),

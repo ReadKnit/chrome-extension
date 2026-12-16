@@ -1,3 +1,4 @@
+import { mcpAccess } from './mcp-access.js';
 // Settings dialog (Content Updates, MCP, Plugins, plus Debugging on unpacked
 // builds) and per-book settings dialogs (Details, Custom CSS, Watch for New Pages).
 
@@ -257,6 +258,7 @@ async function mcpPane() {
     status.hidden = !text;
   };
   const assistant = h('div');
+  const setup = setupSteps(shared);
   /** Renders the MCP command once library sharing is enabled. */
   const drawAssistant = async () => {
     try {
@@ -264,6 +266,7 @@ async function mcpPane() {
       fill(assistant, path === null
         ? h('p.meta', {}, 'Once library sharing is enabled, the MCP server command for your shared library file will appear here.')
         : [
+          await mcpAccess(),
           h('p.meta', {}, 'Configure your AI assistant\'s MCP client to run this command. Passing --library explicitly ensures the assistant opens the exact library file shared by Chrome.'),
           h('code.command', {}, assistantCommand(path)),
         ]);
@@ -298,6 +301,7 @@ async function mcpPane() {
         say(error.message, { error: true });
       }
       toggle.checked = await isLibraryShared();
+      setup.open = !toggle.checked;
       toggle.disabled = !platform && !toggle.checked;
       await drawAssistant();
     },
@@ -305,20 +309,24 @@ async function mcpPane() {
   drawAssistant();
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
-    h('p.meta', {}, 'Connect an AI assistant to your books—including pages fetched in Chrome with your sign-ins—through ReadKnit\'s MCP server, which uses the local library the rknit CLI opens. By default, Chrome keeps books inside the browser; enabling sharing moves them into that library. Books fetched or exported in Chrome are still fetched and exported by the browser.'),
+    h('p.meta', {}, 'Sharing moves your books from Chrome to the local library, including pages saved while signed in. The CLI can read the whole file. You control MCP access separately.'),
     h('h3', {}, platform ? `Share Library on ${platform}` : 'Library Sharing'),
-    platform ? [
-      h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
-        h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Skip this step if rknit is already installed:'),
-      h('code.command', {}, INSTALL_COMMAND),
-      h('p.meta', {}, '2. Register Chrome’s native messaging host. For another browser, add --browser chromium, --browser edge or --browser brave.'),
-      h('code.command', {}, shareCommand()),
-      h('p.meta', {}, '3. Turn on library sharing below to move your browser books into the shared library. Turning it off leaves those books in the shared library and switches Chrome back to its own browser library.'),
-    ] : h('p.meta', {}, 'Library sharing is supported on macOS and Linux. Turn it off to return to this browser’s library.'),
+    platform ? setup : h('p.meta', {}, 'Library sharing is supported on macOS and Linux. Turn it off to return to this browser’s library.'),
     h('div.watch-row', h('label.toggle', {}, toggle, 'Share the library')),
     status,
     h('h3', {}, 'Connect an Assistant'),
     assistant);
+}
+
+function setupSteps(shared) {
+  return h('details.mcp-setup', { open: !shared }, h('summary', {}, 'Local library setup'),
+      h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
+        h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Update the native host and restart any older MCP servers before sharing:'),
+      h('code.command', {}, INSTALL_COMMAND),
+      h('p.meta', {}, '2. Register Chrome’s native messaging host. For another browser, add --browser chromium, --browser edge or --browser brave.'),
+      h('code.command', {}, shareCommand()),
+      h('p.meta', {}, '3. Move books to the local library, then choose which books MCP can read. Turning sharing off pauses MCP access and leaves local copies on this computer.'),
+  );
 }
 
 // Plugins pane

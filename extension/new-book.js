@@ -163,9 +163,6 @@ export class NewBook {
       this.show(found);
     }
     this.discovering = false;
-    if (this.candidates.length === 0) {
-      this.message ||= 'No table of contents was found for this page. Hover the row and click + on its top or bottom edge to paste URLs or pick links on the page.';
-    }
     this.changed();
   }
 

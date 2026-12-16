@@ -18,7 +18,8 @@ async function send(command, details) {
     throw new Error(started.error);
   }
   const answer = await chrome.runtime.sendMessage({ to: 'engine', command, ...details });
-  if (answer?.error) {
+  if (!answer) throw new Error('The library engine disconnected. Reopen ReadKnit to check the result.');
+  if (answer.error) {
     throw Object.assign(new Error(answer.error), { code: answer.code });
   }
   return answer?.value;

@@ -44,6 +44,17 @@ const FRAMES_RULE = {
   condition: { resourceTypes: ['sub_frame'], initiatorDomains: [chrome.runtime.id], tabIds: [chrome.tabs.TAB_ID_NONE] },
 };
 
+// A context may exist before its ES modules have registered the listener.
+// Probe only readiness, never replay a write after a missing response.
+async function waitForEngine() {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const answer = await chrome.runtime.sendMessage({ to: 'engine', command: 'ready' }).catch(() => null);
+    if (answer?.value === true) return;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  throw new Error('The library engine did not finish starting. Reopen ReadKnit to try again.');
+}
+
 async function startEngine() {
   // Wait for any in-progress startup so callers do not race the offscreen listener.
   if (!starting) {
@@ -58,7 +69,7 @@ async function startEngine() {
       url: shared ? `${ENGINE}?library=shared` : ENGINE,
       reasons: ['WORKERS', 'DOM_SCRAPING'],
       justification: 'Runs the ReadKnit book engine in Web Workers and renders dynamic pages in hidden frames while no extension page is open.',
-    })).finally(() => {
+    })).then(waitForEngine).finally(() => {
     starting = null;
   });
   await starting;
