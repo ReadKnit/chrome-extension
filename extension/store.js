@@ -347,10 +347,12 @@ async function deleteFiles(kept = []) {
   }
 }
 
-/** Saves `blob` to the user's Downloads folder as `filename` via the service
+/** Saves `bytes` to the user's Downloads folder as `filename` via the service
  * worker (offscreen documents cannot call `chrome.downloads`) and returns the
  * download ID. */
-async function save(blob, filename) {
+async function save(bytes, filename) {
+  // Chrome can save untyped ZIP downloads as .txt. Keep EPUB and TextPack suffixes intact.
+  const blob = new Blob([bytes], { type: /\.zip$/i.test(filename) ? 'application/zip' : '' });
   const url = URL.createObjectURL(blob);
   try {
     const answer = await chrome.runtime.sendMessage({ to: 'background', command: 'download', url, filename });
@@ -708,7 +710,7 @@ export class Store {
   /** Exports book `id` and saves the result to the user's Downloads folder. */
   async exportBundle(id, rawConfig, css, plugins) {
     const { bytes, filename, formats } = await this.exportOf(id, rawConfig, css, plugins);
-    return { download: await save(new Blob([bytes]), filename), path: filename, formats };
+    return { download: await save(bytes, filename), path: filename, formats };
   }
 
   /** Batch-exports books `ids` into a single uncompressed `.zip`. Omits failed
@@ -728,8 +730,7 @@ export class Store {
       throw new Error(failed.length === 1 ? `“${failed[0].title}”: ${failed[0].reason}` : `None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
     }
     const path = `ReadKnit ${files.length} books.zip`;
-    // Explicitly tag the Blob as application/zip so Chrome preserves the .zip extension.
-    return { download: await save(new Blob([zipOf(files)], { type: 'application/zip' }), path), path, failed };
+    return { download: await save(zipOf(files), path), path, failed };
   }
 
   /** Builds the `require("readknit-chrome")` context for each plugin (`css`,

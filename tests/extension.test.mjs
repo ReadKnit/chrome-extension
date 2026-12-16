@@ -269,6 +269,11 @@ before(async () => {
     viewport: { width: 1280, height: 800 },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP other.test 127.0.0.1, MAP api.github.com ~NOTFOUND'],
   });
+  // Let Chrome choose the download suffix. Playwright normally strips it with allowAndName.
+  const cdp = await context.newCDPSession(context.pages()[0]);
+  await cdp.send('Browser.setDownloadBehavior', {
+    behavior: 'allow', downloadPath: join(profile, 'playwright-artifacts'),
+  });
 });
 
 after(async () => {
@@ -1238,6 +1243,10 @@ async function downloadsSince(book, started, named) {
   }, started, { timeout: 10_000 });
   const items = await complete.jsonValue();
   for (const item of items) {
+    if (/\.zip$/i.test(path)) {
+      assert.match(item.filename, /\.zip$/i);
+      assert.equal(item.mime, 'application/zip');
+    }
     assert.match(item.filename, /playwright-artifacts/, `saved outside the test: ${item.filename}`);
   }
   return { path, items };
@@ -1617,6 +1626,7 @@ test('batch-selecting books via cover click, Cmd/Shift-click, or Select All expo
   const items = await complete.jsonValue();
   assert.equal(items.length, 1, 'one download for the selection');
   // Chrome names the file as a zip, from the type it is saved with, as the browser's downloads report it.
+  assert.match(items[0].filename, /\.zip$/);
   assert.equal(items[0].mime, 'application/zip');
   const files = unzipped(readFileSync(items[0].filename));
   assert.equal(files.size, titles.length);
