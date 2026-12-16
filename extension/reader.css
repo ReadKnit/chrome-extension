@@ -1,0 +1,96 @@
+/* Interactive layer over the EPUB chapter styles, before book CSS and Reading Tools. */
+:root {
+  --rk-accent: light-dark(#394bb2, #b1bcff);
+  --rk-line: color-mix(in srgb, currentColor 15%, transparent);
+  --rk-wash: color-mix(in srgb, currentColor 4%, transparent);
+  --rk-muted: color-mix(in srgb, currentColor 74%, transparent);
+}
+body { overflow-wrap: anywhere; }
+h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
+.readknit-byline { font-family: system-ui, sans-serif; }
+p { text-wrap: pretty; }
+a { color: var(--rk-accent); text-underline-offset: 0.16em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+blockquote {
+  border: 0;
+  border-inline-start: 3px solid color-mix(in srgb, var(--rk-accent) 65%, transparent);
+  color: color-mix(in srgb, currentColor 90%, transparent);
+}
+blockquote > :first-child { margin-top: 0; }
+code, samp, tt, kbd { border-radius: 0.3em; background: var(--rk-wash); }
+.rk-code, .rk-table {
+  border-radius: 0.6em;
+  border: 1px solid var(--rk-line);
+  margin: 1.35em 0;
+  overflow: auto;
+  font-style: normal;
+}
+.rk-code { background: var(--rk-wash); }
+.rk-code-bar {
+  display: flex;
+  align-items: center;
+  padding: 0.32em 0.6em 0.32em 1.2em;
+  gap: 0.25em;
+  border-bottom: 1px solid var(--rk-line);
+  color: var(--rk-muted);
+  font: 550 0.72em/1.4 system-ui, sans-serif;
+  user-select: none;
+}
+.rk-code-bar > span { margin-inline-end: auto; }
+.rk-code-bar button, .rk-table button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+.rk-code-bar button { padding: 0.55em; border-radius: 0.4em; }
+.rk-code-bar button:hover, .rk-code-bar [aria-pressed=true] { background: var(--rk-wash); color: var(--rk-accent); }
+.rk-code-bar [role=status]:empty { display: none; }
+.rk-code pre {
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  padding: 1em 1.1em;
+  background: transparent;
+  overflow: auto;
+  white-space: pre;
+  line-height: 1.6;
+  tab-size: 4;
+}
+.rk-code pre.rk-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.hljs-keyword, .hljs-selector-tag, .hljs-meta { color: light-dark(#83349d, #dea6fa); }
+.hljs-string, .hljs-regexp, .hljs-addition { color: light-dark(#056650, #8bdabb); }
+.hljs-title, .hljs-attr, .hljs-name, .hljs-built_in { color: var(--rk-accent); }
+.hljs-number, .hljs-type, .hljs-literal, .hljs-deletion { color: light-dark(#a23d13, #ffb589); }
+.hljs-comment, .hljs-quote { color: var(--rk-muted); font-style: italic; }
+
+.rk-table table { margin: 0; font: 0.84em/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.rk-table caption { padding: 0.8em 1em; margin: 0; color: var(--rk-muted); }
+.rk-table :is(th, td) {
+  padding: 0.7em 1em;
+  border: 0;
+  border-bottom: 1px solid var(--rk-line);
+  overflow-wrap: normal;
+  text-align: start;
+}
+.rk-table .rk-number { text-align: end; }
+.rk-table .rk-number button { justify-content: flex-end; }
+.rk-table tbody:last-child tr:last-child > * { border-bottom: none; }
+.rk-table th { font-weight: 600; background: var(--rk-wash); }
+.rk-table tr:hover { background: var(--rk-wash); }
+.rk-table th:has(> button) { padding: 0; }
+.rk-table button { width: 100%; padding: 0.7em 1em; outline-offset: -3px; }
+.rk-table button::after { content: '↕' / ''; opacity: 0.6; }
+.rk-table button:hover, .rk-table [aria-sort] { color: var(--rk-accent); }
+.rk-table [aria-sort=ascending] button::after { content: '↑' / ''; opacity: 1; }
+.rk-table [aria-sort=descending] button::after { content: '↓' / ''; opacity: 1; }
+.rk-equation { display: block; margin: 1.25em 0; overflow: auto; padding-block: 0.3em; }
+math { display: inline math; }
+.rk-equation math { display: block math; width: max-content; margin: 0 auto; font-size: 1.12em; }
+@media print { .rk-code-bar { display: none; } .rk-code pre { white-space: pre-wrap; } }

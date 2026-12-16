@@ -467,3 +467,8 @@ test('example AsciiDoc plugin renders one file per chapter, table of contents, c
   assert.deepEqual(images.filter((src) => !(`The Tally Handbook/${src.replaceAll('%20', ' ')}` in files)), []);
 });
 
+
+test('browser and native EPUB and HTML share the same chapter CSS', () => {
+  const native = readFileSync(new URL('../plugins/src/epub/reader.css', fixtures), 'utf8');
+  assert.equal(libraryModule('readknit/reader'), native);
+});

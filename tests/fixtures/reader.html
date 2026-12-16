@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><title>The shape of a signal</title></head>
+<body><article>
+<h1>The shape of a signal</h1>
+<p>A quiet sensor still picks up small changes in the room. To see how far a measurement drifts from the baseline, start with a short sequence of readings.</p>
+<blockquote><p>Keep the original readings. An average can hide the very thing you set out to measure.</p></blockquote>
+<p>For a sample of \(n\) readings, the mean is the sum of the values divided by the sample size.</p>
+<p>$$\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i$$</p>
+<pre><code class="language-javascript">function mean(samples) {
+  const total = samples.reduce((sum, x) =&gt; sum + x, 0);
+  return total / samples.length;
+}</code></pre>
+<table><tr><th>Station</th><th>Samples</th><th>Mean (°C)</th></tr>
+<tr><td>Orchard</td><td>12</td><td>2.4</td></tr>
+<tr><td>North ridge</td><td>8</td><td>-3.7</td></tr>
+<tr><td>Greenhouse</td><td>20</td><td>12.5</td></tr></table>
+<p>Each sensor costs between $5 and $10. Keep <code>$x$</code> literal in examples.</p>
+<p>The square of the mean is <math><msup><mi>x</mi><mn>2</mn></msup></math>.</p>
+</article></body></html>

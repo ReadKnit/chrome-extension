@@ -32,13 +32,13 @@ const FONTS = {
 };
 
 const WIDTHS = {
-  narrow: { name: 'Narrow column', css: 'body { max-width: 40em; margin: 0 auto; padding: 0 5%; }' },
-  wide: { name: 'Full width', css: '' },
+  narrow: { name: 'Narrow column', css: 'body { max-width: 40em; margin: 0 auto; padding-inline: 5%; }' },
+  wide: { name: 'Full width', css: 'body { max-width: none; }' },
 };
 
 const SIZES = { least: 0.6, most: 2.5, step: 0.1 };
 
-const DEFAULTS = { theme: 'system', font: 'original', width: 'wide', size: 1 };
+const DEFAULTS = { theme: 'system', font: 'original', width: 'narrow', size: 1 };
 
 /** Renders a minimalist horizontal-lines SVG icon for column-width buttons. */
 const lines = (left, right) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${[3, 6.5, 10, 13.5]
@@ -83,12 +83,12 @@ export class ReadingTools {
   get css() {
     const theme = THEMES[this.settings.theme] ?? THEMES.system;
     const font = FONTS[this.settings.font] ?? FONTS.original;
-    const rules = [`html { zoom: ${this.settings.size}; }`];
+    const rules = [`html { color-scheme: ${this.colorScheme}; zoom: ${this.settings.size}; }`];
     if (theme.page) {
       rules.push(`html { background: ${theme.page}; color: ${theme.text}; }`);
     }
     if (theme.link) {
-      rules.push(`a { color: ${theme.link}; }`,
+      rules.push(`:root { --rk-accent: ${theme.link}; }`, `a { color: ${theme.link}; }`,
         `code, samp, tt, pre, th { background-color: ${theme.panel}; }`,
         `pre code { background-color: transparent; }`,
         `hr, blockquote, pre, kbd, th, td { border-color: ${theme.line}; }`,

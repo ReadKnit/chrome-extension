@@ -5,3 +5,4 @@ node_modules
 /extension/plugins
 .DS_Store
 .claude
+/extension/reader-assets

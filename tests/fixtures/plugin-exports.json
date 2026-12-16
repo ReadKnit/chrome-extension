@@ -8,7 +8,7 @@
    "Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
    "Texts/file-2.html": "1a3a308e24684825780f",
    "Texts/file-3.html": "334e94a99acc3f6212b7",
@@ -32,7 +32,7 @@
    "Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
    "Texts/file-2.html": "1a3a308e24684825780f",
    "Texts/file-3.html": "334e94a99acc3f6212b7",
@@ -53,7 +53,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "e3b2c4ed446caa91d707",
    "Texts/file-2.html": "7bc69ed837aa24e945e9",
    "Texts/file-3.html": "16526d1aaa1687401771",
@@ -70,7 +70,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "e3b2c4ed446caa91d707",
    "Texts/file-2.html": "7bc69ed837aa24e945e9",
    "Texts/file-3.html": "16526d1aaa1687401771",
@@ -88,7 +88,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "565d4fb1c2b528201e2e",
    "content.opf": "c82b0059e1eb3167c527",
    "mimetype": "e468e350d1143eb648f6",
@@ -101,7 +101,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "565d4fb1c2b528201e2e",
    "content.opf": "7e535c65b4074c6d38b1",
    "cover.png": "26ad7467a54fb3408b1a",
@@ -115,7 +115,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "90ba22d26cc779b88a67",
    "content.opf": "d1bca9dce1cb41db5ff3",
    "mimetype": "e468e350d1143eb648f6",
@@ -128,7 +128,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "90ba22d26cc779b88a67",
    "content.opf": "869cb4447f5fca803d2f",
    "cover.png": "26ad7467a54fb3408b1a",
@@ -146,7 +146,7 @@
    "More/chart.png": "4c4b6a3be1314ab86138",
    "Other/chart.png": "4c4b6a3be1314ab86138",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "2edfda06b5ac41267370",
    "Texts/file-2.html": "d1b95e9cec83ab0bd9ab",
    "Texts/file-3.html": "bcac0360252540059496",
@@ -168,7 +168,7 @@
    "More/chart.png": "4c4b6a3be1314ab86138",
    "Other/chart.png": "4c4b6a3be1314ab86138",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "2edfda06b5ac41267370",
    "Texts/file-2.html": "d1b95e9cec83ab0bd9ab",
    "Texts/file-3.html": "bcac0360252540059496",
@@ -187,7 +187,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "b2a8e5577b84678a435c",
    "content.opf": "7220dcc9facd36c9c278",
    "mimetype": "e468e350d1143eb648f6",
@@ -200,7 +200,7 @@
   "files": {
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "Styles/reader.css": "02dc428c12629b0a6439",
+   "Styles/reader.css": "fd11722f04b1ee61c398",
    "Texts/file-1.html": "b2a8e5577b84678a435c",
    "content.opf": "e53a9802eb00ef0397fe",
    "cover.png": "26ad7467a54fb3408b1a",
@@ -1248,49 +1248,49 @@
  "html, the handbook": {
   "filename": "The Tally Handbook.html",
   "files": {
-   "The Tally Handbook.html": "caf111af01baf3f16669"
+   "The Tally Handbook.html": "5b289608c3d37f2ff32b"
   }
  },
  "html, the tutorials": {
   "filename": "Tutorials- a -set-.html",
   "files": {
-   "Tutorials- a -set-.html": "d2019e59df030d56c37f"
+   "Tutorials- a -set-.html": "f919a1beb7090d2bfb7d"
   }
  },
  "html, the formulas": {
   "filename": "Formulas.html",
   "files": {
-   "Formulas.html": "c3a20051085787cbbce5"
+   "Formulas.html": "92111e86f3cee2d3f3df"
   }
  },
  "html, every kind of markup": {
   "filename": "Every kind.html",
   "files": {
-   "Every kind.html": "507846610741e8b21039"
+   "Every kind.html": "c7df3e4b1f461f5537e7"
   }
  },
  "html, a page of every script": {
   "filename": "Ünïcode- a-b -c--.html",
   "files": {
-   "Ünïcode- a-b -c--.html": "bdd32c0e0d5ebc815a9b"
+   "Ünïcode- a-b -c--.html": "e8962f3606f5d74e68d5"
   }
  },
  "html, a document of edge cases": {
   "filename": "a-b- -Edge- - Book….html",
   "files": {
-   "a-b- -Edge- - Book….html": "8e02e1ee3a7a44afa5ae"
+   "a-b- -Edge- - Book….html": "4ef6ad04139617c7e285"
   }
  },
  "html, a document of one empty section": {
   "filename": "Book.html",
   "files": {
-   "Book.html": "c20d076f61541aba826c"
+   "Book.html": "89e05cdebeb3004c6eaa"
   }
  },
  "together: epub, markdown, jsonl, chunks, obsidian, textpack, logseq, roam, notion, html": {
   "filename": "The Tally Handbook-all-formats.zip",
   "files": {
-   "cloud-docs/The Tally Handbook.html": "caf111af01baf3f16669",
+   "cloud-docs/The Tally Handbook.html": "5b289608c3d37f2ff32b",
    "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook.md": "96233346ed6140597ca4",
    "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/01 Understanding Tallies - The Tally Handbook.md": "d5e2c439edd24c394768",
    "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/02 What Is a Tally- - The Tally Handbook.md": "455d7a126049a2ef7805",
@@ -1346,7 +1346,7 @@
    "reading/The Tally Handbook.epub > Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
    "reading/The Tally Handbook.epub > META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "reading/The Tally Handbook.epub > Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "reading/The Tally Handbook.epub > Styles/reader.css": "02dc428c12629b0a6439",
+   "reading/The Tally Handbook.epub > Styles/reader.css": "fd11722f04b1ee61c398",
    "reading/The Tally Handbook.epub > Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
    "reading/The Tally Handbook.epub > Texts/file-2.html": "1a3a308e24684825780f",
    "reading/The Tally Handbook.epub > Texts/file-3.html": "334e94a99acc3f6212b7",
@@ -1398,7 +1398,7 @@
    "reading/The Tally Handbook.epub > Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
    "reading/The Tally Handbook.epub > META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "reading/The Tally Handbook.epub > Styles/book_stylesheet.css": "6355fd93af457f90dbad",
-   "reading/The Tally Handbook.epub > Styles/reader.css": "02dc428c12629b0a6439",
+   "reading/The Tally Handbook.epub > Styles/reader.css": "fd11722f04b1ee61c398",
    "reading/The Tally Handbook.epub > Texts/file-1.html": "a6ecf6e15f2a1df73ff0",
    "reading/The Tally Handbook.epub > Texts/file-2.html": "1a3a308e24684825780f",
    "reading/The Tally Handbook.epub > Texts/file-3.html": "334e94a99acc3f6212b7",

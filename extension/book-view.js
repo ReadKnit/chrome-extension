@@ -14,6 +14,7 @@
 import { h, fill, count } from './dom.js';
 import { missingText, searchWords, sourceOf } from './books.js';
 import { engine, engineApart } from './messages.js';
+import { enhanceChapter } from './reader.js';
 import { ReadingTools } from './reading-tools.js';
 import { SPEAKING_CSS, Speech } from './speech.js';
 import { previewPlugin } from './plugins.js';
@@ -87,7 +88,7 @@ function markFound(document, query) {
   for (const text of texts) {
     const value = text.nodeValue;
     const matches = [...value.matchAll(pattern)];
-    if (!matches.length || text.parentElement?.closest('style, script')) {
+    if (!matches.length || text.parentElement?.closest('style, script, math, .rk-code-bar')) {
       continue;
     }
     const marked = document.createDocumentFragment();
@@ -300,6 +301,12 @@ export class BookView {
       return;
     }
     const page = new DOMParser().parseFromString(this.layout.chapters[path], 'text/html');
+    // Keep per-book CSS after the preview defaults.
+    const custom = page.head.querySelector('link[href$="/book_stylesheet.css"]');
+    for (const file of ['reader-assets/Temml-Local.css', 'reader.css']) {
+      const link = Object.assign(page.createElement('link'), { rel: 'stylesheet', href: chrome.runtime.getURL(file) });
+      page.head.insertBefore(link, custom);
+    }
     // Rewrite relative stylesheet and image paths to package blob URLs.
     for (const [selector, attribute] of [['link[href]', 'href'], ['img[src]', 'src'], ['image[href]', 'href']]) {
       for (const element of page.querySelectorAll(selector)) {
@@ -327,6 +334,7 @@ export class BookView {
       return;
     }
     const document = frame.contentDocument;
+    enhanceChapter(document);
     const found = place.found ? markFound(document, place.found) : null;
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
