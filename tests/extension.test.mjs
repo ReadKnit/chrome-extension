@@ -468,8 +468,8 @@ test('discovers RSS feeds and site sitemaps as candidate tables of contents', as
   // The sitemap is narrowed to the pages under the page's folder. The feed's entries are unchanged.
   const sitemapText = await options.filter({ hasText: 'Sitemap' }).textContent();
   const feedText = await options.filter({ hasText: 'Feed' }).textContent();
-  assert.match(sitemapText, /^\/book\/ · Sitemap · 8 pages$/);
-  assert.match(feedText, /^.+ · Feed · 3 pages$/);
+  assert.match(sitemapText, /^\/book\/ · Sitemap · 8 links$/);
+  assert.match(feedText, /^.+ · Feed · 3 links$/);
   assert.doesNotMatch(feedText, /Feed · Feed:/);
   await popup.close();
   await tab.close();
@@ -481,7 +481,7 @@ test('renders unlabeled in-page link lists without duplicating the source label'
   const option = popup.locator('select.candidates option').first();
   await option.waitFor({ state: 'attached', timeout: 30_000 });
   const text = await option.textContent();
-  assert.equal(text, 'Chapter One · 3 pages');
+  assert.equal(text, 'Chapter One · 3 links');
   await popup.close();
   await tab.close();
 });
@@ -3147,8 +3147,8 @@ test('capture and reading tips stay beside usable controls and stay dismissed', 
   await popup.setViewportSize({ width: 480, height: 600 });
   await popup.emulateMedia({ colorScheme: 'dark' });
   const tips = popup.locator('.outline-panel .guide');
-  await tips.getByText('Checked pages become chapters in the order shown.').waitFor();
-  assert.equal(await popup.locator('select.candidates option:checked').textContent(), 'Sidebar · 26 pages');
+  await tips.getByText('Checked pages become chapters. This page is always included.').waitFor();
+  assert.equal(await popup.locator('select.candidates option:checked').textContent(), 'Sidebar · 26 links');
   const outline = popup.locator('.popup-outline');
   const entry = outline.locator('.entry-row').filter({ has: popup.locator('input:enabled') }).first();
   await entry.hover();

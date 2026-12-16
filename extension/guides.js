@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { ICONS } from './icons.js';
 
-export const grip = () => h('span.grip', { 'aria-hidden': 'true', title: 'Drag to reorder' }, '⋮⋮');
+export const grip = () => h('span.grip', { 'aria-hidden': 'true', title: 'Drag to reorder or press Alt + ↑ or ↓' }, '⋮⋮');
 
 // A redraw can replace the list while help is visible. Keep the same note and
 // dismiss button until the user hides it or leaves this screen.
@@ -36,7 +36,7 @@ export function captureTips(outline, replay = false) {
   if (note && note.classList.contains('multiple') !== multiple) hide();
   if (!note) {
     show('capture', h('div',
-      multiple ? h('div', {}, 'Checked pages become chapters in the order shown.') : null,
+      multiple ? h('div', {}, 'Checked pages become chapters. This page is always included.') : null,
       h('div.row-key',
         multiple ? h('span', grip(), 'Drag to reorder') : null,
         h('span', 'Hover a row and click', h('span.plus-key', { innerHTML: ICONS.plus }), 'to add a link.'))));

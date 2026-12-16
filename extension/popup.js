@@ -205,7 +205,7 @@ function listNames(lists) {
     let name = names[i];
     if (first && first !== name && names.indexOf(name) !== names.lastIndexOf(name)) name += ' · ' + first;
     const short = name.length > 36 ? name.slice(0, 35).trimEnd() + '…' : name;
-    return { title: name, text: short + ' · ' + count(url_count, 'page') };
+    return { title: name, text: short + ' · ' + count(url_count, 'link') };
   });
 }
 
