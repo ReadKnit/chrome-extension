@@ -41,8 +41,6 @@ function candidateUrlsFor(resolved) {
   const push = (u) => {
     if (u && !urls.includes(u)) urls.push(u);
   };
-  // Always prefer CORS-enabled mirrors over `openaipublic.blob.core.windows.net`,
-  // even when the user gave a URL on that host.
   const mirrors = TIKTOKEN_MIRRORS[resolved.name] ?? [];
   for (const m of mirrors) {
     if (!m.includes(OPENAI_HOST)) push(m);
@@ -184,8 +182,6 @@ function resolveSpec(spec) {
     const cleanPath = trimmed.split('?')[0].toLowerCase();
     const format = cleanPath.endsWith('.tiktoken') ? 'tiktoken' : cleanPath.endsWith('.json') ? 'hugging_face_json' : null;
     const name = nameOfUrl(trimmed);
-    // Two URLs may share a derived name (for example, different hosts or
-    // branches with the same path tail), so include a URL hash in the cache file.
     return {
       kind: 'remote',
       name,
@@ -241,7 +237,6 @@ async function removeOpfsFile(dir, filename) {
   try {
     await dir.removeEntry(filename);
   } catch {
-    // Already absent
   }
 }
 

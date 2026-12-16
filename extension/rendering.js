@@ -75,7 +75,6 @@ export function rendered(url, html, stopped) {
   return new Promise((resolve) => {
     const element = document.createElement('iframe');
     element.name = name;
-    // Allow site scripts to run normally, while blocking popups, top navigation, and downloads.
     element.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
     element.allow = "autoplay 'none'; camera 'none'; microphone 'none'; geolocation 'none'; fullscreen 'none'";
     Object.assign(element.style, {

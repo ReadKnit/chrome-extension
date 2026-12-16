@@ -84,7 +84,6 @@
       if (ancestor) {
         ancestor.classList.remove(SELECTED);
       } else {
-        // Selecting an outer container supersedes any selected descendants.
         target.querySelectorAll(`.${SELECTED}`).forEach((child) => child.classList.remove(SELECTED));
       }
       target.classList.add(SELECTED);
@@ -95,7 +94,6 @@
   window.__readknitSetPicking = (on) => {
     picking = on;
     if (on) {
-      // Start fresh each time picking activates; previously picked links are already in the list.
       document.querySelectorAll(`.${SELECTED}`).forEach((element) => element.classList.remove(SELECTED));
       say('Click the section of the page containing the links you want to add.');
       document.documentElement.append(banner);

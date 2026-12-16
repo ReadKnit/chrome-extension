@@ -110,9 +110,6 @@ const TYPES = {
     },
     value: (declared, set) => Boolean(set),
   },
-  // Tokenizer managed by `tokenizers.js` (preset ID, Hugging Face org/model, or
-  // download URL). Resolved to `{ name, format, bytes }` at export time, or null
-  // when using the built-in heuristic estimate.
   tokenizer: {
     declares: ['default'],
     check({ default: preset }, what) {

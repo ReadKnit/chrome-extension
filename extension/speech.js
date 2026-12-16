@@ -112,7 +112,6 @@ export class Speech {
   set(name, value) {
     this.settings[name] = value;
     localStorage.setItem(KEY, JSON.stringify(this.settings));
-    // Replay the current sentence immediately with the updated voice or speed.
     if (this.playing) {
       this.speak();
     }
@@ -168,7 +167,6 @@ export class Speech {
     if (!this.voice) {
       return;
     }
-    // Restart from the top of the chapter after reaching the end.
     if (this.block >= this.blocks.length) {
       this.block = 0;
       this.sentence = 0;
@@ -222,7 +220,6 @@ export class Speech {
     this.silence();
     const block = this.blocks[this.block];
     if (!block) {
-      // Finished this chapter; advance to the next if available.
       this.playing = false;
       this.unmark();
       this.continuing = this.next();
@@ -303,7 +300,6 @@ export class Speech {
       }, voices.length
         ? voices.map((each) => h('option', { value: each.voiceName, selected: each === voice }, `${each.voiceName} (${each.lang})`))
         : h('option', {}, 'No local voices available'),
-      // Hint about Chrome's local natural voices, shown until Reading mode enables them.
       HAS_NATURAL_VOICES && !voices.some(isNatural) ? h('optgroup', { label: 'Chrome natural voices: open any page in Reading mode once to enable' }) : null),
       h('div.tool-group.size',
         toolButton({ name: 'Slower', icon: ICONS.minus, disabled: rate <= RATES.least, onclick: () => rated(-RATES.step) }),

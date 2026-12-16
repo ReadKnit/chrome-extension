@@ -179,7 +179,6 @@ export class BookView {
     if (!this.summary) {
       return;
     }
-    // Reload outline and preview when a fetch finishes or writes a new progressive snapshot.
     const fetch = this.refetch?.fetch;
     const readSoFar = fetch ? `${fetch.id}:${fetch.readSoFar}` : null;
     if ((fetch?.state === 'done' && this.lastFetched !== 'done') || (fetch?.readSoFar && readSoFar !== this.lastReadSoFar)) {
@@ -218,7 +217,6 @@ export class BookView {
 
   /** Refreshes header notices and re-renders the preview if custom CSS changed. */
   preferencesChanged() {
-    // Watch notices (new pages) may have changed alongside CSS.
     this.refreshHeader();
     if (this.summary && (this.layout || this.layingOut) && this.css !== this.laidOutCss) {
       this.layOutPreview();
@@ -301,13 +299,11 @@ export class BookView {
       return;
     }
     const page = new DOMParser().parseFromString(this.layout.chapters[path], 'text/html');
-    // Keep per-book CSS after the preview defaults.
     const custom = page.head.querySelector('link[href$="/book_stylesheet.css"]');
     for (const file of ['reader-assets/Temml-Local.css', 'reader.css']) {
       const link = Object.assign(page.createElement('link'), { rel: 'stylesheet', href: chrome.runtime.getURL(file) });
       page.head.insertBefore(link, custom);
     }
-    // Rewrite relative stylesheet and image paths to package blob URLs.
     for (const [selector, attribute] of [['link[href]', 'href'], ['img[src]', 'src'], ['image[href]', 'href']]) {
       for (const element of page.querySelectorAll(selector)) {
         const address = this.layout.addresses[resolved(element.getAttribute(attribute), path)];
@@ -338,7 +334,6 @@ export class BookView {
     const found = place.found ? markFound(document, place.found) : null;
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
-    // Recompute scroll progress as images load or Reading Tools change reflow.
     new frame.contentWindow.ResizeObserver(() => this.refreshProgress()).observe(document.documentElement);
     let keeping;
     frame.contentWindow.addEventListener('scroll', () => {
@@ -350,10 +345,6 @@ export class BookView {
         }
       }, 200);
     });
-    // Close overlays on click; open the book context menu on right-click unless
-    // text is selected or the target is a link/image (keep Chrome's native menu).
-    // Capture selection state on mousedown because macOS selects the word under
-    // the cursor before dispatching `contextmenu`.
     let chosen = false;
     document.addEventListener('mousedown', () => {
       chosen = !document.getSelection().isCollapsed;
@@ -376,9 +367,7 @@ export class BookView {
       if (!href) {
         return;
       }
-      // Never navigate the srcdoc iframe directly.
       event.preventDefault();
-      // Open external HTTP(S) links in a new tab; ignore other schemes.
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
         if (/^https?:/i.test(href)) {
           chrome.tabs.create({ url: href });
@@ -416,7 +405,6 @@ export class BookView {
     this.navigate(display_order);
   }
 
-  // Actions
 
   /** Advances to the next chapter when Speak finishes the current one;
    * returns false at the end of the book. */
@@ -434,7 +422,6 @@ export class BookView {
     menu.open(this.bookMenu(), { name: 'Book', ...at });
   }
 
-  // Drawing
 
   build() {
     this.statusLines = h('div.status-lines', { role: 'status' });
@@ -567,7 +554,6 @@ export class BookView {
     if (this.message) {
       lines.push(statusLine(this.messageIsError ? 'error' : 'ok', [this.message], { dismiss: () => this.show('') }));
     }
-    // Active fetches display in the shared task area; terminal outcomes display here.
     if (refetch) {
       const fetch = refetch.fetch;
       const outcome = (kind, text) => {
@@ -589,7 +575,6 @@ export class BookView {
         }));
       }
     }
-    // Missing items from the previous fetch, with an option to retry only those.
     const missing = missingText(summary.missing);
     const dismissMissing = this.dismissable(`missing:${missing}`);
     if (missing && !refetch?.isWorking && dismissMissing) {
@@ -598,7 +583,6 @@ export class BookView {
         h('button.small', { onclick: () => this.ask('retryMissing', {}, 'Couldn\'t retry missing items'), title: 'Retry only the pages and images that failed to download' }, 'Retry Missing'),
       ], { title: summary.missing.slice(0, 20).map((m) => `${m.address}: ${m.reason}`).join('\n'), dismiss: dismissMissing }));
     }
-    // Newly discovered pages at the book's source, with a button to fetch them.
     const newPages = newPagesOf(summary, this.preferences());
     const dismissNew = this.dismissable(`new:${newPages.join('\n')}`);
     if (newPages.length && !refetch?.isWorking && dismissNew) {

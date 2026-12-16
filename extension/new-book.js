@@ -113,14 +113,12 @@ export class NewBook {
     this.changed();
   }
 
-  // Active page
 
   /** Initializes or refreshes the session for `page`. Same URL preserves
    * current selections; a new URL resets and triggers TOC discovery. */
   open(page) {
     if (this.page?.url === page.url) {
       this.page = page;
-      // Close the inline add row once links picked on the page have been inserted.
       if (this.adding?.picked) {
         this.adding = null;
         this.changed();
@@ -146,7 +144,6 @@ export class NewBook {
     this.message = '';
     this.changed();
     const loader = this.store.loader();
-    // Parse links directly from the page HTML first (instant), then query site feeds and sitemaps.
     for (const searchSite of [false, true]) {
       let found = [];
       let failure = '';
@@ -155,7 +152,6 @@ export class NewBook {
       } catch (error) {
         failure = `Couldn't scan for pages: ${error.message}`;
       }
-      // The user may have navigated to another page in the meantime.
       if (this.page?.url !== page.url) {
         return;
       }
@@ -181,7 +177,6 @@ export class NewBook {
     }
   }
 
-  // Chapter list
 
   checkAll() {
     this.excluded = new Set();
@@ -301,7 +296,6 @@ export class NewBook {
     this.changed();
   }
 
-  // Fetching
 
   /** Builds the persisted `source` descriptor so Refetch can reproduce this
    * book's page discovery, custom ordering, additions, and exclusions. Falls

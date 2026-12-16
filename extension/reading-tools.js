@@ -50,7 +50,6 @@ export class ReadingTools {
     this.changed = changed;
     this.toggled = toggled;
     this.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
-    // Migrate legacy `previewZoom` preference if present.
     const zoom = localStorage.getItem('previewZoom');
     if (zoom && !localStorage.getItem(KEY)) {
       this.settings.size = Number(zoom);
@@ -103,7 +102,6 @@ export class ReadingTools {
 
   refresh() {
     const { size } = this.settings;
-    // Uniform-size toggle button for a single option.
     const choice = (name, value, label, content) => h('button.tool.icon-only', {
       type: 'button',
       title: label,
@@ -111,9 +109,7 @@ export class ReadingTools {
       'aria-pressed': String(this.settings[name] === value),
       onclick: () => this.set(name, value),
     }, content);
-    // Labeled capsule group for one setting.
     const setting = (title, ...buttons) => h('div.tool-set', h('span.tool-label', {}, title), h('div.tool-group', buttons));
-    // Builds a labeled option group using `face` to render each button's content.
     const choices = (name, title, options, face) => setting(title,
       Object.entries(options).map(([key, option]) => choice(name, key, option.name, face(option))));
     const sized = (by) => this.set('size', Math.round(Math.min(SIZES.most, Math.max(SIZES.least, size + by)) * 10) / 10);

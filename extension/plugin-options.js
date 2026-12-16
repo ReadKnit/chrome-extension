@@ -129,7 +129,6 @@ class TokenizerField {
 
   render(busy) {
     const { tokenizers } = this.form;
-    // Fall back to the custom input if a previously saved tokenizer is no longer listed.
     if (this.selected !== CUSTOM && !tokenizers.some((each) => each.id === this.selected)) {
       this.custom = this.selected;
       this.customInput.value = this.custom;

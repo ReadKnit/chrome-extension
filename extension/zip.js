@@ -61,7 +61,6 @@ export function zipOf(files) {
   for (const [name, data] of files) {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const path = new TextEncoder().encode(named(name, taken));
-    // Version 2.0, UTF-8 flag, STORE method, DOS time/date, CRC-32, sizes, filename length, extra length.
     const about = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, date], [4, crcOf(bytes)], [4, bytes.length], [4, bytes.length], [2, path.length], [2, 0]];
     parts.push(fields([4, 0x04034b50], ...about), path, bytes);
     directory.push(fields([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]), path);

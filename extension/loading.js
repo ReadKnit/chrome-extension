@@ -40,13 +40,11 @@ function next() {
       return;
     }
     queues.delete(queue);
-    // Pick the first queued URL whose origin is not currently on hold.
     const at = queue.stopped.aborted ? -1 : queue.waiting.findIndex(({ url }) => !(queue.held.get(siteOf(url)) > Date.now()));
     if (at < 0) {
       continue;
     }
     const [{ url, settle }] = queue.waiting.splice(at, 1);
-    // Re-append at the tail for round-robin fairness across loaders.
     if (queue.waiting.length) {
       queues.add(queue);
     }
@@ -91,7 +89,6 @@ async function request(url, stopped) {
       credentials: 'include', signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT), stopped]),
     });
   } catch (error) {
-    // Network failure or request timeout before any HTTP response arrived.
     throw failure(`Couldn't download ${url}: ${error.message}`, { code: 'transient' });
   }
   if (!response.ok) {
@@ -137,7 +134,6 @@ export function loaderFor() {
     courtesy: courtesy(),
     hold(site, seconds) {
       if (seconds === null) {
-        // Engine stopped requesting this origin after repeated refusals; drop queued URLs.
         queue.waiting = queue.waiting.filter(({ url }) => siteOf(url) !== site);
         return;
       }
@@ -159,7 +155,6 @@ export function loaderFor() {
       for (const url of urls) {
         if (!started.has(url)) {
           const answer = new Promise((settle) => queue.waiting.push({ url, settle }));
-          // Suppress unhandled rejections if the fetch aborts before the engine awaits this URL.
           answer.catch(() => {});
           started.set(url, answer);
         }

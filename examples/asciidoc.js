@@ -26,7 +26,6 @@ const INDEX = "index.adoc";
  * inline markup, double hyphens (`--`), and line-leading block/list/comment markers. */
 function asciidoc(text, lineStart = false) {
   const chars = [...text];
-  // "1. text" starts a numbered list.
   let numbered = 0;
   while (lineStart && numbered < chars.length && /[0-9]/.test(chars[numbered])) {
     numbered += 1;
@@ -69,8 +68,6 @@ const STYLES = {
 
 /** Creates a block renderer for a section using `localize(href)` for cross-links. */
 function blocksWriter(localize) {
-  // `within` tracks enclosing link context: `null` outside links, or `{ href }`
-  // inside links (`href` is non-null only for image-only links).
 
   /** Renders inline nodes, resetting line-start escaping after line breaks. */
   function inlines(content, within) {
@@ -269,10 +266,8 @@ function indexFile(document, paths) {
 
 function render(document, capabilities, output) {
   const sections = sectionsInOrder(document);
-  // Zero-pad section filenames so directory listings preserve reading order.
   const digits = Math.max(2, String(sections.length).length);
   const paths = sections.map((section, at) => `${String(at + 1).padStart(digits, "0")}-${slug(section.title)}.adoc`);
-  // Rewrite internal cross-section links to `.adoc` targets; keep external links intact.
   const links = new Links(document, (order) => paths[order - 1]);
   sections.forEach((_, at) => output.write(paths[at], sectionFile(document, sections, paths, links, at)));
   output.write(INDEX, indexFile(document, paths));

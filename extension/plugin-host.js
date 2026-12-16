@@ -19,7 +19,6 @@ function sandbox() {
     const element = document.createElement('iframe');
     element.src = 'sandbox.html';
     element.hidden = true;
-    // Clean up listener if the sandbox fails to start before the timeout.
     const listening = new AbortController();
     const timer = setTimeout(() => {
       frame = null;

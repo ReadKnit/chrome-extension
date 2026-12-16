@@ -60,7 +60,6 @@ export function readLocalExportConfig() {
       return normalizeExportConfig(raw);
     }
   } catch {
-    // Fall through to the default.
   }
   return { ...DEFAULT_EXPORT_CONFIG };
 }

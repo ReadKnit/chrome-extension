@@ -185,7 +185,6 @@ async function download(type, address) {
  * downloading and caching any missing files from `addresses`. */
 export async function assetsOf({ metadata, addresses = {} }) {
   const assets = {};
-  // Skip creating an OPFS directory when a plugin declares no assets.
   if (!metadata.approved_deps?.length) {
     return assets;
   }

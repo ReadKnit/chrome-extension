@@ -17,7 +17,6 @@ function codeBlock(pre) {
   const source = code.textContent;
   const language = /(?:^|\s)lang(?:uage)?-([^\s,]+)/i.exec(code.className || pre.className)?.[1];
   const grammar = language && hljs.getLanguage(language);
-  // Avoid auto-detection and expensive parsing of large logs or generated files.
   if (grammar && !code.children.length && source.length <= 50000) {
     code.innerHTML = hljs.highlight(source, { language, ignoreIllegals: true }).value;
   }
@@ -67,7 +66,6 @@ function numericValue(text) {
 function dataTable(table) {
   wrap(table, 'rk-table');
   const [header, ...rows] = [...table.rows].filter((row) => row.parentElement !== table.tFoot);
-  // EPUB puts its header inside tbody. Also accept a separate, single thead.
   if (rows.length < 2 || table.tBodies.length !== 1 || !header.cells.length ||
       [...header.cells].some((cell) => cell.tagName !== 'TH' || !cell.textContent.trim()) ||
       rows.some((row) => row.parentElement !== table.tBodies[0] || row.cells.length !== header.cells.length ||
@@ -112,8 +110,6 @@ function dataTable(table) {
   }
 }
 
-// Captured MathML renders natively. Typeset remaining TeX in prose only.
-// Keep currency pairs like "$5 and $10" and unsupported formulas literal.
 function equations(doc) {
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   const texts = [];

@@ -42,7 +42,6 @@ function runner() {
         throw new Error('Script does not export a valid plugin (expected module.exports = { metadata, render })');
       }
       if (ask === 'describe') {
-        // Return engine metadata alongside the optional Chrome extension manifest.
         postMessage({ value: { metadata: plugin.metadata, chrome: plugin.chrome ?? null } });
         return;
       }

@@ -330,7 +330,6 @@ async function writes(script, document) {
   return files;
 }
 
-// Edge-case unit tests mirroring the Rust exporter tests.
 test('shared library splits lines consistently, places Markdown anchors accurately, and clamps heading levels to 1–6', () => {
   assert.deepEqual(libraryModule('readknit/document').lines('a\r\nb\n\nc\r'), ['a', 'b', '', 'c\r']);
   const { Markdown } = libraryModule('readknit/markdown');
@@ -360,7 +359,6 @@ test('untitled sections fall back to numbered labels across Markdown, EPUB, and 
   assert.ok(markdown['01-one.md'].endsWith('[Contents](README.md) · [Section 2 →](02-chapter.md)\n'));
   assert.ok(markdown['03-three.md'].endsWith('[← Section 2](02-chapter.md) · [Contents](README.md)\n'));
 
-  // Strip XML-illegal control characters and escape quotes/angle brackets.
   const epub = await writes('epub.js', documentOf('Tom\'s \u0001<Book>', [
     sectionOf('It\'s \u0001"so" <b>', 'https://example.com/a\u0008?q="x"', [], [], { author: 'O\'Neil\u001f' }),
     sectionOf(' ', ''),
@@ -381,7 +379,6 @@ test('untitled sections fall back to numbered labels across Markdown, EPUB, and 
   assert.ok(epub['content.opf'].includes('<dc:identifier id="bookid">id-"1"</dc:identifier>'));
   assert.ok(epub['content.opf'].includes('<dc:title>Tom\'s &lt;Book&gt;</dc:title>'));
 
-  // External and unrecognized-scheme links remain unchanged.
   const notion = await writes('notion.js', documentOf('Notion Guide', [
     sectionOf('', ''),
     sectionOf('Part 1', 'https://site.example/p1', [paragraph(link('tel:+15550100', 'Call'), link('notes.html#more', 'Notes'))]),
@@ -446,12 +443,10 @@ test('example AsciiDoc plugin renders one file per chapter, table of contents, c
   for (const name of chapters) {
     assert.ok(index.includes(`xref:${name.slice('The Tally Handbook/'.length)}[`), `index lists ${name}`);
   }
-  // Verify every cross-reference resolves, every chapter credits its source, and image assets sit beside chapters.
   const xrefs = chapters.flatMap((name) => [...files[name].matchAll(/xref:([^#\[]+\.adoc)/g)].map((match) => match[1]));
   assert.ok(xrefs.length > chapters.length * 2, 'chapters include prev/next and index cross-references');
   assert.deepEqual(xrefs.filter((xref) => !(`The Tally Handbook/${xref}` in files)), []);
   assert.ok(chapters.every((name) => files[name].includes('Source: link:++https://handbook.example/book/')));
-  // URLs containing `++` must use `pass:[...]` so they do not terminate the passthrough early.
   const plus = loaded(readFileSync(new URL('../examples/asciidoc.js', import.meta.url), 'utf8'));
   const written = {};
   plus.render(

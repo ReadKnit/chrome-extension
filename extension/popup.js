@@ -177,7 +177,6 @@ function outline() {
         }),
         h('span.entry-text', h('span.entry-title', {}, name)),
         own ? h('span.entry-tag', { title: 'The current page is always included in the book' }, 'This page') : null),
-      // Hover `+` buttons on the top and bottom edges to insert pages above or below.
       [false, true].map((below) => h(`button.insert.${below ? 'below' : 'above'}`, {
         onclick: () => ask('beginAdding', { id: entry.id, below }), 'aria-label': `Add pages ${below ? 'below' : 'above'} ${name}`, title: below ? 'Insert links below' : 'Insert links above', innerHTML: ICONS.plus,
       })));
@@ -192,8 +191,6 @@ function outline() {
   return rows;
 }
 
-// Lead with what distinguishes each list. Keep the count visible even when
-// a page title is long, and retain the full title in the option tooltip.
 function listNames(lists) {
   const names = lists.map(({ source, label, first }) => {
     const name = label?.trim();
@@ -229,7 +226,6 @@ function render() {
   if (at !== addingAt) {
     links.value = '';
   }
-  // Preserve scroll position while redrawing during fetch updates.
   const scrolled = view.querySelector('.popup-outline')?.scrollTop ?? 0;
   const typing = document.activeElement === links;
   const names = listNames(session.candidates);
@@ -240,7 +236,6 @@ function render() {
     h('div.toc-row',
       session.candidates.length || session.discovering ? h('label.from', {}, 'Page list',
         h('select.candidates', { disabled: session.candidates.length === 0, onchange: (event) => ask('select', { id: Number(event.target.value) }) },
-          // When no candidate list is selected, the book contains only this page and manually added links.
           session.selectedId === null ? h('option', { selected: true, disabled: session.candidates.length > 0 }, session.discovering ? 'Searching…' : 'This page only') : null,
           session.candidates.map((c, i) => h('option', { value: c.id, selected: c.id === session.selectedId, title: names[i].title, 'data-source': c.source }, names[i].text)))) : h('span.meta.spacer', {}, 'No page lists found'),
       h('button.reload', {
@@ -290,7 +285,6 @@ function render() {
     links.scrollIntoView({ block: 'nearest' });
   }
   addingAt = at;
-  // Scroll the newly started fetch into view at the bottom until it stores its first snapshot.
   if (showFetch && session.fetches[0]) {
     view.querySelector('.fetch-item').scrollIntoView({ block: 'nearest' });
     showFetch = session.fetches[0].state === 'fetching' && session.fetches[0].bookId === null;
@@ -307,7 +301,6 @@ function fetchItem(fetch) {
       h('strong.fetch-title', { title: fetch.title }, fetch.title),
       busy ? null : h('button.small.link', { onclick: () => ask('dismissFetch', { id: fetch.id }), title: 'Remove from this list', 'aria-label': `Remove ${fetch.title} from this list` }, '×')),
     fetch.state === 'fetching' ? [h('progress', { value: fetch.fraction, max: 1 }), h('p.meta', {}, fetch.progressText)] : null,
-    // The book can be opened as soon as its first progressive snapshot is stored.
     fetch.state === 'fetching' && fetch.bookId !== null
       ? h('p.meta', {}, 'You can start reading stored chapters while the rest download. ', h('button.small', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
       : null,
