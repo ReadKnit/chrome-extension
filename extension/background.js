@@ -11,10 +11,10 @@
 // Like the engine, accepts messages only from the extension's own pages (`isOwn`).
 
 import {
-  PREFERENCE_KEYS, isLibraryShared, isWatching, nextCheckOf, readPreferences, setWatched,
+  PREFERENCE_KEYS, isWatching, nextCheckOf, readPreferences, setWatched,
 } from './preferences.js';
 import { isOwn } from './messages.js';
-import { HOST_NAME, HOST_PORT } from './shared-library.js';
+import { mcpBridge } from './mcp-bridge.js';
 import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-repository.js';
 
 const ENGINE = 'engine.html';
@@ -44,8 +44,6 @@ const FRAMES_RULE = {
   condition: { resourceTypes: ['sub_frame'], initiatorDomains: [chrome.runtime.id], tabIds: [chrome.tabs.TAB_ID_NONE] },
 };
 
-// A context may exist before its ES modules have registered the listener.
-// Probe only readiness, never replay a write after a missing response.
 async function waitForEngine() {
   for (let attempt = 0; attempt < 50; attempt++) {
     const answer = await chrome.runtime.sendMessage({ to: 'engine', command: 'ready' }).catch(() => null);
@@ -56,7 +54,6 @@ async function waitForEngine() {
 }
 
 async function startEngine() {
-  // Wait for any in-progress startup so callers do not race the offscreen listener.
   if (!starting) {
     const running = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
     if (running.length) {
@@ -64,9 +61,8 @@ async function startEngine() {
     }
   }
   starting ??= chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [FRAMES_RULE.id], addRules: [FRAMES_RULE] })
-    .then(isLibraryShared)
-    .then((shared) => chrome.offscreen.createDocument({
-      url: shared ? `${ENGINE}?library=shared` : ENGINE,
+    .then(() => chrome.offscreen.createDocument({
+      url: ENGINE,
       reasons: ['WORKERS', 'DOM_SCRAPING'],
       justification: 'Runs the ReadKnit book engine in Web Workers and renders dynamic pages in hidden frames while no extension page is open.',
     })).then(waitForEngine).finally(() => {
@@ -75,23 +71,8 @@ async function startEngine() {
   await starting;
 }
 
-// Relays native messaging between the offscreen engine document and the local
-// `rknit` host (`shared-library.js`). Offscreen documents cannot call
-// `chrome.runtime.connectNative`, so the service worker holds the native port
-// and forwards frames verbatim, notifying the engine if the host disconnects.
-chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== HOST_PORT || !isOwn(port.sender)) {
-    return;
-  }
-  const host = chrome.runtime.connectNative(HOST_NAME);
-  host.onMessage.addListener((frame) => port.postMessage({ frame }));
-  host.onDisconnect.addListener(() => {
-    port.postMessage({ closed: chrome.runtime.lastError?.message ?? '' });
-    port.disconnect();
-  });
-  port.onMessage.addListener((frame) => host.postMessage(frame));
-  port.onDisconnect.addListener(() => host.disconnect());
-});
+const configureMcp = mcpBridge(engine);
+configureMcp().catch(() => {});
 
 /** Formats a Chrome download interruption reason (`USER_CANCELED`, `FILE_NO_SPACE`, etc.). */
 const stopped = (reason) => (reason === 'USER_CANCELED'
@@ -269,7 +250,6 @@ function showProgress(fraction) {
   chrome.action.setBadgeText({ text: fraction === null || fraction === undefined ? '' : `${Math.floor(fraction * 100)}%` });
 }
 
-// Clean up a tab's New Book session when the tab closes.
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const running = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
   if (running.length) {
@@ -286,7 +266,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message.type === 'fetched') {
-    // Reset new-page status after a fresh fetch and reschedule the next watch check.
     watch(async () => {
       await setWatched(message.id, { checkedAt: now(), newPages: [] });
       await watchSources();
@@ -298,11 +277,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   let work;
   switch (message.command) {
+    case 'mcp':
+      work = configureMcp(message.enabled);
+      break;
     case 'startEngine':
       work = startEngine().then(() => ({ ok: true }));
       break;
     case 'stopEngine':
-      // State was reset; close the offscreen document so the next request restarts it cleanly.
       work = chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
         .then((running) => (running.length ? chrome.offscreen.closeDocument() : undefined)).then(() => ({ ok: true }));
       break;

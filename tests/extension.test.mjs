@@ -6,10 +6,6 @@
 // same server also responds as `other.test` for multi-site tests and supports
 // dynamic feed additions, simulated HTTP errors, and artificial latency.
 //
-// The shared-library test exercises native messaging against `rknit` built via
-// Cargo, using an isolated SQLite library and NativeMessagingHosts directory
-// inside Chromium's temporary profile.
-//
 // The popup is loaded directly via `popup.html?tab=ID` (mirroring clicking the
 // toolbar icon on that tab).
 //
@@ -56,8 +52,6 @@ const PICTURES_PAGE = `<!doctype html><html lang="en"><head><title>Pictures in W
 <p>${'Older readers of books show neither as the site served it. '.repeat(6)}</p>
 </article></body></html>`;
 
-/** Test page containing an SVG larger than Chrome's 1 MB native-messaging
- * message limit, exercising multi-frame native host transfers. */
 const DRAWING = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48" viewBox="0 0 64 48"><!-- ${'a line of the drawing left out; '.repeat(40_000)} --><rect width="64" height="48" fill="#2266aa"/></svg>`);
 const DRAWING_PAGE = `<!doctype html><html lang="en"><head><title>A large drawing</title></head><body><article><h1>A large drawing</h1>
 <p>${'A drawing of many lines, which a site serves as it was drawn. '.repeat(6)}</p>
@@ -2665,20 +2659,14 @@ test('keeps original WebP images in Markdown while transcoding opaque/transparen
   assert.deepEqual([...markdown.files.keys()].filter((name) => /\.(jpg|png)$/.test(name)), []);
 });
 
-/** Runs the sibling `rknit` CLI binary against the test's shared library file. */
-function rknit(...args) {
-  return execFileSync(rknitBuilt(), ['--library', join(profile, 'shared-library.sqlite'), ...args], { encoding: 'utf8' });
-}
-
 function rknitBuilt() {
   const rustCore = resolve(here, '../../rknit');
   execFileSync('cargo', ['build', '--quiet', '-p', 'rknit'], { cwd: rustCore });
   return resolve(rustCore, process.env.CARGO_TARGET_DIR || 'target', 'debug/rknit');
 }
 
-/** Spawns `rknit mcp` against the shared library file over stdio JSON-RPC. */
-async function assistant() {
-  const server = spawn(rknitBuilt(), ['--library', join(profile, 'shared-library.sqlite'), 'mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
+async function assistant(profileId) {
+  const server = spawn(rknitBuilt(), ['mcp', '--chrome', profileId], { stdio: ['pipe', 'pipe', 'ignore'] });
   const answers = new Map();
   createInterface({ input: server.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
@@ -2707,7 +2695,7 @@ async function assistant() {
 async function mcpSettings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
-  // The panes, in order. Debugging exists only in an unpacked copy, which the tests' copy is.
+  await settings.getByRole('tab').first().waitFor();
   assert.deepEqual(await settings.getByRole('tab').allTextContents(), ['Content Updates', 'MCP', 'Plugins', 'Debugging']);
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
   return {
@@ -2717,46 +2705,39 @@ async function mcpSettings(page) {
   };
 }
 
-// Moves the earlier browser books into the shared library, then turns sharing back off so later tests start with an empty browser library.
-test('sharing the library in Settings → MCP moves existing books and their preferences into rknit\'s library file, stores, previews and exports new books including large images through it, syncs with `rknit mcp` and across engine restarts, and returns to the browser library when turned off', async () => {
+test('MCP only reads on demand, keeps browser books and preferences, and disconnects immediately', async (t) => {
+  const seed = await bookOfPage(base + '/book/news.html?mcp');
+  await seed.close();
   const page = await libraryPage();
   await page.goto(`chrome-extension://${id}/library.html`);
   const titles = () => page.locator('#sidebar .book-row .book-title').allTextContents();
   await page.locator('#sidebar .book-row').first().waitFor();
   const own = await page.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books);
-  // A preference of the oldest book.
   const styled = own.at(-1);
   await page.evaluate((bookId) => chrome.storage.local.set({ bookPreferences: { [bookId]: { css: 'p { color: teal; }' } } }), styled.id);
 
-  // Native messaging host is not yet registered for this Chromium profile.
   let { settings, share, said } = await mcpSettings(page);
-  // MCP tab shows install + registration commands and hides the assistant command until shared.
   const commands = settings.locator('code.command');
-  await settings.getByText('Once library sharing is enabled, the MCP server command for your shared library file will appear here.').waitFor();
   assert.deepEqual(await commands.allTextContents(), ['cargo install rknit', `rknit share --extension ${id}`]);
   await share.check();
-  await said.filter({ hasText: `Couldn't connect to ReadKnit on this computer` }).waitFor();
-  assert.ok((await said.textContent()).includes(`In a terminal, install rknit (“cargo install rknit”) if needed, run “rknit share --extension ${id}”, and try again.`), await said.textContent());
+  await said.filter({ hasText: 'Could not connect' }).waitFor();
   assert.equal(await share.isChecked(), false);
-
-  rknit('share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts'));
+  execFileSync(rknitBuilt(), ['share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts')]);
   await share.check();
-  await said.filter({ hasText: `Library sharing is on — moved ${own.length} book${own.length === 1 ? '' : 's'} to ReadKnit's local library.` }).waitFor({ timeout: 60_000 });
-  assert.equal(await share.isChecked(), true);
-  // The command for an assistant's client names the shared file.
-  await commands.nth(2).waitFor();
-  assert.equal(await commands.nth(2).textContent(), `rknit --library ${join(profile, 'shared-library.sqlite')} mcp`);
+  await said.filter({ hasText: 'Read-only access is on.' }).waitFor();
+  const command = await commands.nth(2).textContent();
+  assert.match(command, /^rknit mcp --chrome [0-9a-f]{32}$/);
+  const mcp = await assistant(command.split(' ').at(-1));
+  t.after(() => mcp.close());
   await screenshot(page, 'settings-mcp');
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-  // The file has the books, newest first as the browser had them, and the library shows them.
-  const listed = JSON.parse(rknit('list', '--json'));
-  assert.deepEqual(listed.map((book) => book.title), own.map((book) => book.title));
-  assert.deepEqual((await titles()).sort(), own.map((book) => book.title).sort());
+  const listed = JSON.parse(await mcp.call('list_documents'));
+  assert.deepEqual(listed, own);
+  await assert.rejects(mcp.call('delete_document', { id: styled.id }));
+  await assert.rejects(mcp.call('export', { id: styled.id, format: 'html', path: 'out.html' }));
   const kept = await page.evaluate(() => chrome.storage.local.get('bookPreferences'));
-  assert.deepEqual(kept.bookPreferences, { [listed.at(-1).id]: { css: 'p { color: teal; }' } });
+  assert.deepEqual(kept.bookPreferences, { [styled.id]: { css: 'p { color: teal; }' } });
 
-  // A book fetched here is stored in the file, and read back from it
   const tab = await tabShowing(`${base}/drawing.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
@@ -2767,7 +2748,6 @@ test('sharing the library in Settings → MCP moves existing books and their pre
   watched(book, 'the shared book');
   await popup.close();
   await tab.close();
-  assert.equal(JSON.parse(rknit('list', '--json'))[0].title, 'A large drawing');
   await book.waitForFunction(() => {
     const images = [...(document.querySelector('iframe.preview')?.contentDocument?.images ?? [])];
     return images.length === 1 && images.every((image) => image.complete && image.naturalWidth > 0);
@@ -2777,52 +2757,25 @@ test('sharing the library in Settings → MCP moves existing books and their pre
   assert.ok(epub.files.get(drawing).equals(DRAWING), `${drawing} is not the drawing as the site served it`);
   await book.close();
 
-  // An assistant reads what the browser fetched, through `rknit mcp` on the file
-  const mcp = await assistant();
-  assert.deepEqual(JSON.parse(await mcp.call('list_documents')), []);
-  ({ settings } = await mcpSettings(page));
-  await settings.getByLabel('MCP filter').fill('drawing lines');
-  await settings.getByRole('button', { name: 'Preview filter' }).click();
-  await settings.getByRole('button', { name: 'Share only 1 book' }).click();
-  await settings.getByText('1 book shared · read only').waitFor();
   const visible = JSON.parse(await mcp.call('list_documents'));
-  assert.equal(visible.length, 1);
+  assert.equal(visible.length, own.length + 1);
   const [drawn] = visible;
   assert.equal(drawn.title, 'A large drawing');
   assert.match(await mcp.call('read_section', { id: drawn.id, section: 1 }), /A drawing of many lines, which a site serves as it was drawn\./);
   const [hit] = JSON.parse(await mcp.call('search', { query: 'drawing lines' }));
   assert.equal(hit.document_id, drawn.id);
-
-  await assert.rejects(mcp.call('read_section', { id: listed[0].id, section: 1 }));
-  await settings.getByRole('button', { name: 'Pause access' }).click();
-  await settings.getByText('MCP access paused').waitFor();
-  assert.deepEqual(JSON.parse(await mcp.call('list_documents')), []);
-  page.once('dialog', (dialog) => dialog.accept());
-  await settings.getByRole('button', { name: 'Share all…' }).click();
-  await settings.getByText('All current and future books shared').waitFor();
-  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-  // The assistant's change to the library is shown once the user returns.
-  await mcp.call('delete_document', { id: listed[0].id });
-  mcp.close();
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.locator('#sidebar .book-row').nth(own.length - 1).waitFor();
-  await page.locator('#sidebar .book-row').nth(own.length).waitFor({ state: 'detached' });
-  assert.ok(!(await titles()).includes(listed[0].title) || own.filter((other) => other.title === listed[0].title).length > 1);
-
-  // When the engine is restarted, as it is when the browser restarts, it uses the shared library.
+  const outline = JSON.parse(await mcp.call('get_document', { id: drawn.id }));
+  assert.equal(outline.sections[0].display_order, 1);
   await context.serviceWorkers()[0].evaluate(() => chrome.offscreen.closeDocument());
-  await page.reload();
-  await page.locator('#sidebar .book-row').nth(own.length - 1).waitFor();
-
-  assert.equal(await page.locator('.sidebar-notice').textContent(), '');
-  // Turning off sharing switches back to the empty browser library while keeping shared books intact.
+  assert.deepEqual(JSON.parse(await mcp.call('list_documents')), visible);
   ({ settings, share, said } = await mcpSettings(page));
   await share.uncheck();
-  await said.filter({ hasText: 'Library sharing is off. Chrome is using its local browser library again; books already in the shared library remain there.' }).waitFor();
+  await said.filter({ hasText: 'Access is off.' }).waitFor();
+  await assert.rejects(mcp.call('list_documents'));
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
-  assert.equal(JSON.parse(rknit('list', '--json')).length, own.length);
+  await page.reload();
+  await page.locator('#sidebar .book-row').nth(own.length).waitFor();
+  assert.deepEqual((await titles()).sort(), visible.map((book) => book.title).sort());
 });
 
 test('reordering chapters via drag/keyboard and inserting links persists custom order across refetches', async () => {
@@ -2965,7 +2918,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
   assert.match(asked, /^Reset everything\? This deletes every book in the library, your settings, custom CSS/);
   await other.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
   const left = await other.evaluate(async () => ({
-    stored: Object.keys(await chrome.storage.local.get(['bookPreferences', 'sourcePreferences', 'pluginOptions', 'plugins', 'libraryShared'])),
+    stored: Object.keys(await chrome.storage.local.get(['bookPreferences', 'sourcePreferences', 'pluginOptions', 'plugins', 'mcpEnabled', 'mcpProfile'])),
     books: (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books.length,
   }));
   assert.deepEqual(left, { stored: [], books: 0 });

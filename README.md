@@ -98,11 +98,13 @@ All export plugins run in isolated JavaScript sandboxes without network or Chrom
 
 ## Connect an AI assistant
 
-Chrome keeps books in browser storage until you enable **Settings → MCP** on macOS or Linux. Connecting moves books to the local SQLite library. The CLI has access to the entire file. Use the matching updated `rknit` for both the native host and the MCP server. Stop older servers before connecting because they ignore the access list.
+Books always stay in Chrome. On macOS and Linux, you can let local MCP clients list, search and read all current and future books, including pages saved while signed in. The extension sends only requested results. It never moves books or shares the database file.
 
-MCP access starts paused on a new connection. Enter a search or a combination of filters, choose **Preview filter**, review the titles, then choose **Share only…**. Changes apply immediately across MCP clients using this file, independently of the Settings Save button. A selection permits reading, searching, and exporting those books. It follows updates to the selected books. Adding books or changing topics does not change the list until you preview and apply again.
+1. Open **Settings → MCP**. Install or update [rknit](https://github.com/ReadKnit/rknit) and run the registration command shown for this extension.
+2. Turn on **Allow read-only access**. Copy the displayed `rknit mcp --chrome PROFILE` command into your assistant’s MCP configuration.
+3. Keep Chrome running. To stop new reads, turn the switch off. Previously returned results remain with the client.
 
-**Pause access** clears the list. **Share all** grants full access, including edits and deletion, to current and future books. Disconnecting pauses access and leaves the local copies in place. These controls do not recall previous results or restrict tools with direct filesystem access.
+If an earlier version moved books to a local SQLite file, they remain there. Stop older MCP servers and replace their file-based configuration to use the browser library.
 
 ## Development
 

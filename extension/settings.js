@@ -1,15 +1,10 @@
-import { mcpAccess } from './mcp-access.js';
-// Settings dialog (Content Updates, MCP, Plugins, plus Debugging on unpacked
-// builds) and per-book settings dialogs (Details, Custom CSS, Watch for New Pages).
-
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
 import { ICONS } from './icons.js';
 import {
-  describeInterval, forgetBooks, isLibraryShared, isMuted, libraryShared, libraryUnshared, nextCheckOf, readPreferences,
+  describeInterval, forgetBooks, isMuted, nextCheckOf, readPreferences,
   resetWatching, setBookPreferences, setSourcePreferences, siteCssOf, siteOf, siteOfAddress,
 } from './preferences.js';
-import { INSTALL_COMMAND, assistantCommand, shareCommand } from './shared-library.js';
 import { detailsOf, sourceOf } from './books.js';
 import { engine } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
@@ -74,7 +69,6 @@ function intervalField(hours, name) {
   };
 }
 
-// Content Updates pane
 
 /** Builds an editable domain list (used for muted sources). */
 function siteList(sites, { addLabel, removeLabel, suggestions }) {
@@ -152,7 +146,6 @@ function siteStyles(css, suggestions) {
   };
 }
 
-// Advanced reset actions
 
 /** Builds the confirmed reset actions under Content Updates (Reset All Settings,
  * Delete All Content, Reset Everything), reloading the page on completion. */
@@ -162,7 +155,6 @@ function advanced() {
     const button = h(destructive ? 'button.destructive' : 'button', {
       type: 'button',
       onclick: async () => {
-        // Warn explicitly when library sharing is active because shared books are also deleted.
         if (!confirm(await asks())) {
           return;
         }
@@ -180,25 +172,18 @@ function advanced() {
     }, label);
     return button;
   };
-  /** Deletes all books (and optional browser data), throwing if shared-library deletion fails. */
   const deleteAll = async (everything, then = async () => {}) => {
-    const { failed } = await engine('deleteAll', { everything });
+    if (everything) await configureMcp(false);
+    await engine('deleteAll', { everything });
     await forgetBooks();
     await then();
-    if (failed) {
-      throw new Error(`${everything ? 'Browser data was cleared, ' : 'The browser library was cleared, '}but books in ReadKnit's local library on this computer couldn't be deleted (${failed}). Reload this page to continue.`);
-    }
   };
   const resetSettings = async () => {
+    await configureMcp(false);
     await resetWatching();
     await resetPluginOptions();
-    // Clear page-level UI state: concurrent download limit, export format selection,
-    // Reading Tools preferences, and Speak voice/speed.
     localStorage.clear();
   };
-  const sharedWarning = async () => (await isLibraryShared()
-    ? '\n\nYour library is shared, so books in the local library on this computer (the file rknit opens) will also be deleted.'
-    : '');
   return [
     h('h3', {}, 'Advanced'),
     h('div.reset-row',
@@ -217,7 +202,7 @@ function advanced() {
           h('p.meta', {}, 'Deletes all books in the active library, including their chapters and images. This cannot be undone. Exported files and your settings are not affected.')),
         action('Delete All Content…', {
           destructive: true,
-          asks: async () => `Delete every book in the library?${await sharedWarning()}\n\nThis cannot be undone. Exported files will not be affected.`,
+          asks: async () => `Delete every book in the library?\n\nThis cannot be undone. Exported files will not be affected.`,
           does: () => deleteAll(false),
         })),
       h('div.reset-row',
@@ -226,7 +211,7 @@ function advanced() {
           h('p.meta', {}, 'Returns ReadKnit to its freshly installed state. Deletes all books, resets all settings, turns off library sharing, and removes custom CSS, added plugins, and cached tokenizers. This cannot be undone.')),
         action('Reset Everything…', {
           destructive: true,
-          asks: async () => `Reset everything? This deletes every book in the library, your settings, custom CSS, added plugins, and cached tokenizers.${await sharedWarning()}\n\nThis cannot be undone.`,
+          asks: async () => `Reset everything? This deletes every book in the library, your settings, custom CSS, added plugins, and cached tokenizers.\n\nThis cannot be undone.`,
           does: () => deleteAll(true, async () => {
             await chrome.storage.local.clear();
             localStorage.clear();
@@ -237,99 +222,53 @@ function advanced() {
   ];
 }
 
-// MCP pane
 
-/** Builds the MCP tab for opting into local shared-library storage with `rknit`
- * and displaying the exact MCP server command for AI assistant clients. Changes
- * take effect immediately. */
+async function configureMcp(enabled) {
+  const response = await chrome.runtime.sendMessage({ to: 'background', command: 'mcp', enabled });
+  if (response?.error || !response) throw new Error(response?.error || 'MCP is unavailable.');
+  return response;
+}
+
 async function mcpPane() {
-  const [{ os }, shared] = await Promise.all([chrome.runtime.getPlatformInfo(), isLibraryShared()]);
-  const platform = os === 'mac' ? 'macOS' : os === 'linux' ? 'Linux' : null;
-  // Keep the off switch available if an already shared profile changes hosts.
-  if (!platform && !shared) {
-    return h('section.settings-pane',
-      h('h2', {}, 'MCP'),
-      h('p.meta', {}, 'Sharing your library with the ReadKnit MCP server is supported on macOS and Linux. You can still fetch, read and export books in this browser.'));
-  }
-  const status = h('p.library-status', { hidden: true });
-  const say = (text, { error = false, working = false } = {}) => {
-    status.className = error ? 'error library-status' : 'meta library-status';
-    fill(status, working ? h('span.spinner') : null, text);
-    status.hidden = !text;
-  };
+  const { os } = await chrome.runtime.getPlatformInfo();
+  const platform = { mac: 'macOS', linux: 'Linux' }[os];
+  if (!platform) return h('section.settings-pane', h('h2', {}, 'MCP'),
+    h('p.meta', {}, 'MCP sharing is supported on macOS and Linux.'));
+  const status = h('p.library-status', { role: 'status' });
   const assistant = h('div');
-  const setup = setupSteps(shared);
-  /** Renders the MCP command once library sharing is enabled. */
-  const drawAssistant = async () => {
-    try {
-      const path = await engine('sharedLibraryPath');
-      fill(assistant, path === null
-        ? h('p.meta', {}, 'Once library sharing is enabled, the MCP server command for your shared library file will appear here.')
-        : [
-          await mcpAccess(),
-          h('p.meta', {}, 'Configure your AI assistant\'s MCP client to run this command. Passing --library explicitly ensures the assistant opens the exact library file shared by Chrome.'),
-          h('code.command', {}, assistantCommand(path)),
-        ]);
-    } catch (error) {
-      fill(assistant, h('p.error', {}, error.message));
-    }
-  };
   const toggle = h('input.switch', {
-    type: 'checkbox',
-    checked: shared,
-    'aria-label': 'Share the library with ReadKnit on this computer',
-    onchange: async () => {
-      toggle.disabled = true;
-      try {
-        if (toggle.checked) {
-          say('Sharing the library…', { working: true });
-          const { moved, failed } = await engine('shareLibrary');
-          await libraryShared(moved, !failed);
-          const books = Object.keys(moved).length;
-          if (failed) {
-            throw new Error(books
-              ? `${count(books, 'book')} moved to the shared library, and the next couldn't be moved: ${failed}`
-              : `Couldn't move a book to the shared library: ${failed}`);
-          }
-          say(`Library sharing is on${books ? ` — moved ${count(books, 'book')} to ReadKnit's local library` : ''}.`);
-        } else {
-          await engine('unshareLibrary');
-          await libraryUnshared();
-          say('Library sharing is off. Chrome is using its local browser library again; books already in the shared library remain there.');
-        }
-      } catch (error) {
-        say(error.message, { error: true });
-      }
-      toggle.checked = await isLibraryShared();
-      setup.open = !toggle.checked;
-      toggle.disabled = !platform && !toggle.checked;
-      await drawAssistant();
-    },
+    type: 'checkbox', 'aria-label': 'Share the library with ReadKnit on this computer',
+    onchange: () => refresh(toggle.checked),
   });
-  drawAssistant();
+  async function refresh(enabled) {
+    toggle.disabled = true;
+    try {
+      const state = await configureMcp(enabled);
+      toggle.checked = state.enabled;
+      status.textContent = state.enabled ? 'Read-only access is on.' : 'Access is off.';
+      fill(assistant, state.enabled ? [
+        h('p.meta', {}, 'Run this command in your MCP client while Chrome is open.'),
+        h('code.command', {}, 'rknit mcp --chrome ' + state.profile),
+      ] : []);
+    } catch (error) {
+      toggle.checked = false;
+      fill(assistant);
+      status.textContent = 'Could not connect to ReadKnit. ' + error.message;
+    } finally {
+      toggle.disabled = false;
+    }
+  }
+  await refresh();
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
-    h('p.meta', {}, 'Sharing moves your books from Chrome to the local library, including pages saved while signed in. The CLI can read the whole file. You control MCP access separately.'),
-    h('h3', {}, platform ? `Share Library on ${platform}` : 'Library Sharing'),
-    platform ? setup : h('p.meta', {}, 'Library sharing is supported on macOS and Linux. Turn it off to return to this browser’s library.'),
-    h('div.watch-row', h('label.toggle', {}, toggle, 'Share the library')),
-    status,
-    h('h3', {}, 'Connect an Assistant'),
-    assistant);
+    h('h3', {}, 'Share Library on ' + platform),
+    h('p.meta', {}, 'Books stay in Chrome. While enabled, local MCP clients can list, search and read all current and future books, including pages saved while signed in. Changes take effect immediately.'),
+    h('p.meta', {}, 'Install or update rknit, then register this extension.'),
+    h('code.command', {}, 'cargo install rknit'),
+    h('code.command', {}, 'rknit share --extension ' + chrome.runtime.id),
+    h('div.watch-row', h('label.toggle', {}, toggle, 'Allow read-only access')),
+    status, assistant);
 }
-
-function setupSteps(shared) {
-  return h('details.mcp-setup', { open: !shared }, h('summary', {}, 'Local library setup'),
-      h('p.meta', {}, '1. Install rknit using Cargo (included with Rust from ',
-        h('a', { href: 'https://rustup.rs', target: '_blank', rel: 'noreferrer' }, 'rustup.rs'), '). Update the native host and restart any older MCP servers before sharing:'),
-      h('code.command', {}, INSTALL_COMMAND),
-      h('p.meta', {}, '2. Register Chrome’s native messaging host. For another browser, add --browser chromium, --browser edge or --browser brave.'),
-      h('code.command', {}, shareCommand()),
-      h('p.meta', {}, '3. Move books to the local library, then choose which books MCP can read. Turning sharing off pauses MCP access and leaves local copies on this computer.'),
-  );
-}
-
-// Plugins pane
 
 /** Display labels for plugin asset dependency types. */
 const KINDS = { media: 'Media', json: 'JSON data', text: 'Text' };
@@ -419,11 +358,9 @@ function pluginsPane() {
       'aria-label': `Enable ${metadata.name}`,
       onchange: async () => {
         await setPluginEnabled({ metadata, shipped }, toggle.checked);
-        // Refresh the list because enabling/disabling a custom override shows or hides the built-in format.
         await draw();
       },
     });
-    // Approved asset URLs in declared dependency order.
     const downloads = (metadata.approved_deps ?? []).map(({ id }) => addresses[id]);
     return h('li.plugin',
       metadata.icon ? h('img.plugin-icon', { src: metadata.icon, alt: '' }) : h('span.plugin-icon'),
@@ -432,7 +369,6 @@ function pluginsPane() {
         h('span.plugin-desc', {}, metadata.description),
         downloads.length ? h('span.plugin-desc', {}, `Downloaded: ${downloads.join(', ')}`) : null),
       h('label.toggle', {}, toggle, 'Enabled'),
-      // Built-in plugins can only be toggled off, not removed.
       shipped ? h('span.plugin-shipped', {}, 'Built in') : h('button.small', {
         type: 'button',
         'aria-label': `Remove ${metadata.name}`,
@@ -489,7 +425,6 @@ function pluginsPane() {
       if (files.length) add(files);
     },
   });
-  // Built-in plugin version status, update check button, and opt-in update panel.
   const updates = h('div.plugin-updates');
   const asked = async (command) => {
     const answer = await chrome.runtime.sendMessage({ to: 'background', command });
@@ -580,7 +515,6 @@ function debuggingPane() {
  * `"debugging"` on unpacked builds). Suggests `sites` for domain inputs and
  * resolves to true if saved. */
 export async function openSettings({ pane = 'sources', sites = [] } = {}) {
-  // Jump directly to Plugins when an update badge is active.
   if (available && pane === 'sources') {
     pane = 'plugins';
   }
@@ -670,7 +604,6 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
   return show();
 }
 
-// Per-book dialogs
 
 /** Opens the Details modal to edit `book`'s title and author; resolves to true if saved. */
 export async function editBookDetails(book) {

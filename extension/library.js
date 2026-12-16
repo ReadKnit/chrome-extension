@@ -34,7 +34,7 @@ import { detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
-  cssOf, forgetBook, isLibraryShared, newPagesOf, onPreferencesChange, readPreferences, siteOf, sitesOf,
+  cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences, siteOf, sitesOf,
 } from './preferences.js';
 
 const FOLDED = 'libraryFolded';
@@ -884,12 +884,6 @@ class LibraryPage {
 const page = new LibraryPage();
 onEngineChange(() => page.reload());
 onPreferencesChange((preferences) => page.preferencesChanged(preferences));
-// Reload on window focus when sharing the library so external CLI/MCP edits appear.
-window.addEventListener('focus', async () => {
-  if (await isLibraryShared()) {
-    engine('reload').catch(() => {});
-  }
-});
 window.addEventListener('popstate', (event) => page.went(event.state));
 history.scrollRestoration = 'manual';
 page.preferences = await readPreferences();

@@ -1,20 +1,4 @@
-// Dedicated Web Worker hosting the WebAssembly engine. Engine calls and their
-// network callbacks execute synchronously here without blocking the offscreen
-// document's UI/messaging thread.
-//
-// Download and plugin-render callbacks are delegated back to the offscreen
-// document and awaited synchronously via `Atomics.wait` over shared memory
-// (`bridge.js`).
-//
-// One worker keeps the SQLite library open; each active fetch runs in its own
-// library-free worker (`readPages`, `readPagesAgain`, `readMissingOf`) and
-// hands results to the library worker (`store`, `storeMissingRead`), allowing
-// the library to stay responsive while fetches run. For shared external
-// libraries (`shared-library.js`), exports operate on a passed-in document
-// (`exportPluginOf`, `exportPluginsOf`).
-//
-// During a new-book fetch, progressive snapshots are emitted periodically so
-// users can start reading downloaded chapters while remaining pages download.
+import { readBook } from '../mcp-read.js';
 
 import init, * as wasm from './generated/rknit_wasm.js';
 import { STATE, LENGTH, WAITING, FAILED, decodeWrites } from './bridge.js';
@@ -36,11 +20,9 @@ function ask(question) {
   Atomics.store(control, STATE, WAITING);
   postMessage({ type: 'load', call: current, ...question });
   Atomics.wait(control, STATE, WAITING);
-  // Copy bytes out of the SharedArrayBuffer (`TextDecoder` rejects shared views).
   const bytes = new Uint8Array(data, 0, control[LENGTH]).slice();
   if (control[STATE] === FAILED) {
     const { message, code, status, retryAfter } = JSON.parse(new TextDecoder().decode(bytes));
-    // Classify HTTP status failures through the engine while preserving status and Retry-After.
     throw Object.assign(new Error(message), { code: code ?? wasm.errorCodeForHttpStatus(status), status, retryAfter });
   }
   return bytes;
@@ -49,9 +31,7 @@ function ask(question) {
 const loader = {
   page: (url) => new TextDecoder().decode(ask({ kind: 'page', url })),
   file: (url) => ask({ kind: 'file', url }),
-  // Hint upcoming URLs so the parent page can prefetch them in parallel.
   willDownload: (urls) => postMessage({ type: 'willDownload', call: current, urls }),
-  // Pause or drop prefetched downloads for a site that sent Retry-After or repeated refusals.
   hold: (site, seconds) => postMessage({ type: 'hold', call: current, site, seconds: seconds ?? null }),
   /** Active crawler-courtesy flags forwarded from the parent loader. */
   courtesy: undefined,
@@ -134,6 +114,7 @@ async function opened() {
 
 /** Engine method dispatch table; download methods receive `loader` and `observer`. */
 const calls = {
+  mcpRead: async (query) => readBook(await opened(), query),
   documents: async () => (await opened()).documents(),
   outline: async (id) => (await opened()).outline(id),
   search: async (query, limit) => (await opened()).search(query, limit),
@@ -150,15 +131,11 @@ const calls = {
   exportPlugin: async (id, metadata, assets) => (await opened()).exportPlugin(id, pluginOf(metadata), assets),
   exportPlugins: async (id, exports, every) => (await opened()).exportPlugins(
     id, exports.map(({ metadata, assets, folder }) => ({ plugin: pluginOf(metadata), assets, folder })), every),
-  exportPluginOf: async (document, metadata, assets) => wasm.exportPluginOf(document, pluginOf(metadata), assets),
-  exportPluginsOf: async (document, exports, every) => wasm.exportPluginsOf(
-    document, exports.map(({ metadata, assets, folder }) => ({ plugin: pluginOf(metadata), assets, folder })), every),
   checkPluginMetadata: async (metadata) => wasm.checkPluginMetadata(metadata),
   discoverToc: async (html, url, searchSite) => wasm.discoverToc(html, url, searchSite, loader),
   linksInHtml: async (html, url) => wasm.linksInHtml(html, url),
 };
 
-// Execute incoming calls sequentially in FIFO order.
 let queue = Promise.resolve();
 
 onmessage = ({ data: message }) => {

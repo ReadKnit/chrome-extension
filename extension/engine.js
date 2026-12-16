@@ -1,7 +1,6 @@
 // Offscreen engine document. Hosts the WebAssembly engine and library so books
 // can be fetched even when no extension UI page is open. Started on demand by
-// the service worker (`messages.js`). Accepts `?library=shared` to connect to
-// the shared local `rknit` library instead of browser storage. Commands are
+// the service worker (`messages.js`). Commands are
 // accepted only from the extension's own pages and service worker; the sole
 // message accepted from web tabs is `picker.js`'s `picked` selection.
 
@@ -9,7 +8,7 @@ import { Store } from './store.js';
 import { NewBook } from './new-book.js';
 import { isOwn } from './messages.js';
 
-const store = new Store({ shared: new URLSearchParams(location.search).get('library') === 'shared' });
+const store = new Store();
 /** Per-tab New Book sessions, kept until the tab closes. */
 const sessions = new Map();
 
@@ -23,22 +22,17 @@ function sessionOf(tabId) {
 /** Engine command handlers; each returns the response value. */
 const commands = {
   ready: () => true,
-  // Library snapshot once initial load finishes (queried immediately by the service worker).
   state: async () => {
     await read;
     return store.state();
   },
-  // Reload from storage (external clients may edit a shared library).
-  reload: () => store.reload(),
-  shareLibrary: () => store.share(),
-  unshareLibrary: () => store.unshare(),
-  mcpAccess: (request) => store.mcpAccess(request),
-  sharedLibraryPath: () => store.sharedPath(),
+  mcpRead: async ({ query }) => {
+    await read;
+    return store.engine.call('mcpRead', [query]);
+  },
   deleteAll: ({ everything }) => store.deleteAll({ everything }),
 
-  // New Book
   session: ({ tabId }) => ({ ...sessionOf(tabId).snapshot(), fetches: store.fetchList() }),
-  // Clean up tab session when closed (active fetches belong to the store and continue).
   closeSession: ({ tabId }) => { sessions.delete(tabId); },
   open: ({ tabId, page }) => sessionOf(tabId).open(page),
   lookAgain: ({ tabId, page }) => { sessionOf(tabId).lookAgain(page); },
@@ -56,7 +50,6 @@ const commands = {
   dismissFetch: ({ id }) => store.dismiss(id),
   cancelFetch: ({ id }) => store.cancel(id),
 
-  // The books
   outline: ({ id }) => store.outline(id),
   search: ({ query, all }) => store.search(query, all),
   update: ({ id, details }) => store.update(id, details),
@@ -80,7 +73,6 @@ const commands = {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let work;
   if (message.type === 'picked' && sender.tab) {
-    // Links picked on the page by picker.js; insert them into the tab's active add row.
     work = sessionOf(sender.tab.id).picked(message).then((count) => ({ count }));
   } else if (message.to === 'engine' && isOwn(sender) && Object.hasOwn(commands, message.command)) {
     work = Promise.resolve().then(() => commands[message.command](message));

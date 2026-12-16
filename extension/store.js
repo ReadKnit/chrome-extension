@@ -1,6 +1,5 @@
 // Central library store and fetch/export orchestrator running in the offscreen
-// document (`engine.js`). Operates on either the browser's OPFS SQLite library
-// or the shared local `rknit` library (`shared-library.js`).
+// document (`engine.js`). Uses Chrome’s OPFS SQLite library.
 //
 // Each active fetch executes in its own library-free Web Worker and hands
 // snapshots/results to the library worker so users can browse, preview, and
@@ -16,7 +15,6 @@ import { describedBy, renderingOf } from './plugin-host.js';
 import { checkManifest, optionsOf, tokenizersOf } from './plugin-manifest.js';
 import { UPDATE, checkPlugins, forgetUpdate, providedPlugins, updatePlugins } from './plugin-repository.js';
 import { ASSETS, assetsOf } from './plugins.js';
-import { SharedLibrary } from './shared-library.js';
 import { zipOf } from './zip.js';
 import { OPFS_DIR, TokenizerStore } from './tokenizers.js';
 
@@ -192,7 +190,6 @@ class BookFetch {
           this.readSoFar += 1;
           await this.store.reload();
         } catch {
-          // Ignore transient snapshot write errors; the next snapshot or final save will retry.
         }
       }
       this.soFar = null;
@@ -252,7 +249,6 @@ class BookFetch {
     this.request = request;
     await this.run(async () => {
       const document = await this.read('readPages', request);
-      // Wait for any in-flight progressive snapshot before saving the final book.
       await this.storing;
       return this.store.keep(document, this.bookId === null ? request : { replacing: this.bookId, source: request.source });
     });
@@ -351,7 +347,6 @@ async function deleteFiles(kept = []) {
  * worker (offscreen documents cannot call `chrome.downloads`) and returns the
  * download ID. */
 async function save(bytes, filename) {
-  // Chrome can save untyped ZIP downloads as .txt. Keep EPUB and TextPack suffixes intact.
   const blob = new Blob([bytes], { type: /\.zip$/i.test(filename) ? 'application/zip' : '' });
   const url = URL.createObjectURL(blob);
   try {
@@ -366,13 +361,8 @@ async function save(bytes, filename) {
 }
 
 export class Store {
-  /** Initializes the store using either the shared local `rknit` library
-   * (`shared: true`) or browser-internal OPFS storage. */
-  constructor({ shared = false } = {}) {
-    /** Browser-internal SQLite library worker. */
-    this.own = new Engine();
-    /** Active library backend (browser-internal or shared native host). */
-    this.engine = shared ? new SharedLibrary(this.own) : this.own;
+  constructor() {
+    this.engine = new Engine();
     /** OPFS-backed tokenizer cache validated by the built-in `chunks` plugin. */
     this.tokenizers = new TokenizerStore((tokenizer) => this.countsWith(tokenizer));
     /** Dedicated library-free worker for TOC discovery so fetches never block it. */
@@ -387,93 +377,15 @@ export class Store {
     this.previews = new Map();
   }
 
-  get isShared() {
-    return this.engine !== this.own;
-  }
-
-  /** Returns the filesystem path of the shared library, or null if using browser storage. */
-  sharedPath() {
-    return this.isShared ? this.engine.path() : null;
-  }
-
-  async mcpAccess({ action, filter, ids }) {
-    if (!this.isShared) throw new Error('Connect the local library first.');
-    if (action === 'restrict') await this.engine.ask({ method: 'setMcpScope', filter, ids });
-    if (action === 'allowAll') await this.engine.ask({ method: 'allowAllMcp' });
-    return this.engine.ask({ method: 'mcpScope' });
-  }
-
-  /** Switches the active library backend, clearing fetch history and preview
-   * URLs from the previous library. Caller must ensure no fetch is running. */
-  async turnTo(library) {
-    this.engine = library;
+  async deleteAll({ everything = false } = {}) {
+    this.mustBeIdle();
+    this.engine.stop('Library was deleted');
+    await deleteFiles(everything ? [] : NOT_THE_LIBRARY);
+    this.engine = new Engine();
     this.fetches = [];
     this.refetches.clear();
     [...this.previews.keys()].forEach((id) => this.forgetPreview(id));
     await this.reload();
-  }
-
-  /** Enables sharing with ReadKnit on this computer, migrating browser books
-   * oldest-first to preserve order and returning `{ moved, failed }` where
-   * `moved` maps old IDs to new shared IDs. If a migration step fails, stops
-   * and keeps the browser library active. Throws if unreachable or busy. */
-  async share() {
-    this.mustBeIdle();
-    const moved = {};
-    if (this.isShared) {
-      return { moved, failed: '' };
-    }
-    const shared = new SharedLibrary(this.own);
-    // Verify host support and close access before moving any private books.
-    // Keep an existing restricted selection on reconnect.
-    if (await shared.ask({ method: 'mcpScope' }) === null) {
-      await shared.ask({ method: 'setMcpScope', filter: '', ids: [] });
-    }
-    try {
-      for (const book of (await this.own.call('documents')).reverse()) {
-        const { id, title, author, publisher, description, lang_code, source } = book;
-        const document = await this.own.call('document', [id]);
-        moved[id] = await shared.call('store', [document, { details: { title, author, publisher, description, lang_code }, source }]);
-        await this.own.call('deleteDocument', [id]);
-      }
-    } catch (error) {
-      return { moved, failed: error.message };
-    }
-    await this.turnTo(shared);
-    return { moved, failed: '' };
-  }
-
-  /** Switches back to the browser's internal library without touching books in
-   * the shared library file. */
-  async unshare() {
-    this.mustBeIdle();
-    if (this.isShared) await this.engine.ask({ method: 'setMcpScope', filter: '', ids: [] });
-    await this.turnTo(this.own);
-  }
-
-  /** Deletes all books in the active library (including the shared file if
-   * enabled) and recreates the browser database. When `everything` is true,
-   * also clears plugin assets, built-in plugin updates, and cached tokenizers,
-   * and switches back to browser storage. Returns `{ failed }` if deleting
-   * shared books fails. Throws if a fetch is currently running. */
-  async deleteAll({ everything = false } = {}) {
-    this.mustBeIdle();
-    let failed = '';
-    const shared = this.isShared;
-    if (shared) {
-      try {
-        for (const { id } of await this.engine.call('documents')) {
-          await this.engine.call('deleteDocument', [id]);
-        }
-      } catch (error) {
-        failed = error.message;
-      }
-    }
-    this.own.stop('Library was deleted');
-    await deleteFiles(everything ? [] : NOT_THE_LIBRARY);
-    this.own = new Engine();
-    await this.turnTo(shared && !everything ? new SharedLibrary(this.own) : this.own);
-    return { failed };
   }
 
   mustBeIdle() {
@@ -528,7 +440,6 @@ export class Store {
   }
 
   changed() {
-    // Coalesce bursty fetch-progress updates into at most one broadcast every 100 ms.
     this.telling ??= setTimeout(() => {
       this.telling = null;
       const running = this.running;
@@ -611,7 +522,6 @@ export class Store {
       this.discovery.call(unasked ? 'pagesUnasked' : 'pagesAgain', [book.source], { loader: this.loader() }),
       this.outline(id),
     ]);
-    // Strip URL fragments so different anchors on the same page deduplicate.
     const page = (address) => address.split('#')[0];
     const chapters = (sections) => sections.flatMap((section) => [page(section.source_url), ...chapters(section.sections)]);
     const kept = new Set(chapters(outline.sections));
@@ -644,7 +554,6 @@ export class Store {
       }
     }
     this.previews.set(id, Object.values(addresses));
-    // Map OPF spine paths to 1-based chapter display order.
     const sections = paths.map((path, at) => ({ display_order: at + 1, path }));
     return { sections, chapters, addresses };
   }
@@ -805,8 +714,6 @@ export class Store {
     return {
       books: this.books,
       errorMessage: this.errorMessage,
-      // Expose in-progress New Book fetches as book refetches once stored;
-      // a subsequent manual refetch of the same book takes precedence.
       refetches: Object.fromEntries([
         ...this.fetches.filter((fetch) => fetch.bookId !== null)
           .map((fetch) => [fetch.bookId, { first: true, finding: false, onlyMissing: false, fetch: fetch.summary, isWorking: fetch.isBusy }]),
