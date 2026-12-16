@@ -51,7 +51,7 @@ const commands = {
   cancelFetch: ({ id }) => store.cancel(id),
 
   outline: ({ id }) => store.outline(id),
-  search: ({ query, all }) => store.search(query, all),
+  search: ({ query }) => store.search(query),
   update: ({ id, details }) => store.update(id, details),
   delete: ({ id }) => store.delete(id),
   refetch: ({ id }) => store.refetch(id),

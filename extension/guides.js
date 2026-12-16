@@ -5,8 +5,6 @@ import { ICONS } from './icons.js';
 
 export const grip = () => h('span.grip', { 'aria-hidden': 'true', title: 'Drag to reorder or press Alt + ↑ or ↓' }, '⋮⋮');
 
-// A redraw can replace the list while help is visible. Keep the same note and
-// dismiss button until the user hides it or leaves this screen.
 let note;
 function show(name, ...content) {
   localStorage.setItem('guide.' + name, 'done');
@@ -50,13 +48,12 @@ export function readingTips(screen, row, replay = false) {
   if (note && note.dataset.book !== row.dataset.book) hide();
   if (!note && !replay && localStorage.getItem('guide.library')) return;
   if (!note) {
-    show('library', h('span', {}, 'Right-click a book to organize it.'));
+    show('library', h('span', {}, 'Right-click a book for export and settings.'));
     note.dataset.book = row.dataset.book;
   }
   row.after(note);
   if (replay) note.scrollIntoView({ block: 'nearest' });
 
-  // Name the actual buttons, so using them works exactly as usual.
   if (!screen.toolbar.querySelector('.guide-label')) {
     for (const [button, label] of [
       [screen.refetchButton, 'Refetch'], [screen.speakButton, 'Listen'],

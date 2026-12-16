@@ -51,25 +51,9 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 - **Listen** to a chapter with **Speak**, which uses voices on your device.
 - **Schedule checks** for new pages. Choose which ones to add to your existing book.
 
-## Organize your library
+Drag a book above or below another to set a custom order. Use the sidebar menu to switch between your order and sorting by date, title or page count.
 
-The first time you capture a page, tips appear below the list. Open your first book to see a tip under its title and labels on the reader controls. Click **×** or press Escape to hide them. To bring them back, use **?** beside the page count or choose **Show reading tips** in **Collections and filters** beside the library search field.
-
-- Choose **New collection** in that menu. Use the collection’s **…** menu to nest, rename, move, or remove it. Removing a collection moves its contents up one level.
-- Right-click a book and choose **Organize** to assign a collection and comma-separated topics. A book has one location and can have many topics.
-- Drag a book above or below another to set your own order. Drop a book on a collection to move it there, or on **Library** to move it out. Drop a collection in the middle of another to nest it, or near an edge to reorder it. Use the menu at the bottom of the sidebar to sort by date, page count, or title in either direction. Choose **Custom order** to restore your last drag order.
-
-Type in **Search library** or pick values from **Collections and filters**. Plain words search chapters. Use **Save filter** to name a query, then type `@` to find it again. Filter names can contain letters, numbers, underscores, and hyphens.
-
-| Search | Matches |
-| --- | --- |
-| `css, java` | Either topic |
-| `topic: football` | A single topic |
-| `collection: Full Stack, AI Research, topic: rust, pytorch` | Either topic within either collection, including subcollections |
-| `@research, topic: football` | Adds football to the topic choices of the saved search and keeps its collection and text conditions |
-| `@research, text: gradient` | Chapters matching gradient within the saved search |
-
-You can save a combination under another name. Collection names in saved queries are literal. Review those queries if you rename a collection. Organization and saved searches stay in this Chrome profile.
+Use **?** beside the page count or the library search field to replay tips. Click **×** or press Escape to dismiss them.
 
 ## Export formats
 

@@ -8,8 +8,6 @@
 import { sourceOf } from './books.js';
 
 /** `{ [bookId]: { css, watchHours } }`. Unset `watchHours` inherits the default. */
-const FOLDERS = 'libraryFolders';
-const FILTERS = 'libraryFilters';
 const BOOKS = 'bookPreferences';
 /** `{ watchHours, muted: [site], css: { [site]: css } }`. */
 const SOURCES = 'sourcePreferences';
@@ -45,15 +43,13 @@ export const sitesOf = (books) => [...new Set(books.map(siteOf).filter(Boolean))
 const covers = (setting, site) => site === setting || site.endsWith(`.${setting}`);
 
 export async function readPreferences() {
-  const stored = await chrome.storage.local.get([BOOKS, SOURCES, WATCHED, FOLDERS, FILTERS, 'libraryShared', 'otherLibraryBookPreferences']);
+  const stored = await chrome.storage.local.get([BOOKS, SOURCES, WATCHED, 'libraryShared', 'otherLibraryBookPreferences']);
   if (stored.libraryShared) {
     stored[BOOKS] = stored.otherLibraryBookPreferences ?? {};
     stored[WATCHED] = {};
     await chrome.storage.local.set({ [BOOKS]: stored[BOOKS], [WATCHED]: {}, libraryShared: false });
   }
   return {
-    folders: stored[FOLDERS] ?? [],
-    filters: stored[FILTERS] ?? {},
     books: stored[BOOKS] ?? {},
     sources: { ...DEFAULT_SOURCES, ...stored[SOURCES] },
     watched: stored[WATCHED] ?? {},
@@ -63,7 +59,7 @@ export async function readPreferences() {
 /** Invokes `changed` whenever persisted preferences or watch results update. */
 export function onPreferencesChange(changed) {
   chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area === 'local' && [BOOKS, SOURCES, WATCHED, FOLDERS, FILTERS].some((key) => key in changes)) {
+    if (area === 'local' && [BOOKS, SOURCES, WATCHED].some((key) => key in changes)) {
       changed(await readPreferences());
     }
   });
@@ -85,7 +81,14 @@ export async function setBookPreferences(id, patch) {
 
 /** Deletes stored preferences for a removed book. */
 export async function forgetBook(id) {
-  await setBookPreferences(id, { css: null, watchHours: null, topics: null, folder: null, rank: null });
+  await setBookPreferences(id, { css: null, watchHours: null, rank: null });
+}
+
+export async function saveBookOrder(ids) {
+  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  ids.forEach((id, rank) => { (books[id] ??= {}).rank = rank; });
+  await chrome.storage.local.set({ [BOOKS]: books });
+  return books;
 }
 
 export async function setSourcePreferences(sources) {
@@ -107,15 +110,16 @@ export async function setWatched(id, record) {
  * all custom site and book CSS. */
 export async function resetWatching() {
   const { [BOOKS]: books = {}, [SOURCES]: sources = {} } = await chrome.storage.local.get([BOOKS, SOURCES]);
-  const withoutWatching = (byId) => Object.fromEntries(Object.entries(byId).map(([id, { watchHours, ...kept }]) => [id, kept]).filter(([, set]) => Object.keys(set).length));
+  const kept = Object.fromEntries(Object.entries(books).map(([id, { watchHours, ...rest }]) => [id, rest])
+    .filter(([, record]) => Object.keys(record).length));
   await chrome.storage.local.set({
-    [BOOKS]: withoutWatching(books), [SOURCES]: { ...DEFAULT_SOURCES, css: sources.css ?? {} },
+    [BOOKS]: kept, [SOURCES]: { ...DEFAULT_SOURCES, css: sources.css ?? {} },
   });
 }
 
 /** Clears all per-book preferences and watch results after deleting all books. */
 export async function forgetBooks() {
-  await chrome.storage.local.remove([BOOKS, WATCHED, FOLDERS, FILTERS]);
+  await chrome.storage.local.remove([BOOKS, WATCHED]);
 }
 
 /** Returns the custom CSS configured for `site` (matching the most specific
@@ -171,15 +175,4 @@ export function describeInterval(hours) {
     return hours === 24 ? 'every day' : `every ${hours / 24} days`;
   }
   return hours === 1 ? 'every hour' : `every ${hours} hours`;
-}
-
-// Write all siblings' new ranks together and retain unrelated per-book settings.
-export async function organize(change) {
-  await navigator.locks.request('library-organization', async () => {
-    const preferences = await readPreferences();
-    change(preferences);
-    await chrome.storage.local.set({
-      [BOOKS]: preferences.books, [FOLDERS]: preferences.folders, [FILTERS]: preferences.filters,
-    });
-  });
 }

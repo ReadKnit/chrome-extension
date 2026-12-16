@@ -474,8 +474,8 @@ export class Store {
   }
 
   /** Searches all chapters for `query`, returning up to `SEARCH_LIMIT` ranked snippets. */
-  search(query, all = false) {
-    return this.engine.call('search', [query, all ? 0x7fffffff : SEARCH_LIMIT]);
+  search(query) {
+    return this.engine.call('search', [query, SEARCH_LIMIT]);
   }
 
   async update(id, details) {
