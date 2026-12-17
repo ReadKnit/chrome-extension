@@ -1,9 +1,3 @@
-// Content script injected by the popup for Pick in Page. While active,
-// hovering highlights containers with links; clicking toggles selection
-// instead of navigating, sends the selected HTML to the engine for link
-// extraction, and displays a floating status banner. Controlled via
-// `window.__readknitSetPicking(on)`.
-
 (() => {
   if (window.__readknitSetPicking) {
     return;
@@ -40,7 +34,6 @@
     bannerText.textContent = text;
   };
 
-  /** Returns true if `target` is a selectable container holding at least one link. */
   const canPick = (target) => picking && target instanceof Element && !banner.contains(target)
     && !['html', 'body'].includes(target.tagName.toLowerCase()) && target.querySelector('a');
 

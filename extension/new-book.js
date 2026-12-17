@@ -1,34 +1,17 @@
-// Headless New Book session state: tracks the active tab's page, discovered
-// tables of contents, checked/reordered entries, manually added or picked
-// links, and launches background book fetches.
-//
-// All chapters live in one list: the current page (always included) plus pages
-// from the selected table of contents, with manual additions inserted inline.
-//
-// `engine.js` keeps one session per tab until the tab closes, so closing the
-// popup while picking links on the page preserves state. Active fetches belong
-// to `Store` and keep running independently of the tab or popup.
-
 import { addressesIn, addressesOf, checkedSitemap, totalCount } from './books.js';
 
 let candidateIds = 0;
 const candidate = (found) => ({ ...found, id: ++candidateIds, url_count: found.url_count ?? totalCount(found.urls) });
 
 let entryIds = 0;
-/** Wraps raw TOC URLs as list entries with unique IDs and origin flags
- * (`listed` for discovered entries, `added` for user-inserted links). */
 const entriesOf = (urls, marks) => (urls ?? []).map((entry) => ({
   id: ++entryIds, url: entry.url, title: entry.title ?? '', sub_urls: entriesOf(entry.sub_urls, marks), ...marks,
 }));
 
-/** Strips the URL fragment so two anchors on the same page match. */
 const pageOf = (address) => address.split('#')[0];
 
-/** Flattens `entries` and all nested `sub_urls` in reading order. */
 const everyEntry = (entries) => entries.flatMap((entry) => [entry, ...everyEntry(entry.sub_urls)]);
 
-/** Finds the sibling array containing entry `id` (searching nested lists), or
- * returns null if not found. */
 function siblingsOf(entries, id) {
   for (const entry of entries) {
     if (entry.id === id) {
@@ -46,24 +29,15 @@ export class NewBook {
   constructor(store) {
     this.store = store;
     Object.assign(this, {
-      /** Active tab page metadata and captured HTML: `{ url, title, html }`. */
       page: null,
       candidates: [],
       selectedId: null,
-      /** Unified chapter list (current page, selected TOC entries, and manually
-       * added links): `{ id, url, title, sub_urls, listed, added }`. */
       entries: [],
-      /** Entry ID for the current page (always kept checked). */
       ownId: null,
-      /** True if the user reordered entries or inserted custom links. */
       arranged: false,
-      /** URLs explicitly unchecked by the user. */
       excluded: new Set(),
-      /** Active inline insert target (`{ id, below, picked }`) above or below
-       * entry `id`, tracking entries inserted by the current Pick in Page action. */
       adding: null,
       discovering: false,
-      /** Status or error notice shown when discovery finds nothing or fails. */
       message: '',
       followInternalLinks: false,
     });
@@ -77,20 +51,15 @@ export class NewBook {
     return this.candidates.find((c) => c.id === this.selectedId) ?? null;
   }
 
-  /** Checked entries in hierarchical order, ready to fetch. */
   get sitemap() {
     return checkedSitemap(this.entries, this.excluded);
   }
 
-  /** All manually added entries, regardless of where they were moved. */
   get added() {
     const added = (entries) => entries.flatMap((entry) => (entry.added ? [entry] : added(entry.sub_urls)));
     return added(this.entries);
   }
 
-  /** Populates `entries` from candidate `chosen` (or just the current page).
-   * Prepends the current page if not already listed, and appends any manually
-   * added links. */
   list(chosen) {
     const added = this.added;
     const listed = entriesOf(chosen?.urls, { listed: true });
@@ -104,7 +73,6 @@ export class NewBook {
     });
   }
 
-  /** Selects candidate list `id`, preserving edits if `id` is already active. */
   select(id) {
     if (id !== this.selectedId || this.entries.length === 0) {
       this.selectedId = id;
@@ -114,8 +82,6 @@ export class NewBook {
   }
 
 
-  /** Initializes or refreshes the session for `page`. Same URL preserves
-   * current selections; a new URL resets and triggers TOC discovery. */
   open(page) {
     if (this.page?.url === page.url) {
       this.page = page;
@@ -131,8 +97,6 @@ export class NewBook {
     this.discover();
   }
 
-  /** Re-runs TOC discovery against the tab's latest HTML (useful for pages
-   * that load more links dynamically or on scroll). */
   lookAgain(page) {
     this.page = page;
     this.discover();
@@ -162,8 +126,6 @@ export class NewBook {
     this.changed();
   }
 
-  /** Replaces discovered candidates while keeping the current selection (and
-   * user edits) if an equivalent candidate is still present. */
   show(found) {
     const chosen = this.selected;
     this.candidates = found.map(candidate);
@@ -183,7 +145,6 @@ export class NewBook {
     this.changed();
   }
 
-  /** Unchecks every entry except the current page. */
   uncheckAll() {
     this.excluded = new Set(addressesOf(this.entries));
     this.excluded.delete(this.entry(this.ownId).url);
@@ -194,8 +155,6 @@ export class NewBook {
     return everyEntry(this.entries).find((entry) => entry.id === id) ?? null;
   }
 
-  /** Checks or unchecks an entry and its nested children, keeping the current
-   * page checked. */
   setChecked(id, checked) {
     const entry = this.entry(id);
     const own = this.entry(this.ownId).url;
@@ -209,7 +168,6 @@ export class NewBook {
     this.changed();
   }
 
-  /** Moves entry `id` (and its children) directly above or below entry `to`. */
   move(id, to, below) {
     const moved = this.entry(id);
     if (!moved || id === to || everyEntry(moved.sub_urls).some((entry) => entry.id === to) || !this.entry(to)) {
@@ -223,7 +181,6 @@ export class NewBook {
     this.changed();
   }
 
-  /** Moves entry `id` one position up or down among its siblings. */
   step(id, down) {
     const beside = siblingsOf(this.entries, id) ?? [];
     const next = beside[beside.findIndex((entry) => entry.id === id) + (down ? 1 : -1)];
@@ -232,7 +189,6 @@ export class NewBook {
     }
   }
 
-  /** Opens the inline add-links row above or below entry `id`. */
   beginAdding(id, below) {
     this.adding = this.entry(id) ? { id, below, picked: null } : null;
     this.message = '';
@@ -244,8 +200,6 @@ export class NewBook {
     this.changed();
   }
 
-  /** Inserts `urls` (checked) at the active add target. URLs already in the
-   * list are checked in place without duplicating them. Returns inserted entries. */
   insert(urls) {
     const have = new Set(addressesOf(this.entries));
     addressesOf(urls).forEach((address) => this.excluded.delete(address));
@@ -256,7 +210,6 @@ export class NewBook {
     return fresh;
   }
 
-  /** Parses and inserts URLs pasted into the active add-links row. */
   addLinks(text) {
     if (!this.adding) {
       return;
@@ -272,8 +225,6 @@ export class NewBook {
     this.changed();
   }
 
-  /** Handles a section selected via Pick in Page, replacing any previously
-   * picked entries at the active add row and returning the count of links found. */
   async picked({ html, url }) {
     if (!this.adding || !this.page || pageOf(this.page.url) !== pageOf(url)) {
       return 0;
@@ -297,9 +248,6 @@ export class NewBook {
   }
 
 
-  /** Builds the persisted `source` descriptor so Refetch can reproduce this
-   * book's page discovery, custom ordering, additions, and exclusions. Falls
-   * back to an explicit link list when no discovered TOC entries are selected. */
   get source() {
     const chosen = this.selected;
     const pages = this.sitemap;
@@ -321,8 +269,6 @@ export class NewBook {
     };
   }
 
-  /** Starts fetching the selected pages into a new book, naming the in-flight
-   * fetch after its first page until the book is stored. */
   fetchPages() {
     const pages = this.sitemap;
     if (!this.page || pages.length === 0) {
@@ -333,7 +279,6 @@ export class NewBook {
     this.store.newFetch(name).start(pages, this.source);
   }
 
-  /** Returns a serializable snapshot of session state for the popup UI. */
   snapshot() {
     const shown = (entries) => entries.map(({ id, url, title, sub_urls, added }) => ({ id, url, title, added: Boolean(added), sub_urls: shown(sub_urls) }));
     return {

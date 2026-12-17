@@ -1,19 +1,11 @@
-// Host bridge inside the offscreen document for executing plugins in the
-// hidden sandboxed iframe (`sandbox.html` / `sandbox.js`). Lazily boots the
-// sandbox on first use and dispatches `describe` and `render` requests via
-// `postMessage`.
-
 import { providedPlugins } from './plugin-repository.js';
 
-/** Startup timeout for the sandbox iframe (ms). */
 const STARTING = 10_000;
 
 let frame = null;
 let asked = 0;
-/** Pending sandbox RPC requests keyed by numeric ID. */
 const waiting = new Map();
 
-/** Lazily mounts `sandbox.html` and resolves with its `contentWindow` once ready. */
 function sandbox() {
   frame ??= new Promise((resolve, reject) => {
     const element = document.createElement('iframe');
@@ -49,8 +41,6 @@ function sandbox() {
   return frame;
 }
 
-/** Sends a request to the sandbox alongside `library` (defaulting to the
- * active built-in shared `readknit/*` library from `plugin-repository.js`). */
 async function ask(question, library = null) {
   const [window, scripts] = await Promise.all([sandbox(), library ?? providedPlugins().then((provided) => provided.library)]);
   const id = ++asked;
@@ -60,10 +50,6 @@ async function ask(question, library = null) {
   });
 }
 
-/** Evaluates plugin script `source` and returns its `{ metadata, chrome }`,
- * optionally against an explicit `library` map. */
 export const describedBy = (source, library = null) => ask({ ask: 'describe', source }, library);
 
-/** Executes `source`'s `render()` against `document`, approved `assets`, and
- * `readknit-chrome` `extension` context, returning `[[path, data]]`. */
 export const renderingOf = (source, document, assets, extension) => ask({ ask: 'render', source, document, assets, extension });

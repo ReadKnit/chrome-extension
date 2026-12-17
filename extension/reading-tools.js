@@ -1,14 +1,8 @@
-// Reader preview controls (theme, font, column width, and text size) shown in
-// a collapsible bar beneath the book toolbar. Settings persist in `localStorage`
-// and apply across all books in the preview without modifying exported files.
-
 import { h, fill } from './dom.js';
 import { ICONS, toolButton } from './icons.js';
 
 const KEY = 'readingTools';
 
-/** Preview themes, each defining its CSS `color-scheme` and palette. `system`
- * follows the OS light/dark appearance. */
 const THEMES = {
   light: { name: 'Light', scheme: 'light', swatch: '#ffffff', page: '#ffffff', text: '#1d1d1f' },
   paper: {
@@ -40,12 +34,10 @@ const SIZES = { least: 0.6, most: 2.5, step: 0.1 };
 
 const DEFAULTS = { theme: 'system', font: 'original', width: 'narrow', size: 1 };
 
-/** Renders a minimalist horizontal-lines SVG icon for column-width buttons. */
 const lines = (left, right) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${[3, 6.5, 10, 13.5]
   .map((y) => `<rect x="${left}" y="${y - 0.75}" width="${right - left}" height="1.5" rx="0.75" fill="currentColor"/>`).join('')}</svg>`;
 
 export class ReadingTools {
-  /** Invokes `changed` when a setting updates and `toggled` when the bar opens or closes. */
   constructor(changed, toggled) {
     this.changed = changed;
     this.toggled = toggled;
@@ -73,12 +65,10 @@ export class ReadingTools {
     this.toggled();
   }
 
-  /** CSS `color-scheme` applied to the preview iframe. */
   get colorScheme() {
     return THEMES[this.settings.theme]?.scheme ?? 'light dark';
   }
 
-  /** Stylesheet snippet injected into the preview iframe after the chapter's CSS. */
   get css() {
     const theme = THEMES[this.settings.theme] ?? THEMES.system;
     const font = FONTS[this.settings.font] ?? FONTS.original;

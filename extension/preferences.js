@@ -1,25 +1,13 @@
-// Persisted user preferences in `chrome.storage.local` (shared by the library
-// page and service worker):
-// - Per-book: custom CSS and source watch interval.
-// - Per-site / defaults: default watch interval, muted sites, and site CSS.
-// - Watch results: last check timestamp, newly discovered URLs, and last error.
-// Site keys strip leading "www." and match subdomains.
-
 import { sourceOf } from './books.js';
 
-/** `{ [bookId]: { css, watchHours } }`. Unset `watchHours` inherits the default. */
 const BOOKS = 'bookPreferences';
-/** `{ watchHours, muted: [site], css: { [site]: css } }`. */
 const SOURCES = 'sourcePreferences';
-/** `{ [bookId]: { checkedAt, newPages: [url], error } }` (written by the service worker). */
 const WATCHED = 'watched';
 
 export const PREFERENCE_KEYS = [BOOKS, SOURCES];
 
 const DEFAULT_SOURCES = { watchHours: 0, muted: [], css: {} };
 
-/** Extracts a normalized domain (lowercase, without leading "www.") from a URL
- * or user-entered hostname, or returns null if invalid. */
 export function siteOfAddress(text) {
   const trimmed = String(text ?? '').trim().toLowerCase();
   if (!trimmed) {
@@ -33,13 +21,10 @@ export function siteOfAddress(text) {
   }
 }
 
-/** Returns the normalized source site of `book`, or null if unavailable. */
 export const siteOf = (book) => siteOfAddress(sourceOf(book)?.address);
 
-/** Returns sorted, unique source sites across `books`. */
 export const sitesOf = (books) => [...new Set(books.map(siteOf).filter(Boolean))].sort();
 
-/** Returns true if `site` matches `setting` or is a subdomain of it. */
 const covers = (setting, site) => site === setting || site.endsWith(`.${setting}`);
 
 export async function readPreferences() {
@@ -56,7 +41,6 @@ export async function readPreferences() {
   };
 }
 
-/** Invokes `changed` whenever persisted preferences or watch results update. */
 export function onPreferencesChange(changed) {
   chrome.storage.onChanged.addListener(async (changes, area) => {
     if (area === 'local' && [BOOKS, SOURCES, WATCHED].some((key) => key in changes)) {
@@ -65,8 +49,6 @@ export function onPreferencesChange(changed) {
   });
 }
 
-/** Updates preferences for book `id` (`{ css }`, `{ watchHours }`; pass null
- * to clear a field and revert to the default). */
 export async function setBookPreferences(id, patch) {
   const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
   const book = Object.fromEntries(Object.entries({ ...books[id], ...patch })
@@ -79,7 +61,6 @@ export async function setBookPreferences(id, patch) {
   await chrome.storage.local.set({ [BOOKS]: books });
 }
 
-/** Deletes stored preferences for a removed book. */
 export async function forgetBook(id) {
   await setBookPreferences(id, { css: null, watchHours: null, rank: null });
 }
@@ -95,7 +76,6 @@ export async function setSourcePreferences(sources) {
   await chrome.storage.local.set({ [SOURCES]: { ...DEFAULT_SOURCES, ...sources } });
 }
 
-/** Saves (or clears, when null) the watch check record for book `id`. */
 export async function setWatched(id, record) {
   const { [WATCHED]: watched = {} } = await chrome.storage.local.get(WATCHED);
   if (record) {
@@ -106,8 +86,6 @@ export async function setWatched(id, record) {
   await chrome.storage.local.set({ [WATCHED]: watched });
 }
 
-/** Resets default/per-book watch intervals and muted sites while preserving
- * all custom site and book CSS. */
 export async function resetWatching() {
   const { [BOOKS]: books = {}, [SOURCES]: sources = {} } = await chrome.storage.local.get([BOOKS, SOURCES]);
   const kept = Object.fromEntries(Object.entries(books).map(([id, { watchHours, ...rest }]) => [id, rest])
@@ -117,13 +95,10 @@ export async function resetWatching() {
   });
 }
 
-/** Clears all per-book preferences and watch results after deleting all books. */
 export async function forgetBooks() {
   await chrome.storage.local.remove([BOOKS, WATCHED]);
 }
 
-/** Returns the custom CSS configured for `site` (matching the most specific
- * domain rule). */
 export function siteCssOf(site, sources) {
   const [, css] = Object.entries(sources.css)
     .filter(([setting]) => site && covers(setting, site))
@@ -131,15 +106,12 @@ export function siteCssOf(site, sources) {
   return css ?? '';
 }
 
-/** Returns the effective custom CSS for `book` (per-book override, else site CSS). */
 export function cssOf(book, preferences) {
   return preferences.books[book.id]?.css || siteCssOf(siteOf(book), preferences.sources);
 }
 
 export const isMuted = (site, sources) => Boolean(site) && sources.muted.some((setting) => covers(setting, site));
 
-/** Returns the effective watch interval in hours for `book` (per-book override,
- * else default unless the site is muted; 0 means never). */
 function watchHoursOf(book, preferences) {
   const own = preferences.books[book.id]?.watchHours;
   if (own !== undefined) {
@@ -148,8 +120,6 @@ function watchHoursOf(book, preferences) {
   return isMuted(siteOf(book), preferences.sources) ? 0 : preferences.sources.watchHours;
 }
 
-/** Returns the next scheduled check timestamp (Unix seconds) for `book`, or
- * null if watching is disabled or the book has no source URL. */
 export function nextCheckOf(book, preferences) {
   const hours = watchHoursOf(book, preferences);
   if (!hours || !sourceOf(book)) {
@@ -159,14 +129,11 @@ export function nextCheckOf(book, preferences) {
   return Math.max(book.created_at, checked) + hours * 3600;
 }
 
-/** Returns true if a default or per-book watch interval is enabled. */
 export const isWatching = (preferences) => preferences.sources.watchHours > 0
   || Object.values(preferences.books).some((book) => book.watchHours > 0);
 
-/** Returns the list of newly discovered page URLs recorded for `book`. */
 export const newPagesOf = (book, preferences) => preferences.watched[book.id]?.newPages ?? [];
 
-/** Formats a watch interval in hours (for example, "every 6 hours", "every day"). */
 export function describeInterval(hours) {
   if (!hours) {
     return 'never';

@@ -1,15 +1,8 @@
-// Offscreen engine document. Hosts the WebAssembly engine and library so books
-// can be fetched even when no extension UI page is open. Started on demand by
-// the service worker (`messages.js`). Commands are
-// accepted only from the extension's own pages and service worker; the sole
-// message accepted from web tabs is `picker.js`'s `picked` selection.
-
 import { Store } from './store.js';
 import { NewBook } from './new-book.js';
 import { isOwn } from './messages.js';
 
 const store = new Store();
-/** Per-tab New Book sessions, kept until the tab closes. */
 const sessions = new Map();
 
 function sessionOf(tabId) {
@@ -19,7 +12,6 @@ function sessionOf(tabId) {
   return sessions.get(tabId);
 }
 
-/** Engine command handlers; each returns the response value. */
 const commands = {
   ready: () => true,
   state: async () => {

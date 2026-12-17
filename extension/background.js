@@ -1,15 +1,3 @@
-// Extension service worker. Responsibilities:
-// - Launches the offscreen engine document on demand.
-// - Saves exported files via `chrome.downloads` (unavailable inside offscreen documents).
-// - Relays native messaging between the offscreen document and the local `rknit` host.
-// - Displays aggregate fetch progress on the extension toolbar badge.
-// - Checks GitHub daily for built-in plugin updates (`plugin-repository.js`);
-//   updates are installed only when the user clicks Update.
-// - Schedules and runs source-watch checks for books with a configured watch
-//   interval (`preferences.js`) using a single alarm for the earliest due check.
-//
-// Like the engine, accepts messages only from the extension's own pages (`isOwn`).
-
 import {
   PREFERENCE_KEYS, isWatching, nextCheckOf, readPreferences, setWatched,
 } from './preferences.js';
@@ -20,15 +8,9 @@ import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-repository.js';
 const ENGINE = 'engine.html';
 const WATCH = 'watch';
 const CHECK_PLUGINS = 'check-plugins';
-/** Plugin update check interval in minutes (daily). */
 const PLUGINS_CHECKED_EVERY = 24 * 60;
 let starting = null;
 
-/** Session rule allowing pages to load inside the offscreen document's hidden
- * reader frames (`rendering.js`). Strips framing restrictions and adds
- * cross-origin isolation headers required by the offscreen document's shared
- * memory, scoped strictly to subframes initiated by this extension outside
- * regular tabs. */
 const FRAMES_RULE = {
   id: 1,
   priority: 1,
@@ -74,13 +56,10 @@ async function startEngine() {
 const configureMcp = mcpBridge(engine);
 configureMcp().catch(() => {});
 
-/** Formats a Chrome download interruption reason (`USER_CANCELED`, `FILE_NO_SPACE`, etc.). */
 const stopped = (reason) => (reason === 'USER_CANCELED'
   ? 'download was canceled'
   : reason ? reason.toLowerCase().replace(/_/g, ' ') : 'download stopped');
 
-/** Saves `url` to the user's Downloads folder as `filename`. Returns the
- * download ID once saved. */
 async function download(url, filename) {
   const id = await chrome.downloads.download({ url, filename, conflictAction: 'overwrite' });
   await new Promise((resolve, reject) => {
@@ -101,8 +80,6 @@ async function download(url, filename) {
   return id;
 }
 
-/** Sends `command` to the offscreen engine document and returns its result,
- * throwing on engine error. */
 async function engine(command, details = {}) {
   await startEngine();
   const answer = await chrome.runtime.sendMessage({ to: 'engine', command, ...details });
@@ -114,8 +91,6 @@ async function engine(command, details = {}) {
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Checks book `id`'s source for new pages and stores the result. On error,
- * retains previously detected new pages alongside the error message. */
 async function check(id, watched, unasked) {
   let record;
   try {
@@ -127,9 +102,6 @@ async function check(id, watched, unasked) {
   return record;
 }
 
-/** Runs all due source checks (or only book `only` immediately), prunes watch
- * records for deleted books, and schedules the alarm for the next due check.
- * Avoids starting the offscreen engine when no books are being watched. */
 async function watchSources(only = null) {
   let preferences = await readPreferences();
   if (only === null && !isWatching(preferences)) {
@@ -159,7 +131,6 @@ async function watchSources(only = null) {
   return checked;
 }
 
-/** Serialized queue for source-watch checks. */
 let watching = Promise.resolve();
 function watch(work) {
   const done = watching.then(work);
@@ -167,11 +138,6 @@ function watch(work) {
   return done;
 }
 
-/** Checks the built-in plugin repository for a newer version via
- * `plugin-repository.js` in the offscreen document, stores the check record,
- * and returns it without installing anything. When `fresh` is true (on
- * extension install/update), clears any previously downloaded plugin update
- * first so the extension's bundled plugins take effect. */
 async function checkPlugins(fresh = false) {
   const { [PLUGINS_SOURCE]: repository = null, [PLUGINS_UPDATE]: last } = await chrome.storage.local.get([PLUGINS_SOURCE, PLUGINS_UPDATE]);
   let record;
@@ -187,9 +153,6 @@ async function checkPlugins(fresh = false) {
   return record;
 }
 
-/** Installs the version found by the last check at the user's request.
- * Returns the stored record. Clears `available` on success, or records
- * `error` if the update failed. */
 async function updatePlugins() {
   const { [PLUGINS_SOURCE]: repository = null, [PLUGINS_UPDATE]: last } = await chrome.storage.local.get([PLUGINS_SOURCE, PLUGINS_UPDATE]);
   if (!last?.available) {
@@ -206,7 +169,6 @@ async function updatePlugins() {
   return record;
 }
 
-/** Serialized queue for plugin update checks and installations. */
 let updating = Promise.resolve();
 function plugins(work) {
   const done = updating.then(work);
@@ -214,7 +176,6 @@ function plugins(work) {
   return done;
 }
 
-/** Ensures the daily plugin update check alarm is registered. */
 async function checkPluginsDaily() {
   if (!await chrome.alarms.get(CHECK_PLUGINS)) {
     await chrome.alarms.create(CHECK_PLUGINS, { periodInMinutes: PLUGINS_CHECKED_EVERY });
@@ -243,8 +204,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-/** Updates the toolbar badge with aggregate fetch progress (`0`–`1`), or
- * clears the badge when `fraction` is null or undefined. */
 function showProgress(fraction) {
   chrome.action.setBadgeBackgroundColor({ color: '#0a64d8' });
   chrome.action.setBadgeText({ text: fraction === null || fraction === undefined ? '' : `${Math.floor(fraction * 100)}%` });

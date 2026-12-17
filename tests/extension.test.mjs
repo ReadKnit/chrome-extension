@@ -1,18 +1,3 @@
-// End-to-end Chromium tests driving the unpacked extension like a real user.
-// A local HTTP server serves the engine's handbook fixtures (`rknit/fixtures/handbook`)
-// at `/book/` (and again behind cookie auth at `/private/`), along with
-// extension-specific pages from `tests/fixtures/` (RSS feed, sitemap, dynamic
-// script-rendered page with framing headers, and an unreadable app shell). The
-// same server also responds as `other.test` for multi-site tests and supports
-// dynamic feed additions, simulated HTTP errors, and artificial latency.
-//
-// The popup is loaded directly via `popup.html?tab=ID` (mirroring clicking the
-// toolbar icon on that tab).
-//
-// Run `npm test` after `scripts/fetch_engine.sh`. Requires Playwright Chromium
-// (`npx playwright install chromium`) and EPUBCheck. Set `READKNIT_SCREENSHOTS`
-// to a directory path to save screenshots of every screen during the run.
-
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -31,15 +16,12 @@ const extension = resolve(here, '../extension');
 const handbook = resolve(here, '../../rknit/fixtures/handbook');
 const site = resolve(here, 'fixtures');
 
-/** Converts a URL to its fixture filename (matching the engine's test fixtures). */
 const savedName = (url) => url.replace('://', '_').replace(/[.\-/]/g, '_');
 
 const MEDIA_TYPES = {
   html: 'text/html; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', xml: 'application/xml', js: 'text/javascript', json: 'application/json',
 };
 
-/** Test page with two WebP images: an opaque pie chart and a half-transparent
- * 64×48 lossless mark. */
 const PICTURES = {
   '/pictures/pie.webp': readFileSync(resolve(here, '../../rknit/fixtures/tutorials/https_media_tutorials_example_uploads_2024_03_pie_chart_webp')),
   '/pictures/clear.webp': Buffer.from('UklGRsQAAABXRUJQVlA4TLgAAAAvP8ALEM1VICICHoggAAAAAIAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQAYAOaBSAAAAAAAnH8AAAAAAAAAAAAYAAAAAAAAAAAAAAAMAAAAAAAAAAAAADyQAAAAAACA8w8gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8EACAAAAAADOfwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgM7C24d0D', 'base64'),
@@ -59,35 +41,22 @@ const DRAWING_PAGE = `<!doctype html><html lang="en"><head><title>A large drawin
 <p>${'A book that shows it keeps every one of its lines. '.repeat(6)}</p>
 </article></body></html>`;
 
-/** Extra response headers by path; `/book/filled.html` forbids cross-origin framing. */
 const HEADERS = { '/book/filled.html': { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } };
 
-/** Dynamic RSS feed entries appended during source-watch tests (`{ title, path }`). */
 const feedEntries = [];
-/** URL paths currently forced to return HTTP 503. */
 const unavailable = new Set();
-/** Active and peak concurrent HTTP request counts on the test server. */
 const load = { now: 0, most: 0 };
-/** Request hit counts keyed by pathname. */
 const requests = new Map();
 const timesAsked = (path) => requests.get(path) ?? 0;
-/** Returns sorted chapter pathnames requested from the test server. */
 const chaptersAsked = () => [...requests.keys()].filter((path) => /\/ch\d/.test(path)).sort();
-/** Default simulated network latency (ms) and per-path extra delays. */
 const PACE = 40;
 const pace = { ms: PACE };
 const slower = new Map();
-/** Uncaught `pageerror` messages collected from extension pages (`"page: error"`). */
 const thrown = [];
-/** Attaches a `pageerror` listener to `page`; any error fails `afterEach`. */
 const watched = (page, name) => page.on('pageerror', (error) => thrown.push(`${name}: ${error.message}`));
 
-/** Mock built-in plugin repository commit hash and per-file transform callback. */
 const pluginsRepository = { revision: '', changed: (path, text) => text };
-/** Active `/robots.txt` response body, or null for 404. */
 const robots = { text: null };
-/** Simulated rate-limit / refusal state for non-iframe requests matching
- * `pattern` (tracks refusal timestamps in `at` and first post-refusal request in `then`). */
 const refusal = { pattern: null, status: 403, retryAfter: null, left: Infinity, at: [], then: null };
 const refusing = (pattern, details = {}) => Object.assign(refusal, { status: 403, retryAfter: null, left: Infinity, at: [], then: null, ...details, pattern });
 
@@ -104,7 +73,6 @@ const PLUGIN_ASSETS = {
   }),
 };
 
-/** Resolves the local fixture file backing `path`, or null if none. */
 function fileFor(path) {
   if (['/book/reader.html', '/book/news.html', '/book/shell.html', '/book/feed.xml', '/sitemap.xml', '/book/filled.html', '/book/filled.js', '/book/filled.json'].includes(path)) {
     return { file: join(site, path.split('/').pop()), filled: true };
@@ -224,7 +192,6 @@ function serve() {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-/** Computes the deterministic Chromium extension ID for unpacked `path`. */
 function extensionId(path) {
   const hash = createHash('sha256').update(path).digest('hex').slice(0, 32);
   return [...hash].map((digit) => String.fromCharCode(97 + parseInt(digit, 16))).join('');
@@ -233,19 +200,15 @@ function extensionId(path) {
 let server;
 let base;
 let context;
-/** Temporary Chromium user-data directory for this test run. */
 let profile;
 let library;
-/** Book ID created by the TOC crawl test, and its selected chapter paths. */
 let crawled;
 const CRAWLED_PAGES = [
   '/book/ch04-01-what-is-a-tally.html', '/book/ch04-02-counting-and-borrowing.html', '/book/ch04-03-windows.html', '/book/ch08-02-labels.html',
 ];
-/** Book ID created by the Pick in Page test. */
 let picked;
 const id = extensionId(extension);
 
-/** Saves a PNG screenshot of `page` as `name` when `READKNIT_SCREENSHOTS` is set. */
 async function screenshot(page, name) {
   if (process.env.READKNIT_SCREENSHOTS) {
     await page.screenshot({ path: join(process.env.READKNIT_SCREENSHOTS, `${name}.png`) });
@@ -283,14 +246,12 @@ afterEach(() => {
   assert.deepEqual(thrown.splice(0), []);
 });
 
-/** Opens a browser tab at `address` and waits for it to load. */
 async function tabShowing(address) {
   const tab = await context.newPage();
   await tab.goto(address);
   return tab;
 }
 
-/** Opens the New Book popup targeting `tab` and waits for its page card to render. */
 async function popupOver(tab) {
   const popup = await context.newPage();
   watched(popup, 'popup');
@@ -301,7 +262,6 @@ async function popupOver(tab) {
   return popup;
 }
 
-/** Keeps only the current page (always checked) and entries matching `titles`. */
 async function keepOnly(popup, titles) {
   if (!titles.length && !await popup.locator('label.entry input:enabled').count()) return;
   await popup.getByRole('button', { name: 'Deselect All' }).click();
@@ -312,10 +272,8 @@ async function keepOnly(popup, titles) {
   }
 }
 
-/** Locates the first outline row matching `title`. */
 const rowOf = (popup, title) => popup.locator('.entry-row', { hasText: title }).first();
 
-/** Opens the inline add-pages row above or below `title` and returns its locator. */
 async function addingBeside(popup, title, where) {
   const row = rowOf(popup, title);
   await row.hover();
@@ -325,7 +283,6 @@ async function addingBeside(popup, title, where) {
   return adding;
 }
 
-/** Drags the row titled `title` above the row titled `onto`, scrolling as needed. */
 async function dragAbove(popup, title, onto) {
   const row = rowOf(popup, title);
   await row.hover();
@@ -338,21 +295,17 @@ async function dragAbove(popup, title, onto) {
   await popup.mouse.up();
 }
 
-/** Drags `title` above "This page" so it becomes the first chapter in the book. */
 async function putFirst(popup, title) {
   await dragAbove(popup, title, 'This page');
   await popup.waitForFunction((title) => document.querySelector('.entry-row .entry-title')?.textContent.startsWith(title), title);
 }
 
-/** Waits for TOC discovery to finish, unchecks all discovered entries, and
- * returns the "Fetch 1 Page" button. */
 async function thisPageAlone(popup) {
   await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   await keepOnly(popup, []);
   return popup.getByRole('button', { name: 'Fetch 1 Page', exact: true });
 }
 
-/** Clicks `button` to start a fetch and returns the new `.fetch-item` locator. */
 async function started(popup, button) {
   const before = await popup.locator('.fetch-item').evaluateAll((items) => Math.max(0, ...items.map((item) => Number(item.dataset.fetch))));
   await button.click();
@@ -363,7 +316,6 @@ async function started(popup, button) {
   return popup.locator(`.fetch-item[data-fetch="${await latest.jsonValue()}"]`);
 }
 
-/** Returns the shared library tab, opening it first if needed. */
 async function libraryPage() {
   if (!library || library.isClosed()) {
     library = await context.newPage();
@@ -373,10 +325,8 @@ async function libraryPage() {
   return library;
 }
 
-/** Locates all chapter buttons in the open book's chapter popover. */
 const chaptersOf = (page) => page.locator('nav.contents button.chapter');
 
-/** Opens the Chapters popover if it is currently hidden. */
 async function openChapters(page) {
   const button = page.getByRole('button', { name: 'Chapters', exact: true });
   if (await button.getAttribute('aria-expanded') !== 'true') {
@@ -385,7 +335,6 @@ async function openChapters(page) {
   await page.locator('nav.contents').waitFor();
 }
 
-/** Opens book `bookId` directly in the library page. */
 async function openBookWithId(bookId) {
   const page = await libraryPage();
   await page.goto(`chrome-extension://${id}/library.html?book=${bookId}`);
@@ -393,7 +342,6 @@ async function openBookWithId(bookId) {
   return page;
 }
 
-/** Reloads the library and opens the first book matching `title`. */
 async function openBook(title) {
   const page = await libraryPage();
   await page.reload();
@@ -983,9 +931,6 @@ test('Reading Tools open below the toolbar, persist theme/font/width/size across
   await book.evaluate(() => localStorage.removeItem('readingTools'));
 });
 
-/** Installs a mock `chrome.tts` API with local and remote voices, plus
- * `naturalVoicesOn()` to simulate Chrome unlocking local natural voices, and
- * `spoken`/`finishSaying()` helpers to drive utterance progression. */
 function fakeVoices() {
   const voices = [
     { voiceName: 'Samantha', lang: 'en-US', remote: false },
@@ -1158,9 +1103,6 @@ test('chapter footer displays active chapter, position, and scroll progress; cha
   await contents.waitFor({ state: 'hidden' });
 });
 
-/** Waits for an export status banner matching `named` after `started` and
- * verifies the completed Chrome download inside Playwright's isolated artifact
- * folder (never writing to the user's real Downloads folder). */
 async function downloadsSince(book, started, named) {
   const message = book.locator('.task-lines p.ok', { hasText: named });
   const failed = book.locator('.task-lines p.error', { hasText: 'Couldn\'t export' });
@@ -1184,12 +1126,10 @@ async function downloadsSince(book, started, named) {
   return { path, items };
 }
 
-/** Exports the active book using the last saved format selection. */
 async function exported(book, named) {
   return exportedFrom(await exportOptions(book), named);
 }
 
-/** Opens the Export dialog from the active book's cover hover button. */
 async function exportOptions(book) {
   await book.locator('#sidebar .book-row.selected button.thumb-export').click();
   const sheet = book.locator('dialog.export-sheet');
@@ -1197,7 +1137,6 @@ async function exportOptions(book) {
   return sheet;
 }
 
-/** Triggers export from open dialog `sheet` and awaits the saved download. */
 async function exportedFrom(sheet, named) {
   const started = new Date().toISOString();
   await sheet.locator('.sheet-actions button.primary').click();
@@ -1315,7 +1254,6 @@ test('offers offline Approximate fallback when a tokenizer download fails in Exp
   const book = await openBookWithId(crawled);
   const gone = `${base}/tokenizers/gone.json`;
   const settings = book.locator('dialog.export-sheet');
-  /** Opens Export's dialog and sets it to count with the tokenizer at `address`. */
   const countingWith = async (address) => {
     await exportOptions(book);
     await settings.locator('select.candidates').selectOption('__custom__');
@@ -1417,7 +1355,6 @@ test('renaming and deleting a book updates the library persistently across reloa
   assert.deepEqual(await book.locator('#sidebar .book-row').allTextContents(), titles);
 });
 
-/** Locates the sidebar site group section for `site`. */
 const siteGroup = (page, site) => page.locator(`#sidebar section.site-group[aria-label="${site}"]`);
 
 test('library groups books by site with covers and metadata and persists footer sort order', async () => {
@@ -1580,7 +1517,6 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   assert.equal(await siteGroup(book, 'other.test').count(), 0);
 });
 
-/** Waits until the preview chapter title renders with computed `color`. */
 const titleColored = (page, color) => page.waitForFunction((color) => {
   const title = document.querySelector('iframe.preview')?.contentDocument?.querySelector('h1.title_head');
   return title && getComputedStyle(title).color === color;
@@ -1668,7 +1604,6 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await fresh.waitFor({ state: 'detached' });
 
   robots.text = 'User-agent: *\nDisallow: /book/\n';
-  /** Forces the book's scheduled watch check to become due and returns its recorded result. */
   const checkedOnItsInterval = () => book.evaluate(async () => {
     const { value: { books: [latest] } } = await chrome.runtime.sendMessage({ to: 'engine', command: 'state' });
     const { bookPreferences, watched } = await chrome.storage.local.get(['bookPreferences', 'watched']);
@@ -1705,7 +1640,6 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await book.evaluate(() => chrome.storage.local.remove(['sourcePreferences', 'bookPreferences']));
 });
 
-/** Extracts all file entries from a ZIP buffer (inflating deflated entries). */
 function unzipped(bytes) {
   const files = new Map();
   const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -1726,7 +1660,6 @@ function unzipped(bytes) {
 
 const OUTLINE_ICON = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#2a6"/></svg>').toString('base64')}`;
 
-/** Test plugin source exporting chapter titles, assets, and sandbox isolation checks. */
 const outlinePlugin = () => `
 module.exports = {
   metadata: {
@@ -1756,7 +1689,6 @@ module.exports = {
 };
 `;
 
-/** Waits for `shipped` built-in rows and `count` user-added plugin rows in Settings. */
 async function addedPlugins(settings, count, shipped = 10) {
   await settings.locator('ul.plugin-list .plugin-shipped').nth(shipped - 1).waitFor();
   const added = settings.locator('ul.plugin-list li.plugin:not(:has(.plugin-shipped))');
@@ -1767,7 +1699,6 @@ async function addedPlugins(settings, count, shipped = 10) {
   return added;
 }
 
-/** Opens Settings directly to the Plugins tab and returns the dialog locator. */
 async function pluginSettings(book) {
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
@@ -1775,7 +1706,6 @@ async function pluginSettings(book) {
   return settings;
 }
 
-/** Checks only `format` in the Export dialog, unchecking all other formats. */
 async function chooseOnly(settings, format) {
   const all = settings.getByRole('checkbox', { name: 'Select All', exact: true });
   await all.check();
@@ -1783,7 +1713,6 @@ async function chooseOnly(settings, format) {
   await settings.getByRole('checkbox', { name: format, exact: true }).check();
 }
 
-/** Uploads plugin script `source` as file `name` in Settings → Plugins. */
 const addPluginFile = (settings, name, source) => settings.getByLabel('Plugin scripts')
   .setInputFiles({ name, mimeType: 'text/javascript', buffer: Buffer.from(source) });
 
@@ -1851,7 +1780,6 @@ test('user-added plugin runs isolated in the sandbox, exports its files, hides w
   assert.deepEqual(await book.evaluate(() => chrome.storage.local.get('plugins')), { plugins: [] });
 });
 
-/** Test plugin declaring fixed-URL, user-entered-URL, and website-option asset dependencies. */
 const wordsPlugin = () => `
 module.exports = {
   metadata: {
@@ -1976,7 +1904,6 @@ const EXPORTER_PLUGINS = {
   html: 'Google Docs & Confluence (.html)',
 };
 
-/** Reads exported file bytes from `filename` (unpacking single-folder zips). */
 function filesSaved(filename) {
   const bytes = readFileSync(filename);
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
@@ -1988,8 +1915,6 @@ function filesSaved(filename) {
   return new Map([...files].map(([name, data]) => [inOne ? name.slice(name.indexOf('/') + 1) : name, data]));
 }
 
-/** Exports `book` in `formats` (or all formats when omitted) and returns
- * `{ name, files }`. */
 async function exportedOf(book, ...formats) {
   const sheet = await exportOptions(book);
   const all = sheet.getByRole('checkbox', { name: 'Select All', exact: true });
@@ -2008,21 +1933,17 @@ async function exportedOf(book, ...formats) {
   return { name: path, files: filesSaved(items[0].filename) };
 }
 
-/** Returns the icon count rendered next to format `name` in the Export dialog. */
 async function iconsOf(settings, name) {
   const format = settings.locator('label.export-format-row', { has: settings.page().getByRole('checkbox', { name, exact: true }) });
   assert.equal(await format.count(), 1, name);
   return format.locator('img.export-format-icon').count();
 }
 
-/** Returns the version of ReadKnit's shipped plugins from `extension/plugins/index.json`. */
 const shippedPluginsVersion = () => JSON.parse(readFileSync(resolve(extension, 'plugins/index.json'), 'utf8')).version;
 
-/** Returns the version declared by the shipped plugin `<id>.js`. */
 const shippedPluginVersion = (pluginId) => readFileSync(resolve(extension, 'plugins', `${pluginId}.js`), 'utf8')
   .match(/version:\s*["']([^"']+)["']/)?.[1];
 
-/** Returns `version` (`major.minor.patch`) with its patch number raised by `delta`. */
 const bumpPatch = (version, delta) => {
   const [major, minor, patch] = version.split('.').map(Number);
   return `${major}.${minor}.${patch + delta}`;
@@ -2142,7 +2063,6 @@ test('built-in plugins export all ten formats with CSS/cover/chunk options, bund
   await settings.waitFor({ state: 'detached' });
 });
 
-/** Test plugin declaring a `chrome` manifest with group, action label, and validated options. */
 const stampPlugin = () => `
 module.exports = {
   metadata: { id: 'stamp', name: 'Stamp', description: 'A mark, as many times as asked', version: '1.0.0' },
@@ -2209,7 +2129,6 @@ test('plugin chrome manifest configures Export group, action label, validated op
   await exportedFrom(book.locator('dialog.export-sheet'), /Saved to Downloads: .*\.epub/);
 });
 
-/** Fetches a single page via New Book and returns its opened library tab. */
 async function bookOfPage(address) {
   const tab = await tabShowing(address);
   const popup = await popupOver(tab);
@@ -2244,7 +2163,6 @@ test('persists AI/TDM reservation signals from robots.txt and displays them unde
   await sheet.waitFor({ state: 'detached' });
 });
 
-/** Sets debugging switch `name` to `kept` in Settings → Debugging. */
 async function keepTo(page, name, kept) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
@@ -2369,7 +2287,6 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
   }
 });
 
-/** Toggles plugin `name` in Settings → Plugins and waits for the list to re-render. */
 async function setEnabled(settings, name, enabled) {
   const toggle = await settings.getByRole('checkbox', { name: `Enable ${name}`, exact: true }).elementHandle();
   assert.equal(await toggle.isChecked(), !enabled);
@@ -2381,7 +2298,6 @@ async function setEnabled(settings, name, enabled) {
 test('disabling built-in plugins hides them from Export while keeping EPUB previews working, and shows an empty-state prompt when all are off', async () => {
   let book = await openBookWithId(crawled);
   const names = Object.values(EXPORTER_PLUGINS);
-  /** Dismisses the saved-export status banner under the toolbar. */
   const dismissSaved = async () => {
     const saved = book.locator('.task-lines p.ok', { hasText: 'Saved to Downloads: ' });
     await saved.getByRole('button', { name: 'Dismiss' }).click();
@@ -2544,7 +2460,6 @@ async function assistant(profileId) {
   };
 }
 
-/** Opens Settings directly to the MCP tab and returns `{ settings, share, said }`. */
 async function mcpSettings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
@@ -2710,7 +2625,6 @@ test('Settings → Advanced confirms each destructive action before resetting se
     });
     localStorage.setItem('downloadsAtATime', '2');
   }, bookId);
-  /** Clicks an Advanced reset button, checks its confirmation prompt, and awaits reload if accepted. */
   const advanced = async (name, accept, asks) => {
     await book.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = book.locator('dialog.settings-sheet');

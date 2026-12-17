@@ -3,18 +3,13 @@ import { readBook } from '../mcp-read.js';
 import init, * as wasm from './generated/rknit_wasm.js';
 import { STATE, LENGTH, WAITING, FAILED, decodeWrites } from './bridge.js';
 
-/** SQLite database filename inside the Origin Private File System (OPFS). */
 const LIBRARY_NAME = 'library.sqlite3';
 
 const ready = init();
 let library;
 let bridge;
-/** Active call ID used to tag outgoing load and progress messages. */
 let current = 0;
 
-/** Sends a synchronous callback (`{ kind: 'page' | 'file', url }` or
- * `{ kind: 'render', plugin, document, assets }`) to the parent page and
- * blocks until the response arrives, returning its bytes or throwing the error. */
 function ask(question) {
   const { control, data } = bridge;
   Atomics.store(control, STATE, WAITING);
@@ -33,26 +28,13 @@ const loader = {
   file: (url) => ask({ kind: 'file', url }),
   willDownload: (urls) => postMessage({ type: 'willDownload', call: current, urls }),
   hold: (site, seconds) => postMessage({ type: 'hold', call: current, site, seconds: seconds ?? null }),
-  /** Active crawler-courtesy flags forwarded from the parent loader. */
   courtesy: undefined,
 };
 
-/** Schedules progressive snapshots during a new-book fetch (`readPages`) so the
- * library can store downloaded chapters while remaining pages finish. Refetches
- * do not emit partial snapshots; they leave the existing book intact until done.
- *
- * Emits a snapshot on the first completed page, whenever an eighth more pages
- * have finished since the previous snapshot (every page for the first 16), and
- * once all known pages finish—balancing responsiveness against write overhead.
- *
- * `pages` tracks announced pages, `done` tracks finished pages, and `takenAt`
- * records `done` at the last emitted snapshot. */
 const soFar = { taking: false, pages: 0, done: 0, takenAt: -1 };
 
 const isPage = (download) => download.media_type.includes('html');
 
-/** Forwards fetch progress events to the parent page; logs failures and
- * continues fetching remaining items. */
 const observer = {
   didDownload: (download) => {
     soFar.done += isPage(download) ? 1 : 0;
@@ -80,7 +62,6 @@ const observer = {
   readSoFar: (document) => postMessage({ type: 'progress', call: current, event: 'readSoFar', document }),
 };
 
-/** Fetches a new book while emitting progressive snapshots to the parent page. */
 function readPages(request) {
   Object.assign(soFar, { taking: true, pages: 0, done: 0, takenAt: -1 });
   try {
@@ -90,9 +71,6 @@ function readPages(request) {
   }
 }
 
-/** Builds a `ReadKnitPlugin` adapter for `metadata` whose `render()` delegates
- * to the parent page's sandbox, passes approved asset bytes from the engine's
- * capabilities, and writes the returned files into `output`. */
 const pluginOf = (metadata) => ({
   metadata,
   render(document, capabilities, output) {
@@ -112,7 +90,6 @@ async function opened() {
   return library;
 }
 
-/** Engine method dispatch table; download methods receive `loader` and `observer`. */
 const calls = {
   mcpRead: async (query) => readBook(await opened(), query),
   documents: async () => (await opened()).documents(),

@@ -1,22 +1,3 @@
-// Library page: lists saved books in a collapsible sidebar alongside the
-// active book reader (`BookView`).
-//
-// Sidebar features:
-// - Groups books by source site with cover thumbnail, title, author, page
-//   count, and clickable new-page update badges.
-// - Full-text search across all chapters, footer sort controls, and a collapse
-//   toggle that relocates to the book toolbar when hidden.
-// - Inline title editing on double-click, right-click context menu (Go to
-//   Source, Refetch, Export, Details, Watch for New Pages, Custom CSS, Delete),
-//   hover cover Export button, and multi-book selection (cover click,
-//   Cmd/Ctrl-click, Shift-click, Space, Shift+Arrows, Cmd/Ctrl-A) for batch `.zip` export.
-//
-// A shared status area beneath the toolbar reports active fetches and exports
-// for all books. Every visited chapter and anchor link pushes a tab history
-// step so Back/Forward (toolbar buttons, browser controls, shortcuts) work
-// seamlessly. Books are created via the toolbar popup while the background
-// offscreen engine runs independently.
-
 import { h, fill, count } from './dom.js';
 import { readingTips } from './guides.js';
 import { coverUrl } from './cover.js';
@@ -37,11 +18,8 @@ import {
 
 const FOLDED = 'libraryFolded';
 const SORT = 'librarySort';
-/** `sessionStorage` key tracking the highest history step created in this tab
- * (used to enable/disable the Forward button). */
 const LAST_STEP = 'lastStep';
 
-/** Builds the library page URL for `place` so reloads reopen the same chapter. */
 const addressOf = (place) => {
   const query = new URLSearchParams();
   if (place?.book != null) {
@@ -53,14 +31,12 @@ const addressOf = (place) => {
   return `${location.pathname}${query.size ? `?${query}` : ''}`;
 };
 
-/** Builds a fine-stroke SVG icon for sidebar footer controls. */
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
   picked: svg('<path d="m3.5 8.5 3 3 6-7"/>'),
 };
 
-/** The order and direction are a single choice. Preserve existing saved keys. */
 const SORTS = {
   added: {
     compare: (a, b) => a.created_at - b.created_at || a.id - b.id,
@@ -89,7 +65,6 @@ function readSort() {
 const sidebar = document.getElementById('sidebar');
 const view = document.getElementById('view');
 
-/** Deduplicates AI/data-mining reservation notices (`[{ site, file }]`) across `books`. */
 function reservedBy(books) {
   const sites = new Map(books.flatMap((book) => book.reserved ?? []).map((reservation) => [reservation.site, reservation]));
   return [...sites.values()];
@@ -99,31 +74,24 @@ class LibraryPage {
   constructor() {
     this.state = { books: [], errorMessage: '', refetches: {} };
     this.preferences = { books: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
-    /** Active book ID shown in the reader pane (or null on the empty screen). */
     this.route = null;
     this.screen = null;
     this.covers = new Map();
     this.folded = localStorage.getItem(FOLDED) === 'true';
     this.sort = readSort() ?? { key: 'added', descending: true };
-    /** Current and maximum history step numbers for Back/Forward state. */
     this.step = history.state?.step ?? 0;
     this.lastStep = history.state ? Number(sessionStorage.getItem(LAST_STEP) ?? this.step) : 0;
-    /** Active search query, results, and debounce token counter. */
     this.query = '';
     this.hits = [];
     this.searches = 0;
-    /** ID of the book currently being renamed inline, if any. */
     this.renaming = null;
-    /** Multi-select batch-export state: selected IDs, range anchor, and sidebar display order. */
     this.picked = new Set();
     this.pickedFrom = null;
     this.order = [];
-    /** Active/recent export tasks and shared global status container beneath the toolbar. */
     this.exports = [];
     this.taskLines = h('div.status-lines.task-lines', { role: 'status' });
     this.selectionBar = h('div.selection-bar', { hidden: true });
     document.addEventListener('keydown', (event) => this.selectionKey(event));
-    /** Inline error banner for sidebar-initiated actions. */
     this.notice = h('p.error.sidebar-notice', { hidden: true });
     this.searchField = h('input.search-field', {
       type: 'search',
@@ -134,9 +102,7 @@ class LibraryPage {
     });
     this.bookList = h('div.book-list');
     this.footBar = h('div.library-foot', { role: 'toolbar', 'aria-label': 'Sort' });
-    /** The number of books in the library, displayed at the end of the footer. */
     this.countLabel = h('span.meta');
-    /** Sidebar collapse toggle: top of the sidebar when open, start of the book toolbar when hidden. */
     this.toggleButton = toolButton({ name: 'Hide sidebar', icon: BAR_ICONS.sidebar, onclick: () => this.fold(!this.folded) });
     this.toggle = h('div.tool-group.library-toggle', this.toggleButton);
     this.sidebarSlot = h('div.toggle-slot');
@@ -182,7 +148,6 @@ class LibraryPage {
     }
   }
 
-  /** Applies updated user preferences or watch check results across sidebar and reader. */
   preferencesChanged(preferences) {
     this.preferences = preferences;
     if (this.query) this.search(this.query);
@@ -190,14 +155,12 @@ class LibraryPage {
     this.screen?.preferencesChanged();
   }
 
-  /** Displays or clears (empty string) a sidebar error banner. */
   say(message) {
     this.notice.textContent = message;
     this.notice.hidden = !message;
   }
 
 
-  /** Pushes `place` (`{ book, chapter, fragment, found }`) onto tab history and displays it. */
   navigate(place) {
     const now = history.state;
     const same = (key) => (now?.[key] ?? null) === (place[key] ?? null);
@@ -212,7 +175,6 @@ class LibraryPage {
     this.show(place);
   }
 
-  /** Displays `place` without pushing a new history entry. */
   show(place) {
     if (place?.book != null && !this.state.books.some((book) => book.id === place.book)) {
       place = null;
@@ -225,13 +187,11 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
-  /** Handles `popstate` when navigating Back or Forward in tab history. */
   went(state) {
     this.step = state?.step ?? 0;
     this.show(state);
   }
 
-  /** Saves the current chapter scroll offset onto the active history entry. */
   keepScroll(scroll) {
     history.replaceState({ ...history.state, scroll }, '');
   }
@@ -245,7 +205,6 @@ class LibraryPage {
   }
 
 
-  /** Debounces full-text search across all library chapters. */
   search(query) {
     this.query = query;
     if (this.searchField.value !== query) {
@@ -272,7 +231,6 @@ class LibraryPage {
     }, 150);
   }
 
-  /** Renders chapter search hits grouped by book with highlighted excerpts. */
   searchResults() {
     if (this.hits instanceof Error) {
       return h('p.hint.error', {}, `Couldn't search: ${this.hits.message}`);
@@ -300,8 +258,6 @@ class LibraryPage {
   }
 
 
-  /** Adds an export task banner (replacing any finished banner with the same
-   * name) and returns `task`. */
   tell(task) {
     this.exports = this.exports.filter((told) => told.working || told.name !== task.name);
     this.exports.push(task);
@@ -309,9 +265,6 @@ class LibraryPage {
     return task;
   }
 
-  /** Runs async export `write`, updating `task` with download info or error
-   * state. If `approximate` is provided and a tokenizer download fails, offers
-   * a fallback button to export with the offline approximate counter. */
   async exporting(task, write, approximate = null) {
     this.tell(task);
     try {
@@ -329,7 +282,6 @@ class LibraryPage {
     return task;
   }
 
-  /** Renders the live progress row for an active fetch of `book`, or null. */
   fetchLine(book, named) {
     const refetch = this.state.refetches[book.id];
     const fetch = refetch?.fetch;
@@ -348,7 +300,6 @@ class LibraryPage {
       : statusLine('working', [h('progress', { value: fetch.fraction, max: 1 }), named(book.title, `${doing}: ${fetch.progressText}`), cancel]);
   }
 
-  /** Re-renders the global task area (active fetches plus running/recent exports). */
   refreshTasks() {
     const named = (name, says) => [h('span.task-name', { title: name }, name), h('span.task-says', {}, says)];
     fill(this.taskLines,
@@ -367,20 +318,16 @@ class LibraryPage {
       ]));
   }
 
-  /** Dismisses a completed export status banner. */
   dismiss(task) {
     this.exports = this.exports.filter((told) => told !== task);
     this.refreshTasks();
   }
 
-  /** Opens the Settings dialog on `pane`. */
   openSettings(pane) {
     return openSettings({ pane, sites: sitesOf(this.state.books) });
   }
 
 
-  /** Opens the Export dialog for `book` (without switching the open book) and
-   * exports the chosen formats, or shows a prompt to enable plugins if none are enabled. */
   async export(book) {
     let catalog;
     try {
@@ -410,8 +357,6 @@ class LibraryPage {
     }
   }
 
-  /** Exports `book` using `config` and enabled plugins; when `approximately` is
-   * true, overrides tokenizer options to use the offline approximate estimator. */
   async exportBook(book, config, catalog, approximately = false) {
     await this.exporting(
       { name: book.title, book: book.id, working: `Exporting ${describeExportSelection(config, catalog)}…` },
@@ -429,8 +374,6 @@ class LibraryPage {
   }
 
 
-  /** Toggles selection for book `id`, or extends a contiguous Shift-selection
-   * range from the last anchor (or active book) to `id`. */
   pick(id, { range = false } = {}) {
     const from = this.order.indexOf(this.pickedFrom ?? this.route);
     const to = this.order.indexOf(id);
@@ -446,18 +389,15 @@ class LibraryPage {
     this.rowOf(id)?.focus();
   }
 
-  /** Selects all books in the library. */
   pickAll() {
     this.order.forEach((id) => this.picked.add(id));
     this.refreshSidebar();
   }
 
-  /** Finds the sidebar row element for book `id`. */
   rowOf(id) {
     return this.bookList.querySelector(`.book-row[data-book="${id}"]`);
   }
 
-  /** Global keyboard shortcuts for batch selection (Cmd/Ctrl+A selects all; Escape clears). */
   selectionKey(event) {
     if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) {
       return;
@@ -470,15 +410,12 @@ class LibraryPage {
     }
   }
 
-  /** Clears the multi-book selection. */
   pickNone() {
     this.picked.clear();
     this.pickedFrom = null;
     this.refreshSidebar();
   }
 
-  /** Handles sidebar row clicks: opens the book, or modifies batch selection
-   * with Cmd/Ctrl/Shift. Ignores the second click of a double-click rename. */
   rowClicked(event, book) {
     if (event.detail >= 2) {
       return;
@@ -490,8 +427,6 @@ class LibraryPage {
     }
   }
 
-  /** Handles keyboard navigation on a sidebar row (Enter opens, Space toggles
-   * selection, Up/Down moves focus, Shift+Up/Down extends selection). */
   rowKey(event, book) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (event.key === 'Enter') {
@@ -514,9 +449,6 @@ class LibraryPage {
     }
   }
 
-  /** Exports all selected books in sidebar order as a single `.zip` (or uses
-   * single-book export if only one is selected). Any books that fail remain
-   * selected so the user can retry them. */
   async exportPicked() {
     const books = this.order.filter((id) => this.picked.has(id)).map((id) => this.state.books.find((book) => book.id === id));
     if (books.length === 1) {
@@ -543,7 +475,6 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
-  /** Renders the batch-selection bar above the sidebar footer when books are selected. */
   refreshSelection() {
     const several = this.picked.size;
     this.bookList.classList.toggle('picking', several > 0);
@@ -572,7 +503,6 @@ class LibraryPage {
     await this.reload();
   }
 
-  /** Returns the context menu items for `book`. */
   bookItems(book) {
     const source = sourceOf(book);
     const refetching = this.state.refetches[book.id]?.isWorking;
@@ -604,7 +534,6 @@ class LibraryPage {
     }
   }
 
-  /** Replaces `label` with an inline rename input for `book` (Enter saves, Escape cancels). */
   rename(book, label) {
     if (this.renaming !== null || this.dragging) {
       return;
@@ -643,7 +572,6 @@ class LibraryPage {
     field.select();
   }
 
-  /** Opens the book context menu at the cursor (or anchored to the row for keyboard triggers). */
   openMenu(event, book) {
     event.preventDefault();
     const { left, bottom } = event.currentTarget.getBoundingClientRect();
@@ -684,7 +612,6 @@ class LibraryPage {
     readingTips(this.screen, ready && this.rowOf(this.route), replay);
   }
 
-  /** Renders a sidebar book row (cover, hover Export, metadata, progress, and new-page badge). */
   bookRow(book, groupSite = '') {
     const refetch = this.state.refetches[book.id];
     const fetch = refetch?.isWorking ? refetch.fetch : null;
@@ -771,7 +698,6 @@ class LibraryPage {
     return row;
   }
 
-  /** Groups sorted books by source site, ordered by each site's top-ranked book. */
   groupedBooks() {
     if (this.sort.key === 'manual') {
       const rank = ({ id }) => this.preferences.books[id]?.rank ?? Infinity;
@@ -793,7 +719,6 @@ class LibraryPage {
       books.map((book) => this.bookRow(book, site))));
   }
 
-  /** Re-renders the sidebar toggle, selection bar, and either book list or search hits. */
   refreshSidebar() {
     document.body.classList.toggle('library-folded', this.folded);
     this.toggleButton.title = this.folded ? 'Show sidebar' : 'Hide sidebar';
@@ -839,7 +764,6 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
-  /** Keep the native menu mounted so keyboard selection retains focus. */
   buildFoot() {
     const choices = Object.entries(SORTS).flatMap(([key, sort]) =>
       sort.orders.map(([descending, label]) => ({ key, descending, label })));

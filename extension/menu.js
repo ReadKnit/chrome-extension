@@ -1,11 +1,5 @@
-// Shared context menu for right-clicked items. Only one menu stays open at a
-// time; it closes on clicks outside, Escape, window blur (such as clicking
-// inside the preview iframe), scrolling, or resizing. Arrow Up/Down navigate items.
-
 import { h, fill } from './dom.js';
 
-/** Menu item shape: `{ label, act, disabled, title, destructive }`.
- * Insert `SEPARATOR` between groups of items. */
 export const SEPARATOR = 'separator';
 
 class Menu {
@@ -23,7 +17,6 @@ class Menu {
     return !this.element.hidden;
   }
 
-  /** Opens the menu with `items` and accessible label `name` at `(x, y)`. */
   open(items, { name = 'Menu', x = 0, y = 0 } = {}) {
     this.close();
     this.element.setAttribute('aria-label', name);
@@ -65,5 +58,4 @@ class Menu {
   }
 }
 
-/** Shared page context menu instance. */
 export const menu = new Menu();

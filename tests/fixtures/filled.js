@@ -1,5 +1,3 @@
-// Writes the page's text a moment after it has loaded, from what it asks the
-// site for, and its last paragraph a moment after that.
 setTimeout(async () => {
   const article = document.getElementById('content');
   const { paragraphs } = await (await fetch('filled.json')).json();

@@ -1,19 +1,5 @@
-// Sandboxed iframe page (`manifest.json` `sandbox`) hosted by `plugin-host.js`.
-// Runs on an opaque origin with a strict CSP allowing script evaluation inside
-// blob Web Workers but blocking network requests, extension APIs, and storage.
-// Each `describe` or `render` call runs in a fresh Web Worker with a hard
-// timeout so hung plugins can never stall the extension.
-//
-// Plugins follow the `ReadKnitPlugin` contract (`render(document, capabilities,
-// output)`), receiving the book document, approved assets as data, and an
-// output collector whose files are sent back to the engine.
-
-/** Execution timeouts in milliseconds for `describe` and `render`. */
 const TIME = { describe: 5_000, render: 60_000 };
 
-/** Worker entry point serialized into a blob script. Evaluates plugins and
- * shared `readknit/*` modules inside a CommonJS wrapper `(module, exports,
- * require)`, and exposes `readknit-chrome` during `render`. */
 function runner() {
   let library = {};
   const modules = new Map();
@@ -68,7 +54,6 @@ function runner() {
 
 const script = URL.createObjectURL(new Blob([`(${runner})()`], { type: 'text/javascript' }));
 
-/** Runs a single `describe` or `render` request in an isolated worker with timeout. */
 function answer({ ask, source, document, assets, extension, library }) {
   const worker = new Worker(script);
   return new Promise((resolve) => {

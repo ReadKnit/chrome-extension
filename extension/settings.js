@@ -10,11 +10,8 @@ import { engine } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
 import { PLUGINS_REPOSITORY, PLUGINS_UPDATE, providedPlugins } from './plugin-repository.js';
 
-/** Tooltip for the Settings toolbar button. */
 export const SETTINGS_TITLE = 'Settings: content updates, MCP library sharing, and export plugins';
 
-/** Pending update for ReadKnit's built-in plugins, if any. While an update is
- * available, Settings buttons show a badge and mention the new version. */
 let available = null;
 function mark(button) {
   button.classList.toggle('marked', Boolean(available));
@@ -31,19 +28,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-/** Registers a Settings button to display an update badge whenever a built-in
- * plugin update is available. */
 export function markingUpdates(button) {
   button.dataset.opens = 'settings';
   mark(button);
   return button;
 }
 
-/** Formats a Unix timestamp (seconds) for display (for example, "Dec 8, 2026, 11:00 PM"). */
 const when = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Builds a numeric + unit (hours/days) interval input; `value()` returns total
- * hours or throws a validation error. */
 function intervalField(hours, name) {
   const inDays = !hours || hours % 24 === 0;
   const amount = h('input.interval-amount', {
@@ -70,7 +62,6 @@ function intervalField(hours, name) {
 }
 
 
-/** Builds an editable domain list (used for muted sources). */
 function siteList(sites, { addLabel, removeLabel, suggestions }) {
   const list = h('ul.site-list');
   const field = h('input', { placeholder: 'example.com', list: suggestions.id, 'aria-label': addLabel });
@@ -106,7 +97,6 @@ function siteList(sites, { addLabel, removeLabel, suggestions }) {
   };
 }
 
-/** Builds the per-site CSS editor; `css()` validates entries and returns `{ [site]: css }`. */
 function siteStyles(css, suggestions) {
   const entries = h('div.site-styles');
   const add = (site = '', text = '') => {
@@ -147,8 +137,6 @@ function siteStyles(css, suggestions) {
 }
 
 
-/** Builds the confirmed reset actions under Content Updates (Reset All Settings,
- * Delete All Content, Reset Everything), reloading the page on completion. */
 function advanced() {
   const message = h('p.error', { hidden: true });
   const action = (label, { asks, does, destructive = false }) => {
@@ -270,12 +258,8 @@ async function mcpPane() {
     status, assistant);
 }
 
-/** Display labels for plugin asset dependency types. */
 const KINDS = { media: 'Media', json: 'JSON data', text: 'Text' };
 
-/** Prompts the user inside `slot` to review and approve a plugin's declared
- * asset downloads (entering or choosing URLs where required). Resolves with
- * `{ [assetId]: url }` on approval, or null when canceled. */
 function approve(slot, metadata, dependencies) {
   return new Promise((resolve) => {
     const fields = dependencies.map((dependency) => {
@@ -331,9 +315,6 @@ function approve(slot, metadata, dependencies) {
   });
 }
 
-/** Builds the Plugins tab: built-in plugin update status, built-in and
- * user-added plugin list, toggle/remove controls, and local `.js` import with
- * dependency approval. Changes apply immediately. */
 function pluginsPane() {
   const list = h('ul.plugin-list');
   const approval = h('div.plugin-approval', { hidden: true });
@@ -380,7 +361,6 @@ function pluginsPane() {
       }, 'Remove'));
   };
   const addButton = h('button', { type: 'button', onclick: () => fileInput.click() }, 'Add Plugin…');
-  /** Validates, prompts approval for, and installs each selected `.js` plugin file. */
   const add = async (files) => {
     addButton.disabled = true;
     const said = [];
@@ -489,7 +469,6 @@ function pluginsPane() {
     status);
 }
 
-/** Builds the Debugging tab (shown only on unpacked development builds; changes save immediately). */
 function debuggingPane() {
   const kept = courtesy();
   const toggle = (name, label) => {
@@ -511,9 +490,6 @@ function debuggingPane() {
     h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and fetching stops for any site that returns five consecutive 403 or 429 responses.'));
 }
 
-/** Opens the Settings modal on `pane` (`"sources"`, `"mcp"`, `"plugins"`, or
- * `"debugging"` on unpacked builds). Suggests `sites` for domain inputs and
- * resolves to true if saved. */
 export async function openSettings({ pane = 'sources', sites = [] } = {}) {
   if (available && pane === 'sources') {
     pane = 'plugins';
@@ -605,7 +581,6 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
 }
 
 
-/** Opens the Details modal to edit `book`'s title and author; resolves to true if saved. */
 export async function editBookDetails(book) {
   const titleField = h('input', { value: book.title, 'aria-label': 'Title' });
   const authorField = h('input', { value: book.author, 'aria-label': 'Author' });
@@ -640,7 +615,6 @@ export async function editBookDetails(book) {
   return shown;
 }
 
-/** Opens the Custom CSS modal for `book` (overrides site CSS in previews and styled exports). */
 export async function editBookCss(book) {
   const { books, sources } = await readPreferences();
   const site = siteOf(book);
@@ -667,8 +641,6 @@ export async function editBookCss(book) {
   return show();
 }
 
-/** Opens the Watch for New Pages modal for `book` (default, custom interval,
- * or never) with last-check status and a manual Check Now button. */
 export async function editBookWatch(book) {
   let preferences = await readPreferences();
   const site = siteOf(book);

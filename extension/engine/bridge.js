@@ -1,20 +1,9 @@
-// Main-thread bridge for an engine Web Worker. Dispatches engine method calls
-// and fulfills synchronous callbacks from the worker (page/file downloads and
-// sandboxed plugin renders) over `SharedArrayBuffer` (`control` + `data`),
-// which requires the cross-origin isolation headers set in `manifest.json`.
-
-/** `control` slot holding the worker's wait/completion state. */
 export const STATE = 0;
-/** `control` slot holding the response byte length in `data`. */
 export const LENGTH = 1;
 export const WAITING = 0;
 const DONE = 1;
 export const FAILED = 2;
 
-/** Serializes plugin output (`[[path, data]]`, where `data` is a string,
- * `Uint8Array`, or nested `[[zipEntryPath, data]]`) into a length-prefixed
- * binary buffer: 4-byte JSON header length, UTF-8 JSON header, then 4-byte
- * length + raw bytes for each file in order. */
 function encodeWrites(written) {
   const bytes = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data));
   const header = [];
@@ -42,8 +31,6 @@ function encodeWrites(written) {
   return out;
 }
 
-/** Decodes a buffer produced by `encodeWrites` back into
- * `[[path, Uint8Array | [[zipEntryPath, Uint8Array]]]]`. */
 export function decodeWrites(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const length = view.getUint32(0);
@@ -58,21 +45,8 @@ export function decodeWrites(bytes) {
   return header.map(([path, zipped]) => [path, zipped === null ? next() : zipped.map((name) => [name, next()])]);
 }
 
-/** Maximum response payload supported across the shared buffer (1 GiB). */
 const MAX_ANSWER = 1 << 30;
 
-/** Web Worker wrapper for the WebAssembly engine. `call()` resolves with the
- * method result or rejects with an Error carrying a `code`.
- *
- * Calls that fetch resources accept a `loader` and optional `observer`:
- * - `page(url)` / `file(url)`: resolve to HTML text or file bytes; reject with
- *   an Error carrying `code` or HTTP `status` and optional `retryAfter` seconds.
- * - `willDownload(urls)`: hints upcoming URLs to prefetch in parallel.
- * - `hold(site, seconds)`: pauses or drops queued requests for a rate-limited origin.
- * - `courtesy`: crawler-courtesy flags for this call.
- *
- * Export calls also invoke `loader.render(plugin, document, assets)` to run a
- * plugin in the sandbox and return its written files. */
 export class Engine {
   constructor() {
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -84,8 +58,6 @@ export class Engine {
     this.worker.onmessage = ({ data: message }) => this.received(message);
   }
 
-  /** Terminates the worker immediately and rejects all pending calls with
-   * `reason`. A terminated worker cannot accept further calls. */
   stop(reason) {
     this.worker.terminate();
     for (const { reject, loader } of this.calls.values()) {
@@ -129,8 +101,6 @@ export class Engine {
     }
   }
 
-  /** Fulfills a synchronous callback from the worker (page fetch, file fetch,
-   * or sandboxed plugin render) and wakes the worker via `Atomics.notify`. */
   async load(loader, { kind, url, plugin, document, assets }) {
     const asked = kind === 'render' ? `output from the ${plugin} plugin` : url;
     let answer;

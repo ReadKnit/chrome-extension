@@ -1,11 +1,3 @@
-// Example AsciiDoc export plugin for ReadKnit. Writes one `.adoc` file per
-// section (compatible with Asciidoctor and Antora), an `index.adoc` table of
-// contents, prev/next cross-links, and sibling image assets.
-//
-// Plugins export `{ metadata, render }` via `module.exports`. The format is
-// documented at https://github.com/ReadKnit/js-plugins. Shared helpers are
-// `require("readknit/<module>")`.
-
 "use strict";
 
 const { Links, lines, missingPage, published, sectionsInOrder, slug, sourceHost, splitWhitespace, trim, trimEnd } =
@@ -22,8 +14,6 @@ const metadata = {
 
 const INDEX = "index.adoc";
 
-/** Escapes `text` for literal AsciiDoc output using character references for
- * inline markup, double hyphens (`--`), and line-leading block/list/comment markers. */
 function asciidoc(text, lineStart = false) {
   const chars = [...text];
   let numbered = 0;
@@ -42,8 +32,6 @@ function asciidoc(text, lineStart = false) {
     .join("");
 }
 
-/** Returns a delimiter of at least `least` copies of `mark`, lengthened if
- * needed so no line inside `text` closes the block prematurely. */
 function fence(text, mark, least) {
   let fence = mark.repeat(least);
   const trimmed = lines(text).map(trimEnd);
@@ -53,8 +41,6 @@ function fence(text, mark, least) {
   return fence;
 }
 
-/** Wraps `address` for literal parsing inside an AsciiDoc `link:` macro,
- * using `pass:[...]` when `address` itself contains `++`. */
 const linkTarget = (address) => (address.includes("++") ? `pass:[${address.replaceAll("]", "\\]")}]` : `++${address}++`);
 
 const STYLES = {
@@ -66,10 +52,8 @@ const STYLES = {
   keyboard: (content) => `[.kbd]##${content}##`,
 };
 
-/** Creates a block renderer for a section using `localize(href)` for cross-links. */
 function blocksWriter(localize) {
 
-  /** Renders inline nodes, resetting line-start escaping after line breaks. */
   function inlines(content, within) {
     let lineStart = true;
     let out = "";
@@ -80,7 +64,6 @@ function blocksWriter(localize) {
     return out;
   }
 
-  /** Renders nested inline content inside a style or link span. */
   const inner = (content, within) => content.map((inline) => write(inline, within, false)).join("");
 
   function write(inline, within, lineStart) {
@@ -129,7 +112,6 @@ function blocksWriter(localize) {
     throw new TypeError(`Unknown inline type: ${inline.type}`);
   }
 
-  /** Renders `blocks` nested inside `lists` enclosing list levels. */
   const blocks = (blocks, lists) => blocks.map((block) => writeBlock(block, lists));
 
   function writeBlock(block, lists) {
@@ -188,8 +170,6 @@ function blocksWriter(localize) {
     throw new TypeError(`Unknown block type: ${block.type}`);
   }
 
-  /** Renders a list item, keeping its leading paragraph inline with the list
-   * marker and attaching any subsequent blocks via `+` continuations. */
   function listItem(item, ordered, depth) {
     let lead = "";
     let rest = item;
@@ -208,8 +188,6 @@ function blocksWriter(localize) {
   return (section) => blocks(section.blocks, 0);
 }
 
-/** Renders one section `.adoc` file with title, attribution, content, and
- * prev/contents/next navigation links. */
 function sectionFile(document, sections, paths, links, at) {
   const section = sections[at];
   const path = paths[at];
@@ -243,7 +221,6 @@ function sectionFile(document, sections, paths, links, at) {
   return `${out}'''\n\n${around.join(" · ")}\n`;
 }
 
-/** Renders `index.adoc` with document metadata and nested section links. */
 function indexFile(document, paths) {
   const { title, author, description } = document.details;
   let out = `= ${asciidoc(title, true)}\n\n`;

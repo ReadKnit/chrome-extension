@@ -1,5 +1,3 @@
-// Preview-only enhancements. Keep source nodes intact wherever they carry
-// chapter anchors, links, search results or read-aloud state.
 import hljs from './reader-assets/highlight.min.js';
 import temml from './reader-assets/temml.mjs';
 

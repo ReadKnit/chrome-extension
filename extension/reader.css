@@ -1,4 +1,3 @@
-/* Interactive layer over the EPUB chapter styles, before book CSS and Reading Tools. */
 :root {
   --rk-accent: light-dark(#394bb2, #b1bcff);
   --rk-line: color-mix(in srgb, currentColor 15%, transparent);

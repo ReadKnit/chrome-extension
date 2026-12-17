@@ -1,6 +1,3 @@
-/* Light and dark extension page styles. Follows system appearance, uses
-   indigo for selections and primary actions, and serif typography for book titles. */
-
 :root {
   color-scheme: light dark;
   --text: #1b1c22;

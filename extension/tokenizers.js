@@ -1,14 +1,3 @@
-// Runtime tokenizer management for plugin `tokenizer` options (such as
-// Embedding Chunks), cached locally in OPFS.
-//
-// Vocabulary files (`.tiktoken` and Hugging Face `tokenizer.json`) are never
-// bundled in the extension; they are downloaded on demand or imported from
-// local files. Every tokenizer is validated through the built-in `chunks`
-// plugin (`TokenizerStore`'s `check`) before caching in `tokenizers/` inside
-// OPFS. `PRESETS` and `resolveSpec` define curated presets and download URLs.
-
-/** Error code thrown when a tokenizer download fails, signaling the UI to
- * offer the offline approximate estimator as a fallback. */
 export const NOT_DOWNLOADED = 'tokenizer_not_downloaded';
 export const OPFS_DIR = 'tokenizers';
 const INDEX_FILE = 'index.json';
@@ -18,11 +7,6 @@ const OPENAI_HOST = 'openaipublic.blob.core.windows.net';
 const HF_HOST = 'huggingface.co';
 const JSDELIVR_HOST = 'cdn.jsdelivr.net';
 
-/** CORS-enabled primary and fallback mirrors for OpenAI `.tiktoken`
- * encodings. `openaipublic.blob.core.windows.net` omits CORS/CORP headers
- * and fails on many networks and on COEP-isolated pages. Hugging Face and
- * jsDelivr serve the exact `.tiktoken` files with
- * `Access-Control-Allow-Origin: *`. */
 const TIKTOKEN_MIRRORS = {
   cl100k_base: [
     `https://${HF_HOST}/microsoft/Phi-3-small-8k-instruct/resolve/main/cl100k_base.tiktoken`,
@@ -50,7 +34,6 @@ function candidateUrlsFor(resolved) {
   return urls;
 }
 
-/** Built-in presets offered in Export, with the offline estimate first. */
 const PRESETS = [
   {
     id: 'heuristic',
@@ -136,8 +119,6 @@ function detectFormatFromBytes(bytes, hint = '') {
   return 'tiktoken';
 }
 
-/** Derives a display name from a tokenizer download URL (`org/model` for
- * Hugging Face URLs, parent directory for `tokenizer.json`, else filename stem). */
 function nameOfUrl(url) {
   const path = url.split(/[?#]/)[0];
   const segments = (path.split('://')[1] ?? path).split('/').slice(1).filter(Boolean);
@@ -151,7 +132,6 @@ function nameOfUrl(url) {
   return segments.length ? stem(segments.at(-1)) : 'custom';
 }
 
-/** Computes the 64-bit FNV-1a hex digest of UTF-8 `text`. */
 function fnv1aHex(text) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(text)) {
@@ -160,8 +140,6 @@ function fnv1aHex(text) {
   return hash.toString(16).padStart(16, '0');
 }
 
-/** Resolves a tokenizer specifier (preset ID, Hugging Face `org/model`, or
- * HTTP(S) URL) to either `{ kind: 'heuristic' }` or remote download metadata. */
 function resolveSpec(spec) {
   const trimmed = String(spec ?? '').trim();
   if (!trimmed || trimmed.toLowerCase() === 'heuristic') {
@@ -207,7 +185,6 @@ async function opfsTokenizersDir() {
   return root.getDirectoryHandle(OPFS_DIR, { create: true });
 }
 
-/** Returns the byte size of `filename` in `dir`, or null if absent. */
 async function opfsSize(dir, filename) {
   try {
     return (await (await dir.getFileHandle(filename)).getFile()).size;
@@ -255,15 +232,11 @@ async function writeIndex(dir, index) {
   await writeOpfsBytes(dir, INDEX_FILE, bytes);
 }
 
-/** Manages OPFS-cached tokenizers in the offscreen document. Calls
- * `check({ name, format, bytes })` before caching to verify validity. */
 export class TokenizerStore {
   constructor(check) {
     this.check = check;
   }
 
-  /** Lists the curated presets and any custom downloaded or imported
-   * tokenizers in OPFS, each marked with `cached` and `cached_bytes`. */
   async list() {
     const dir = await opfsTokenizersDir();
     const index = await readIndex(dir);
@@ -309,9 +282,6 @@ export class TokenizerStore {
     return listed;
   }
 
-  /** Ensures that `spec` is downloaded and cached in OPFS. Returns
-   * `{ name, format, bytes }`, or `null` for the built-in `heuristic`
-   * tokenizer, which needs no download. */
   async ensure(spec) {
     const trimmed = String(spec ?? '').trim();
     if (!trimmed || trimmed.toLowerCase() === 'heuristic') {
@@ -407,7 +377,6 @@ export class TokenizerStore {
     return { name: resolved.name, format, bytes };
   }
 
-  /** Imports a user-picked `.tiktoken` or `tokenizer.json` file's UTF-8 text into OPFS. */
   async importText({ filename, text }) {
     const rawName = String(filename || 'custom').replace(/\.(tiktoken|json)$/i, '').trim() || 'custom';
     const id = `local:${rawName}`;
@@ -438,7 +407,6 @@ export class TokenizerStore {
     return { id, label: index[id].label, format, size_bytes: bytes.byteLength, cached: true };
   }
 
-  /** Removes a cached tokenizer from OPFS. */
   async remove(id) {
     if (!id || id === 'heuristic') return;
     const dir = await opfsTokenizersDir();

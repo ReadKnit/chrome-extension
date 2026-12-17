@@ -1,9 +1,4 @@
 #!/bin/bash
-# Creates a separate development copy of the extension in dist/side-by-side/
-# named "ReadKnit (<branch>)". Loading it unpacked in chrome://extensions lets
-# you test development changes alongside your regular ReadKnit installation
-# with an isolated extension ID, library, and settings. Re-run after changes
-# and reload the extension in chrome://extensions.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

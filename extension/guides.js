@@ -1,5 +1,3 @@
-// First-use help lives in the layout of the controls it explains. There is no
-// backdrop, focus trap, viewport positioning or sequence of steps to complete.
 import { h } from './dom.js';
 import { ICONS } from './icons.js';
 

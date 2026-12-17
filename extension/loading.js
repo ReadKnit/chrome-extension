@@ -1,18 +1,8 @@
-// Fetches pages, images, feeds, and sitemaps for the engine using extension
-// host permissions with `credentials: 'include'` so signed-in pages load as
-// the user sees them without opening any tabs or windows. HTML responses are
-// rendered in a hidden frame (`rendering.js`) so site scripts run before
-// capture; non-HTML resources are returned as received.
-
 import { rendered } from './rendering.js';
 import { courtesy } from './debugging.js';
 
-/** Per-request network timeout in milliseconds. */
 const TIMEOUT = 60_000;
 
-/** `localStorage` key for the global concurrent download limit (including page
- * rendering) shared across all active fetches. Defaults to 6 (matching standard
- * per-origin browser concurrency) until customized in New Book. */
 const SIDE_BY_SIDE = 'downloadsAtATime';
 export const DOWNLOADS_AT_A_TIME = { least: 1, most: 12, unset: 6 };
 
@@ -26,13 +16,9 @@ export function setDownloadsAtATime(number) {
   localStorage.setItem(SIDE_BY_SIDE, String(number));
 }
 
-/** Active loader queues (`{ waiting, stopped, held }`) with prefetched URLs
- * waiting to start. Served round-robin so concurrent fetches progress fairly.
- * `held` maps rate-limited origins to the timestamp when requests may resume. */
 const queues = new Set();
 let running = 0;
 
-/** Dispatches queued downloads up to the `downloadsAtATime()` limit. */
 function next() {
   while (running < downloadsAtATime()) {
     const [queue] = queues;
@@ -60,7 +46,6 @@ function next() {
 
 const failure = (message, details) => Object.assign(new Error(message), details);
 
-/** Returns the origin of `url` (used as the site key for rate-limit holds). */
 function siteOf(url) {
   try {
     return new URL(url).origin;
@@ -69,8 +54,6 @@ function siteOf(url) {
   }
 }
 
-/** Parses a `Retry-After` header (delta seconds or HTTP date) into seconds to
- * wait, or returns undefined if absent or invalid. */
 function retryAfter(response) {
   const asked = response.headers.get('retry-after');
   if (asked === null) {
@@ -80,8 +63,6 @@ function retryAfter(response) {
   return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined;
 }
 
-/** Fetches `url` with cookies and timeout. Throws a failure tagged with either
- * a transient error code or the HTTP `status` and parsed `retryAfter` delay. */
 async function request(url, stopped) {
   let response;
   try {
@@ -99,8 +80,6 @@ async function request(url, stopped) {
 
 const isPage = (response) => /^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get('content-type') ?? '');
 
-/** Downloads `url`, rendering HTML responses in a hidden frame (`rendering.js`)
- * and returning the raw `Response` for all other content types. */
 async function download(url, stopped) {
   const response = await request(url, stopped);
   if (!isPage(response)) {
@@ -109,21 +88,12 @@ async function download(url, stopped) {
   return { html: await rendered(response.url, await response.text(), stopped) };
 }
 
-/** Creates a loader scoped to a single engine call:
- * - URLs announced via `willDownload` prefetch through the shared concurrency pool.
- * - Unannounced URLs are fetched on demand when requested by the engine.
- * - `abort()` cancels in-flight downloads and drops queued ones when the call stops.
- * - `hold(site, seconds)` pauses queued requests for `site` for `seconds`, or
- *   drops them when `seconds` is null (after repeated refusals).
- * - `courtesy` exposes the active crawler-courtesy settings. */
 export function loaderFor() {
   const started = new Map();
   const stopping = new AbortController();
   const stopped = stopping.signal;
   const queue = { waiting: [], stopped, held: new Map() };
 
-  /** Consumes a prefetched promise for `url`, or fetches it now. Each entry is
-   * consumed once so retries issue a fresh request. */
   const downloaded = (url) => {
     const answer = started.get(url);
     started.delete(url);

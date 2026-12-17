@@ -1,8 +1,4 @@
 #!/bin/bash
-# Packages extension/ (with the installed WebAssembly engine and built-in
-# plugins) into dist/readknit-<version>.zip for the Chrome Web Store, using the
-# version from manifest.json. Also bundles LICENSE and the engine's
-# THIRD-PARTY-LICENSES.md.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

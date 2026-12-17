@@ -1,13 +1,3 @@
-// Toolbar popup: New Book for the active tab. Builds a book from the current
-// page and any linked pages the user selects. Discovers candidate page lists
-// from the rendered tab, lets the user check/uncheck, drag-reorder, or insert
-// extra links (pasted or picked on the page), and kicks off background fetches.
-//
-// Because the engine runs in an offscreen document, closing the popup does not
-// interrupt active fetches or link picking; reopening restores state. Active
-// and recently finished fetches are listed at the bottom across all tabs. When
-// opened directly as `popup.html?tab=ID`, targets that specific tab.
-
 import { DOWNLOADS_AT_A_TIME, downloadsAtATime, setDownloadsAtATime } from './loading.js';
 import { h, fill, count, info } from './dom.js';
 import { captureTips, grip } from './guides.js';
@@ -24,7 +14,6 @@ const SOURCE_NAMES = {
 let tab = null;
 let session = null;
 
-/** Sends `command` to the engine and refreshes the popup immediately. */
 const ask = async (command, details = {}) => {
   const answer = await engine(command, { tabId: tab.id, ...details });
   if (command !== 'session') {
@@ -33,7 +22,6 @@ const ask = async (command, details = {}) => {
   return answer;
 };
 
-/** Captures the active tab's current HTML, returning null on restricted browser pages. */
 async function pageInTab() {
   try {
     const [{ result }] = await chrome.scripting.executeScript({
@@ -51,8 +39,6 @@ async function refresh() {
   render();
 }
 
-/** Opens the library tab (focusing an existing library tab when no `book` ID
- * is specified) and closes the popup. */
 async function openLibrary(book) {
   const url = chrome.runtime.getURL(`library.html${book ? `?book=${book}` : ''}`);
   const library = chrome.runtime.getURL('library.html');
@@ -65,7 +51,6 @@ async function openLibrary(book) {
   window.close();
 }
 
-/** Injects `picker.js`, activates Pick in Page on the active tab, and closes the popup. */
 async function pickInPage() {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['picker.js'] });
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__readknitSetPicking(true) });
@@ -73,7 +58,6 @@ async function pickInPage() {
 }
 
 const view = h('div.popup-body');
-/** Renders the header card summarizing the active page (monogram tile, title, URL). */
 function pageCard(page) {
   const name = page.title || new URL(page.url).host;
   return h('div.page-card',
@@ -81,11 +65,9 @@ function pageCard(page) {
     h('div.page-line', { title: page.url }, h('strong', {}, name), h('span.meta', {}, page.url)));
 }
 
-/** Entry ID currently being dragged (defers re-renders until drag finishes). */
 let dragged = null;
 let drawAfterDrag = false;
 
-/** Returns true if the pointer is in the lower half of `row` (drop below). */
 const isBelow = (event, row) => event.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
 
 const dropMarks = (row, below = null) => {
@@ -93,10 +75,8 @@ const dropMarks = (row, below = null) => {
   row.classList.toggle('drop-below', below === true);
 };
 
-/** True while a newly started fetch still needs to be scrolled into view. */
 let showFetch = false;
 
-/** Input for pasting URLs in the inline insert row. Persists across redraws. */
 const links = h('textarea.links', {
   rows: 1, placeholder: 'Paste one or more URLs', spellcheck: false, 'aria-label': 'Page URLs to add',
   onkeydown: (event) => {
@@ -109,10 +89,8 @@ const links = h('textarea.links', {
     }
   },
 });
-/** Tracks the current insert target (`id` and `below`) so we reset input when it moves. */
 let addingAt = '';
 
-/** Inline row inserted above or below an entry for pasting or picking extra links. */
 const addingRow = (depth) => h('div.adding', { style: { marginLeft: `${depth * 16}px` } },
   links,
   h('button.small.primary', { onclick: () => ask('addLinks', { text: links.value }) }, 'Add'),
@@ -293,7 +271,6 @@ function render() {
 
 const fetches = () => (session.fetches.length ? h('section.fetches', h('h2', {}, 'Fetches'), session.fetches.map(fetchItem)) : null);
 
-/** Renders a single active or recently finished fetch card. */
 function fetchItem(fetch) {
   const busy = fetch.state === 'fetching';
   return h('div.fetch-item', { 'data-fetch': fetch.id },

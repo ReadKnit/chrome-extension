@@ -1,33 +1,17 @@
-// Captures script-rendered HTML by loading pages inside hidden sandboxed
-// iframes in the offscreen engine document (with the user's cookies; response
-// headers are relaxed for these frames by `background.js`). `rendered-page.js`
-// signals load and DOM/resource activity; once quiet, it returns the rendered
-// HTML, falling back to raw server HTML on timeout.
-//
-// Timeouts run in `clock.js` (a Web Worker) so Chrome's hidden-page timer
-// throttling never slows page captures.
-
-/** Maximum overall time allowed for a page to load and settle (ms). */
 const TIMEOUT = 45_000;
-/** Timeouts for initial load and post-load settling after `rendered-page.js` starts (ms). */
 const LOAD = 15_000;
 const SETTLE = 20_000;
-/** Idle period without DOM mutations or resource fetches required to consider a page settled (ms). */
 const QUIET = 800;
 
-/** Frame-name prefix used by `rendered-page.js` to identify offscreen reader frames. */
 const FRAME_PREFIX = 'readknit-render-';
 
 let frames = 0;
-/** Active reader frames keyed by frame name. */
 const loading = new Map();
 
 let clock = null;
 let timers = 0;
-/** Pending timer callbacks keyed by numeric timer ID. */
 const ringing = new Map();
 
-/** Runs `ring` after `ms` milliseconds via `clock.js`; returns a cancel function. */
 function after(ms, ring) {
   clock ??= Object.assign(new Worker(new URL('./clock.js', import.meta.url)), {
     onmessage: ({ data: id }) => {
@@ -64,9 +48,6 @@ function received(event) {
   }
 }
 
-/** Renders `url` inside a hidden iframe and resolves with the post-script HTML.
- * Falls back to `html` (the raw server response) on timeout, and cleans up
- * immediately if `stopped` aborts. */
 export function rendered(url, html, stopped) {
   if (frames === 0) {
     window.addEventListener('message', received);
@@ -80,14 +61,12 @@ export function rendered(url, html, stopped) {
     Object.assign(element.style, {
       position: 'absolute', left: '-20000px', top: '0', width: '1280px', height: '2000px', border: '0',
     });
-    /** Cancel callbacks for active timers. */
     const waits = { all: null, load: null, settle: null, quiet: null };
     const wait = (which, ms, then) => {
       waits[which]?.();
       waits[which] = after(ms, then);
     };
     let asked = false;
-    /** Requests the serialized DOM from the iframe once. */
     const ask = () => {
       if (!asked) {
         asked = true;

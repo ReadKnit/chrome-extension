@@ -1,10 +1,3 @@
-// Parity tests for built-in export plugins (`extension/plugins/<id>.js`).
-// Verifies that each JS plugin produces byte-for-byte identical output to its
-// counterpart Rust exporter across all engine fixtures (`rknit/fixtures`) and
-// tokenizer formats, matching recorded digests in `fixtures/plugin-exports.json`.
-// Runs plugins under the same CommonJS sandbox loader as `sandbox.js` against
-// the extension's WebAssembly engine, and also exercises `examples/asciidoc.js`.
-
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -18,7 +11,6 @@ initSync({ module: readFileSync(new URL('../extension/engine/generated/rknit_was
 
 const fixtures = new URL('../../rknit/fixtures/', import.meta.url);
 const plugins = new URL('../extension/plugins/', import.meta.url);
-/** Built-in format IDs listed in `extension/plugins/index.json`. */
 const FORMATS = JSON.parse(readFileSync(new URL('index.json', plugins), 'utf8')).plugins;
 
 const HANDBOOK = 'https://handbook.example/book/';
@@ -33,23 +25,17 @@ const CHAPTERS = [
   'ch15-02-merging.html',
 ];
 
-/** Converts a URL to its fixture filename (matching `fixtures/test_sites.rs`). */
 const savedName = (url) => url.replace('://', '_').replace(/[.\-/]/g, '_');
 
-/** Creates an Error tagged with an engine failure code. */
 const failure = (reason, code) => Object.assign(new Error(reason), { code });
 
-/** Fetch observer that ignores individual download failures and continues. */
 const observer = () => ({ didDownload() {}, didFail: () => true, willDownloadPages() {}, willDownloadImages() {} });
 
-/** Fetches `urls` via `loader` and stores them in `library`; returns the document ID. */
 function stored(library, loader, title, publisher, urls) {
   const document = readPages({ urls: urls.map((url) => ({ url })) }, loader, observer());
   return library.store(document, { details: { title, publisher }, source: '{}' });
 }
 
-/** Runs `plugin` against document `id` with a pinned timestamp/date (for
- * deterministic output digests) and returns a synchronous engine adapter. */
 async function sandboxed(library, id, plugin) {
   const document = library.document(id);
   const written = [];
@@ -72,14 +58,10 @@ async function sandboxed(library, id, plugin) {
   };
 }
 
-/** Returns true if `format` can render document `id` in Node (EPUB transcodes
- * WebP via Chrome's `createImageBitmap`, which is tested in `extension.test.mjs`). */
 const writtenInNode = (library, format, id) => format !== 'epub' || !library.document(id).assets.some(({ mime_type }) => mime_type === 'WEBP');
 
 const storedHandbook = (library) => stored(library, savedSites(), 'The Tally Handbook', 'handbook.example', CHAPTERS.map((chapter) => HANDBOOK + chapter));
 
-/** Evaluates plugin `source` under the same `(module, exports, require)`
- * wrapper as `sandbox.js`, supplying `readknit/*` modules and `readknit-chrome`. */
 function loaded(source, extension) {
   const module = { exports: {} };
   const require = (name) => (name === 'readknit-chrome' && extension ? extension : libraryModule(name));
@@ -99,7 +81,6 @@ function libraryModule(name) {
   return libraryModules.get(file);
 }
 
-/** Extracts all file entries from a ZIP buffer (inflating deflated entries). */
 function zipEntries(bytes) {
   const files = {};
   const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -120,9 +101,6 @@ function zipEntries(bytes) {
   return files;
 }
 
-/** Recorded SHA-256 digests of Rust exporter outputs (`fixtures/plugin-exports.json`),
- * keyed by test case name. Run with `READKNIT_UPDATE_EXPORTS=1` to refresh
- * digests after intentional format changes. */
 const KEPT = new URL('fixtures/plugin-exports.json', import.meta.url);
 const updating = Boolean(process.env.READKNIT_UPDATE_EXPORTS);
 const kept = updating ? {} : JSON.parse(readFileSync(KEPT, 'utf8'));
@@ -132,7 +110,6 @@ after(() => {
   }
 });
 
-/** Computes truncated SHA-256 digests for a file (or recursively for ZIP entries). */
 function digests(path, data) {
   if (data[0] !== 0x50 || data[1] !== 0x4b) {
     return [[path, createHash('sha256').update(data).digest('hex').slice(0, 20)]];
@@ -140,7 +117,6 @@ function digests(path, data) {
   return Object.entries(zipEntries(data)).flatMap(([name, file]) => digests(path ? `${path} > ${name}` : name, file));
 }
 
-/** Asserts that `{ filename, bytes }` matches the recorded digest entry `name`. */
 function assertKept(name, { filename, bytes }) {
   const data = Buffer.from(bytes);
   const zipped = data[0] === 0x50 && data[1] === 0x4b;
@@ -159,14 +135,12 @@ function assertKept(name, { filename, bytes }) {
 
 const json = (value) => new TextEncoder().encode(JSON.stringify(value));
 
-/** Minimal WordPiece `tokenizer.json` fixture for Embedding Chunks tests. */
 const WORD_PIECE = json({
   normalizer: { type: 'BertNormalizer', lowercase: true },
   pre_tokenizer: { type: 'BertPreTokenizer' },
   model: { type: 'WordPiece', vocab: { '[UNK]': 0, tally: 1, tallies: 2, borrow: 3, window: 4 } },
 });
 
-/** Tokenizer fixtures covering WordPiece, BPE, and Unigram `tokenizer.json` models. */
 const TOKENIZERS = {
   'a WordPiece tokenizer': WORD_PIECE,
   'a BPE tokenizer': json({
@@ -179,7 +153,6 @@ const TOKENIZERS = {
   }),
 };
 
-/** Loader serving saved engine fixture sites and special markup/Unicode test pages. */
 function savedSites() {
   const folders = ['handbook', 'tutorials', 'formulas'].map((folder) => new URL(`${folder}/`, fixtures));
   const pages = {
@@ -199,7 +172,6 @@ function savedSites() {
   };
 }
 
-/** Populates `library` with all fixture documents used for plugin parity checks. */
 function documentsIn(library) {
   const named = (folder, prefix) => readdirSync(new URL(`${folder}/`, fixtures))
     .filter((name) => name.startsWith(savedName(prefix)) && name.endsWith('.html'))
@@ -227,13 +199,11 @@ function documentsIn(library) {
   };
 }
 
-/** Minimal `.tiktoken` fixture covering all 256 byte tokens plus common English tokens. */
 const TIKTOKEN = new TextEncoder().encode([
   ...Array.from({ length: 256 }, (_, byte) => [Buffer.from([byte]), byte]),
   ...['th', 'he', 'the', ' t', ' the', 'in', 'ing', 'er', ' a', 'an', 'al', 'ly', 'ally', ' tally'].map((piece, at) => [Buffer.from(piece), 256 + at]),
 ].map(([token, rank]) => `${token.toString('base64')} ${rank}`).join('\n'));
 
-/** Tokenizer payloads formatted as passed by Export into `readknit-chrome`. */
 const SETTINGS_TOKENIZERS = {
   'a tiktoken': { name: 'mini-tiktoken', format: 'tiktoken', bytes: TIKTOKEN },
   'a tokenizer.json': { name: 'settings-wordpiece', format: 'hugging_face_json', bytes: WORD_PIECE },
@@ -242,7 +212,6 @@ const SETTINGS_TOKENIZERS = {
 const COVER = new Uint8Array(readFileSync(new URL('test_book/images/book.png', fixtures)));
 const CHUNKS = { max_tokens: 512, overlap_tokens: 64, prepend_heading_path: true, include_image_alt: true };
 
-/** Builds a `readknit-chrome` context (`css`, `cover`, and chunk `options`). */
 const settingsGive = ({ css = '', cover = null, chunks = CHUNKS, tokenizer = null } = {}) => (
   { css, cover: cover && { type: 'png', data: cover }, options: { ...chunks, tokenizer } });
 
@@ -252,8 +221,6 @@ const SIZES = {
   'without heading paths or image descriptions': { max_tokens: 120, overlap_tokens: 0, prepend_heading_path: false, include_image_alt: false },
 };
 
-/** Additional `readknit-chrome` test matrices per format (EPUB custom CSS +
- * cover; Embedding Chunks across sizes and tokenizer formats). */
 const ASKED = {
   epub: { 'with the book\'s CSS and its cover': settingsGive({ css: 'p { color: #333; }\n', cover: COVER }) },
   chunks: Object.fromEntries([
@@ -311,7 +278,6 @@ test('plugin manifest validates schemas, applies option defaults, enforces bound
   assert.throws(() => checkManifest({ group: 'games' }), { message: 'The plugin\'s group must be one of reading, embedding, pkb, cloud_docs, plugins' });
 });
 
-/** Builds a minimal document object matching the engine's plugin input schema. */
 const documentOf = (title, sections, identifier = '') => (
   { identifier, date: { day: 0, month: 0, year: 0 }, details: { title, author: '', publisher: '', description: '', lang_code: '' }, sections, assets: [], missing: [] });
 const sectionOf = (title, source, blocks = [], sections = [], credits = {}) => (
@@ -321,7 +287,6 @@ const paragraph = (...content) => ({ type: 'paragraph', content });
 const link = (href, label) => ({ type: 'link', href, content: [text(label)] });
 const cell = (label, header = false) => ({ header, content: [text(label)] });
 
-/** Runs plugin `script` on `document` and collects all output files as UTF-8 strings keyed by path. */
 async function writes(script, document) {
   const files = {};
   const keep = (path, data) => { files[path] = typeof data === 'string' ? data : Buffer.from(data).toString('utf8'); };

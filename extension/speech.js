@@ -1,27 +1,13 @@
-// Read-aloud playback (Speak) for chapter previews. Reads one sentence at a
-// time from the current scroll position using local `chrome.tts` voices,
-// highlights and scrolls the active paragraph, and advances automatically to
-// the next chapter. Controls live in a toolbar beneath the preview; selected
-// voice and playback speed persist across all books.
-//
-// Only local on-device voices (system voices and Chrome's local natural voices,
-// unlocked once Reading mode is opened) are offered. Online cloud voices are
-// filtered out so chapter text is never sent to external servers.
-
 import { h, fill } from './dom.js';
 import { ICONS, toolButton } from './icons.js';
 
 const KEY = 'speech';
 const RATES = { least: 0.5, most: 2, step: 0.1 };
-/** Leaf text-block selector for read-aloud traversal. */
 const BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, dt, dd, figcaption, th, td';
-/** Elements excluded from read-aloud (source attribution, credits, code, scripts). */
 const SKIPPED = '.source_host, .credits, pre, script, style';
 
-/** Highlight style injected into the preview iframe for the active paragraph. */
 export const SPEAKING_CSS = '.readknit-speaking { background: rgb(10 100 216 / 0.14); border-radius: 3px; box-shadow: 0 0 0 4px rgb(10 100 216 / 0.14); }';
 
-/** Collects readable leaf blocks and their normalized text from `document`. */
 function blocksOf(document) {
   if (!document?.body) {
     return [];
@@ -32,8 +18,6 @@ function blocksOf(document) {
     .filter(({ text }) => /[\p{L}\p{N}]/u.test(text));
 }
 
-/** Splits `text` into sentences for `lang`, merging bare numeric prefixes
- * (such as heading numbers like "4.2.") into the following sentence. */
 function sentencesOf(text, lang) {
   const sentences = [];
   let carried = '';
@@ -47,39 +31,28 @@ function sentencesOf(text, lang) {
   return carried.trim() ? [...sentences, carried.trim()] : sentences;
 }
 
-/** Extension ID providing Chrome's local natural voices ("Google US English 1 (Natural)"). */
 const NATURAL_VOICES = 'gjjabgpgjpampikjhjpfhneeoapjbjaf';
 const isNatural = (voice) => voice.extensionId === NATURAL_VOICES || /\(Natural\)$/.test(voice.voiceName);
 
-/** True on desktop Google Chrome (non-ChromeOS), where local natural voices are available. */
 const HAS_NATURAL_VOICES = Boolean(navigator.userAgentData?.brands.some(({ brand }) => brand === 'Google Chrome')) && !/\bCrOS\b/.test(navigator.userAgent);
 
-/** Ranks voice quality: Chrome natural voices > Premium > Enhanced > standard. */
 const quality = (voice) => (isNatural(voice) ? 3 : /premium/i.test(voice.voiceName) ? 2 : /enhanced/i.test(voice.voiceName) ? 1 : 0);
 
 export class Speech {
-  /** Configures Speak for a book. `next()` advances to the next chapter and
-   * returns true if one exists; `changed()` notifies toolbar state changes;
-   * `signal` unregisters the `onVoicesChanged` listener on teardown. */
   constructor({ lang, next, changed, signal }) {
     this.lang = lang || '';
     this.next = next;
     this.changed = changed;
     this.settings = { voice: null, rate: 1, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
-    /** True while the Speak toolbar is visible (playing or paused). */
     this.open = false;
     this.playing = false;
-    /** Active chapter's readable blocks and current playback cursor. */
     this.blocks = [];
     this.block = 0;
     this.sentence = 0;
     this.chapter = null;
-    /** True when advancing into the next chapter so playback resumes at the top. */
     this.continuing = false;
-    /** Monotonic utterance generation used to ignore stale `chrome.tts` events. */
     this.turn = 0;
     this.note = '';
-    /** Cached list of voices reported by `chrome.tts.getVoices()`. */
     this.chromeVoices = [];
     this.element = h('div.speech-bar', { role: 'toolbar', 'aria-label': 'Speech', hidden: true });
     const told = () => this.loadVoices();
@@ -93,8 +66,6 @@ export class Speech {
     this.refresh();
   }
 
-  /** Available local voices sorted by book language match, quality tier, then
-   * Chrome's default order. */
   get voices() {
     const lang = this.lang.toLowerCase().split('-')[0];
     const speaks = (voice) => Number(Boolean(lang) && Boolean(voice.lang?.toLowerCase().startsWith(lang)));
@@ -103,7 +74,6 @@ export class Speech {
       .sort((a, b) => speaks(b) - speaks(a) || quality(b) - quality(a));
   }
 
-  /** Saved preferred voice if available, else the top-ranked local voice. */
   get voice() {
     const voices = this.voices;
     return voices.find((voice) => voice.voiceName === this.settings.voice) ?? voices[0] ?? null;
@@ -118,7 +88,6 @@ export class Speech {
     this.refresh();
   }
 
-  /** Opens Speak for `chapter` and begins reading from the first visible block. */
   start(document, chapter) {
     this.open = true;
     this.element.hidden = false;
@@ -127,9 +96,6 @@ export class Speech {
     this.changed();
   }
 
-  /** Updates Speak when a chapter iframe finishes loading. Resumes from the
-   * previous cursor if the same chapter re-rendered, or starts from the first
-   * visible block on navigation. */
   shown(document, chapter) {
     if (!this.open) {
       return;
@@ -152,7 +118,6 @@ export class Speech {
     }
   }
 
-  /** Indexes readable blocks in `document` starting at the first visible block. */
   load(document, chapter) {
     this.unmark();
     this.document = document;
@@ -183,7 +148,6 @@ export class Speech {
     this.refresh();
   }
 
-  /** Stops playback and hides the Speak bar. */
   stop() {
     if (!this.open) {
       return;
@@ -197,7 +161,6 @@ export class Speech {
     this.changed();
   }
 
-  /** Jumps to the start of the previous (`-1`) or next (`1`) block. */
   skip(by) {
     this.block = Math.min(Math.max(0, this.block + by), Math.max(0, this.blocks.length - 1));
     this.sentence = 0;
@@ -209,13 +172,11 @@ export class Speech {
     this.refresh();
   }
 
-  /** Cancels the current utterance and increments `turn` to ignore trailing events. */
   silence() {
     this.turn += 1;
     chrome.tts.stop();
   }
 
-  /** Speaks the current sentence and chains sequentially through the chapter. */
   speak() {
     this.silence();
     const block = this.blocks[this.block];
@@ -261,7 +222,6 @@ export class Speech {
     }).catch((error) => failed(error.message));
   }
 
-  /** Highlights the active block and scrolls it into view if off-screen. */
   mark() {
     const element = this.blocks[this.block]?.element;
     if (!element || element.classList.contains('readknit-speaking')) {

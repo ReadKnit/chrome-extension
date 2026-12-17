@@ -1,9 +1,3 @@
-// Content script injected into all frames, active strictly inside hidden
-// offscreen reader frames created by `rendering.js`. Notifies the parent
-// offscreen document when ready, on load, and on DOM mutations or resource
-// fetches, then serializes and returns the rendered document when requested.
-// Timeouts live in `rendering.js` (`clock.js`) because Chrome throttles timers
-// inside hidden frames. Exits immediately on all regular tabs and frames.
 (() => {
   const engine = chrome.runtime.getURL('').replace(/\/$/, '');
   const name = window.name;

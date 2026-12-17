@@ -1,5 +1,4 @@
 #!/bin/bash
-# Keep preview dependencies local to the extension, including their licenses.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=extension/reader-assets

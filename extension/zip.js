@@ -1,8 +1,3 @@
-// Uncompressed ZIP writer used when bundling multiple books into one download.
-// The engine zips multi-file output for a single book, but batch multi-book
-// exports are assembled here without re-compressing already-archived files.
-
-/** Standard ZIP CRC-32 lookup table. */
 const CRC = Uint32Array.from({ length: 256 }, (_, byte) => {
   let value = byte;
   for (let bit = 0; bit < 8; bit += 1) {
@@ -19,8 +14,6 @@ function crcOf(bytes) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
-/** Deduplicates `name` against `taken` by appending ` (2)`, ` (3)`, etc.
- * before the extension, then records the chosen name in `taken`. */
 function named(name, taken) {
   const dot = name.lastIndexOf('.');
   const [stem, ending] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
@@ -32,7 +25,6 @@ function named(name, taken) {
   return free;
 }
 
-/** Encodes `[byteWidth, value]` header fields as little-endian bytes. */
 function fields(...values) {
   const bytes = new Uint8Array(values.reduce((length, [size]) => length + size, 0));
   const view = new DataView(bytes.buffer);
@@ -48,8 +40,6 @@ function fields(...values) {
   return bytes;
 }
 
-/** Bundles `[name, bytes]` pairs into an uncompressed UTF-8 ZIP archive,
- * deduplicating conflicting filenames with numeric suffixes. */
 export function zipOf(files) {
   const now = new Date();
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
