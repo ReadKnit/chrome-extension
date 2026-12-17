@@ -24,7 +24,7 @@ Requires Chrome 134 or later.
 
 ## Save your first book
 
-Try saving just the chapter on ownership from *The Rust Programming Language*.
+Try saving just the chapter on ownership from _The Rust Programming Language_.
 
 1. Open [What Is Ownership?](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) and click the ReadKnit icon in Chrome.
 2. In **New Book**, select **4. Understanding Ownership**, **4.2. References and Borrowing**, and **4.3. The Slice Type**. ReadKnit already includes the page you’re on (4.1).
@@ -61,22 +61,24 @@ Select one or more books and choose any combination of the ten built-in formats.
 
 <p align="center"><img src="art/export-formats.png" width="880" alt="The Export dialog shows EPUB, GitHub Markdown, and an Obsidian or Foam vault selected for one ZIP download."></p>
 
-| Format | What you get |
-| --- | --- |
-| **EPUB** | An EPUB 3 book with a cover, table of contents, styles, and MathML. |
-| **GitHub Markdown** | One Markdown file per section, with links between files, local images, and a `README.md` index. |
-| **Sections JSONL** | One JSON record per section with plain text, XHTML, and metadata. |
-| **Embedding Chunks** | Passages sized to a token budget, with citations and image descriptions in `.chunks.jsonl`. |
-| **Obsidian / Foam Vault** | Markdown notes with YAML front matter, an index, wiki links to headings, and embedded images. |
-| **TextPack** | A `.textpack` archive containing Markdown, metadata, and assets for apps such as Bear, Ulysses, and Craft. |
-| **Logseq Outliner** | Markdown pages with namespaces, page properties, and nested outline blocks. |
-| **Roam Research** | An importable `.roam.json` graph with nested blocks and block references. |
-| **Notion Import** | A ZIP with nested subpages, a `Chapters.csv` database, and TeX equations. |
-| **Google Docs & Confluence** | A single HTML file with embedded images and a table of contents. |
+| Format                       | What you get                                                                                               |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **EPUB**                     | An EPUB 3 book with a cover, table of contents, styles, and MathML.                                        |
+| **GitHub Markdown**          | One Markdown file per section, with links between files, local images, and a `README.md` index.            |
+| **Sections JSONL**           | One JSON record per section with plain text, XHTML, and metadata.                                          |
+| **Embedding Chunks**         | Passages sized to a token budget, with citations and image descriptions in `.chunks.jsonl`.                |
+| **Obsidian / Foam Vault**    | Markdown notes with YAML front matter, an index, wiki links to headings, and embedded images.              |
+| **TextPack**                 | A `.textpack` archive containing Markdown, metadata, and assets for apps such as Bear, Ulysses, and Craft. |
+| **Logseq Outliner**          | Markdown pages with namespaces, page properties, and nested outline blocks.                                |
+| **Roam Research**            | An importable `.roam.json` graph with nested blocks and block references.                                  |
+| **Notion Import**            | A ZIP with nested subpages, a `Chapters.csv` database, and TeX equations.                                  |
+| **Google Docs & Confluence** | A single HTML file with embedded images and a table of contents.                                           |
 
 ### Add a custom export format
 
-Load a local `.js` file in **Settings → Plugins**. Start with the [AsciiDoc example](examples/asciidoc.js) or see the [plugin documentation](https://github.com/ReadKnit/js-plugins).
+Load a local `.js` file in **Settings → Plugins**. You can try the [AsciiDoc example](examples/asciidoc.js).
+
+To contribute a new format or improve an existing one, see the [ReadKnit plugin documentation](https://github.com/ReadKnit/js-plugins#change-a-format).
 
 All export plugins run in isolated JavaScript sandboxes without network or Chrome API access. Updates to the bundled plugins are opt-in.
 
@@ -92,15 +94,18 @@ If an earlier version moved books to a local SQLite file, they remain there. Sto
 
 ## Development
 
-ReadKnit uses Manifest V3 and plain ES modules. You need Node.js, npm, Bash, curl, and tar.
+ReadKnit uses Manifest V3 and plain ES modules. Install Git, Node.js 22 or later, npm, Bash, curl, tar, Rust, and LLVM with WebAssembly support. The engine build uses `wasm-bindgen-cli` matching the engine's `Cargo.lock` and `cargo-about` for license notices.
 
 ```bash
 git clone https://github.com/ReadKnit/chrome-extension
 cd chrome-extension
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cargo install cargo-about --version 0.8.4 --locked
 scripts/fetch_engine.sh
 ```
 
-The script downloads the pinned engine archive into `vendor/` before running npm. A fresh checkout needs this download because Git ignores the archive. The install script copies the engine, Highlight.js, and Temml into the extension and installs the built-in plugins. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
+The script fetches the revision in [engine.ref](engine.ref) from [ReadKnit/rknit](https://github.com/ReadKnit/rknit), builds WebAssembly from the locked dependencies, checks the reader API, and installs the extension dependencies. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
 
 ### Run a second copy or package a release
 
@@ -118,17 +123,9 @@ npm test
 
 Set `READKNIT_SCREENSHOTS=<dir>` to save screenshots during the test run.
 
-### Change a built-in export format
+### Change the engine revision
 
-Clone [ReadKnit/js-plugins](https://github.com/ReadKnit/js-plugins) alongside this repository and make your changes there. From `chrome-extension/`, run `npm run plugins` to copy the plugins into `extension/plugins/`.
-
-For a format you only need locally, [load a custom plugin](#add-a-custom-export-format).
-
-### Use a different engine release
-
-Run `scripts/fetch_engine.sh` to install the version pinned in `package.json`. To try a specific release, pass its tag (`scripts/fetch_engine.sh v0.0.4`).
-
-Make changes to the engine itself in [ReadKnit/rknit](https://github.com/ReadKnit/rknit).
+Put a full 40-character commit SHA in `engine.ref` and run `scripts/fetch_engine.sh`. The installer prints the exact commit it builds. To test local changes without editing the pin, run `scripts/fetch_engine.sh --local /path/to/rknit`. Reload the extension after rebuilding.
 
 ## License
 

@@ -71,11 +71,6 @@ export async function enabledPlugins() {
   return (await readPlugins()).filter((plugin) => plugin.enabled).sort((one, other) => one.place - other.place);
 }
 
-export async function previewPlugin() {
-  const writesEpub = ({ metadata }) => metadata.id === 'epub';
-  return (await enabledPlugins()).find(writesEpub) ?? (await readPlugins()).find((plugin) => plugin.shipped && writesEpub(plugin));
-}
-
 export async function setPluginOptions(id, options) {
   await chrome.storage.local.set({ [OPTIONS]: { ...await optionsSet(), [id]: options } });
 }

@@ -1,3 +1,4 @@
+import { renderChapter } from './chapter.js';
 import { readBook } from '../mcp-read.js';
 
 import init, * as wasm from './generated/rknit_wasm.js';
@@ -93,6 +94,7 @@ async function opened() {
 const calls = {
   mcpRead: async (query) => readBook(await opened(), query),
   documents: async () => (await opened()).documents(),
+  chapter: async (id, order) => renderChapter(await opened(), id, order),
   outline: async (id) => (await opened()).outline(id),
   search: async (query, limit) => (await opened()).search(query, limit),
   updateDetails: async (id, details) => (await opened()).updateDetails(id, details),

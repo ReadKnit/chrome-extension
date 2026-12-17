@@ -39,7 +39,7 @@ const HAS_NATURAL_VOICES = Boolean(navigator.userAgentData?.brands.some(({ brand
 const quality = (voice) => (isNatural(voice) ? 3 : /premium/i.test(voice.voiceName) ? 2 : /enhanced/i.test(voice.voiceName) ? 1 : 0);
 
 export class Speech {
-  constructor({ lang, next, changed, signal }) {
+  constructor({ lang, next, changed }) {
     this.lang = lang || '';
     this.next = next;
     this.changed = changed;
@@ -55,10 +55,7 @@ export class Speech {
     this.note = '';
     this.chromeVoices = [];
     this.element = h('div.speech-bar', { role: 'toolbar', 'aria-label': 'Speech', hidden: true });
-    const told = () => this.loadVoices();
-    chrome.tts.onVoicesChanged.addListener(told);
-    signal.addEventListener('abort', () => chrome.tts.onVoicesChanged.removeListener(told));
-    this.loadVoices();
+    this.voicesChanged = () => this.loadVoices();
   }
 
   async loadVoices() {
@@ -88,12 +85,16 @@ export class Speech {
     this.refresh();
   }
 
-  start(document, chapter) {
+  async start(document, chapter) {
     this.open = true;
     this.element.hidden = false;
     this.load(document, chapter);
-    this.play();
     this.changed();
+    // Asking Chrome for system voices can stall other browser requests.
+    chrome.tts.onVoicesChanged.addListener(this.voicesChanged);
+    const turn = this.turn;
+    await this.loadVoices();
+    if (this.open && this.turn === turn) this.play();
   }
 
   shown(document, chapter) {
@@ -152,6 +153,7 @@ export class Speech {
     if (!this.open) {
       return;
     }
+    chrome.tts.onVoicesChanged.removeListener(this.voicesChanged);
     this.playing = false;
     this.continuing = false;
     this.silence();

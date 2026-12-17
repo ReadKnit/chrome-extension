@@ -4,7 +4,8 @@ import { engine, engineApart } from './messages.js';
 import { enhanceChapter } from './reader.js';
 import { ReadingTools } from './reading-tools.js';
 import { SPEAKING_CSS, Speech } from './speech.js';
-import { previewPlugin } from './plugins.js';
+import documents from './reader-assets/document.js';
+import typography from './reader-assets/reader.js';
 import { SETTINGS_TITLE, markingUpdates, openSettings } from './settings.js';
 import { cssOf, newPagesOf, siteOf, sitesOf } from './preferences.js';
 import { menu } from './menu.js';
@@ -23,31 +24,19 @@ const BYLINE_CSS = `.readknit-byline { display: flex; flex-wrap: wrap; align-ite
 
 const WORDS_A_MINUTE = 238;
 
-function setByline(page, lang) {
-  const source = page.querySelector('.source_host a[href]');
-  const author = page.querySelector('.credits .author')?.textContent;
-  const published = page.querySelector('.credits .published');
-  const words = [...new Intl.Segmenter(lang || undefined, { granularity: 'word' }).segment(page.body.textContent)].filter((part) => part.isWordLike).length;
-  const entry = (icon, ...content) => {
-    const element = page.createElement('span');
-    element.innerHTML = icon;
-    element.append(...content);
-    return element;
-  };
-  const link = source && Object.assign(page.createElement('a'), { href: source.getAttribute('href'), title: source.getAttribute('href'), textContent: 'Source' });
-  const byline = Object.assign(page.createElement('div'), { className: 'readknit-byline' });
-  byline.append(...[
-    author ? entry(ICONS.author, `by ${author}`) : null,
-    published ? entry(ICONS.day, published) : null,
+function setByline(page, { author, source, published }, lang) {
+  let words = 0;
+  for (const part of new Intl.Segmenter(lang || undefined, { granularity: 'word' }).segment(page.body.textContent)) {
+    if (part.isWordLike) words++;
+  }
+  const entry = (icon, ...content) => h('span', { innerHTML: icon }, ...content);
+  const date = published?.date ? h('time', { dateTime: published.date }, published.text) : published?.text;
+  page.body.firstElementChild.after(h('div.readknit-byline',
+    author && entry(ICONS.author, `by ${author}`),
+    published && entry(ICONS.day, h('span.published', 'Published ', date)),
     entry(ICONS.watch, `${Math.max(1, Math.round(words / WORDS_A_MINUTE))} min read`),
-    link ? entry(ICONS.link, link) : null,
-  ].filter(Boolean));
-  const lines = page.querySelectorAll('.source_host, .credits');
-  (lines[0] ?? page.body.firstChild)?.before(byline);
-  lines.forEach((line) => line.remove());
+    source && entry(ICONS.link, h('a', { href: source, title: source }, 'Source'))));
 }
-
-const resolved = (href, from) => decodeURIComponent(new URL(href, `https://package.invalid/${from}`).pathname.slice(1));
 
 const FOUND_CSS = 'mark.readknit-found { background: rgb(250 204 21 / 0.45); color: inherit; border-radius: 2px; }';
 
@@ -96,16 +85,14 @@ export class BookView {
     this.chapters = [];
     this.selected = place?.chapter ?? null;
     this.place = place ?? {};
-    this.layout = null;
-    this.layingOut = null;
-    this.layOutAgain = false;
+    this.request = 0;
+    this.imageUrls = [];
     this.tools = new ReadingTools(() => this.applyReading(), () => this.refreshHeader());
     this.listening = new AbortController();
     this.speech = new Speech({
       lang: state.books.find((book) => book.id === id)?.lang_code,
       next: () => this.speakNext(),
       changed: () => this.refreshHeader(),
-      signal: this.listening.signal,
     });
     this.message = '';
     this.messageIsError = false;
@@ -122,7 +109,13 @@ export class BookView {
     }
   }
 
+  releaseImages() {
+    for (const url of this.imageUrls) URL.revokeObjectURL(url);
+    this.imageUrls = [];
+  }
+
   close() {
+    this.releaseImages();
     this.speech.stop();
     this.listening.abort();
   }
@@ -160,11 +153,15 @@ export class BookView {
     try {
       const outline = await engine('outline', { id: this.id });
       this.chapters = outline.sections;
-      if (this.selected === null || !this.flatChapters().some(({ chapter }) => chapter.display_order === this.selected)) {
+      const rows = this.flatChapters();
+      this.links = new documents.Links({
+        sections: rows.map(({ chapter }) => ({ attribution: { source: chapter.source_url }, sections: [] })),
+      }, (order) => String(order));
+      if (this.selected === null || !rows.some(({ chapter }) => chapter.display_order === this.selected)) {
         this.selected = this.chapters[0]?.display_order ?? null;
       }
       this.refreshChapters();
-      await this.layOutPreview();
+      await this.showChapter(this.place);
     } catch (error) {
       this.show(`Couldn't open book: ${error.message}`, true);
     }
@@ -176,39 +173,15 @@ export class BookView {
 
   preferencesChanged() {
     this.refreshHeader();
-    if (this.summary && (this.layout || this.layingOut) && this.css !== this.laidOutCss) {
-      this.layOutPreview();
-    }
-  }
-
-  layOutPreview() {
-    this.layOutAgain = true;
-    this.layingOut ??= this.layOut().finally(() => {
-      this.layingOut = null;
-    });
-    return this.layingOut;
-  }
-
-  async layOut() {
-    try {
-      while (this.layOutAgain) {
-        this.layOutAgain = false;
-        this.laidOutCss = this.css;
-        this.layout = await engineApart('preview', { id: this.id, css: this.laidOutCss, plugin: await previewPlugin() });
-      }
-    } catch (error) {
-      this.show(`Couldn't render preview: ${error.message}`, true);
-      return;
-    }
-    this.showChapter(this.place);
-    this.refreshChapters();
+    const style = this.preview.contentDocument?.getElementById('readknit-custom');
+    if (style && this.summary) style.textContent = this.css;
   }
 
   go(place) {
     const chapter = place?.chapter ?? this.chapters[0]?.display_order ?? null;
     const shown = this.place;
     this.place = place ?? {};
-    if (chapter === this.selected && this.preview.contentDocument?.body && (shown.found ?? null) === (this.place.found ?? null)) {
+    if (chapter === this.selected && this.preview.dataset.chapter === String(chapter) && (shown.found ?? null) === (this.place.found ?? null)) {
       this.scrollTo(this.place, this.preview.contentDocument.querySelector('mark.readknit-found'));
     } else {
       this.selected = chapter;
@@ -240,43 +213,56 @@ export class BookView {
     }
   }
 
-  showChapter(place = {}) {
-    const path = this.layout?.sections.find((s) => s.display_order === this.selected)?.path;
-    if (!path) {
-      this.preview.srcdoc = '';
-      this.readFill.style.width = '0';
-      return;
-    }
-    const page = new DOMParser().parseFromString(this.layout.chapters[path], 'text/html');
-    const custom = page.head.querySelector('link[href$="/book_stylesheet.css"]');
-    for (const file of ['reader-assets/Temml-Local.css', 'reader.css']) {
-      const link = Object.assign(page.createElement('link'), { rel: 'stylesheet', href: chrome.runtime.getURL(file) });
-      page.head.insertBefore(link, custom);
-    }
-    for (const [selector, attribute] of [['link[href]', 'href'], ['img[src]', 'src'], ['image[href]', 'href']]) {
-      for (const element of page.querySelectorAll(selector)) {
-        const address = this.layout.addresses[resolved(element.getAttribute(attribute), path)];
-        if (address) {
-          element.setAttribute(attribute, address);
-        }
+  async showChapter(place = {}) {
+    const order = this.selected;
+    const request = ++this.request;
+    if (order == null) return;
+    try {
+      const chapter = await engineApart('chapter', { id: this.id, order });
+      if (request !== this.request || this.listening.signal.aborted) {
+        for (const url of chapter.imageUrls) URL.revokeObjectURL(url);
+        return;
       }
+      this.releaseImages();
+      this.imageUrls = chapter.imageUrls;
+      const frame = h('iframe.preview', { title: 'Chapter preview' });
+      frame.style.colorScheme = this.tools.colorScheme;
+      frame.onload = () => {
+        if (frame !== this.preview || request !== this.request) return;
+        frame.dataset.chapter = order;
+        this.previewLoaded(frame, chapter, place);
+      };
+      frame.srcdoc = `<!doctype html><html><head>
+        <link rel="stylesheet" href="${chrome.runtime.getURL('reader-assets/Temml-Local.css')}">
+        <link rel="stylesheet" href="${chrome.runtime.getURL('reader.css')}">
+        </head><body><h1 class="title_head"></h1>${chapter.body}</body></html>`;
+      this.preview.replaceWith(frame);
+      this.preview = frame;
+    } catch (error) {
+      if (request === this.request) this.show(`Couldn't open chapter: ${error.message}`, true);
     }
-    page.head.append(Object.assign(page.createElement('style'), { id: 'readknit-reading', textContent: this.tools.css }));
-    setByline(page, this.summary?.lang_code);
-    page.head.append(Object.assign(page.createElement('style'), { textContent: `${FOUND_CSS}\n${SPEAKING_CSS}\n${BYLINE_CSS}` }));
-    const frame = h('iframe.preview', { title: 'Chapter preview' });
-    frame.style.colorScheme = this.tools.colorScheme;
-    frame.onload = () => this.previewLoaded(frame, path, place);
-    frame.srcdoc = `<!doctype html>${page.documentElement.outerHTML}`;
-    this.preview.replaceWith(frame);
-    this.preview = frame;
   }
 
-  previewLoaded(frame, path, place) {
-    if (frame !== this.preview) {
-      return;
-    }
+  previewLoaded(frame, chapter, place) {
     const document = frame.contentDocument;
+    document.head.prepend(h('style', { textContent: typography }));
+    document.head.append(
+      h('style', { id: 'readknit-custom', textContent: this.css }),
+      h('style', { id: 'readknit-reading', textContent: this.tools.css }),
+      h('style', { textContent: `${FOUND_CSS}\n${SPEAKING_CSS}\n${BYLINE_CSS}` }));
+    document.body.firstElementChild.textContent = chapter.title;
+    for (const link of document.querySelectorAll('a[href]')) {
+      const href = link.getAttribute('href');
+      const local = this.links.localize(href, frame.dataset.chapter);
+      if (href !== local) link.setAttribute('href', local);
+    }
+    const failure = this.failureOf({ source_url: chapter.source });
+    if (failure) {
+      document.body.append(h('div.failed_page', h('b', "This page couldn't be read."), ' ', failure.reason));
+    } else if (!chapter.body) {
+      document.body.append(h('div', 'This page is blank.'));
+    }
+    setByline(document, chapter, this.summary?.lang_code);
     enhanceChapter(document);
     const found = place.found ? markFound(document, place.found) : null;
     this.scrollTo(place, found);
@@ -322,9 +308,9 @@ export class BookView {
         return;
       }
       const [file, hash = ''] = href.split('#');
-      const target = file ? this.layout.sections.find((s) => s.path === resolved(file, path)) : { display_order: this.selected };
-      if (target) {
-        this.navigate(target.display_order, hash ? decodeURIComponent(hash) : null);
+      const order = file ? Number(file) : this.selected;
+      if (this.flatChapters().some(({ chapter }) => chapter.display_order === order)) {
+        this.navigate(order, hash ? decodeURIComponent(hash) : null);
       }
     });
   }
@@ -373,11 +359,13 @@ export class BookView {
       this.chapterRows);
     this.buildToolbar();
     this.buildFoot();
-    this.preview = h('iframe.preview', { title: 'Chapter preview' });
+    // Create the browsing context only once, when the chapter HTML is ready.
+    this.preview = h('div', { style: { flex: '1' } });
     this.element = h('section.book',
       h('header.book-header', this.toolbar, this.tools.element, this.tasks, this.statusLines),
       h('div.book-body', h('div.preview-area', this.preview, this.speech.element, this.foot)));
     const { signal } = this.listening;
+    window.addEventListener('pagehide', () => this.releaseImages(), { signal });
     document.addEventListener('mousedown', (event) => {
       if (!this.contents.contains(event.target) && !this.chaptersButton.contains(event.target) && !menu.element.contains(event.target)) {
         this.closeContents();

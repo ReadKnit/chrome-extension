@@ -10,8 +10,6 @@ import { ASSETS, assetsOf } from './plugins.js';
 import { zipOf } from './zip.js';
 import { OPFS_DIR, TokenizerStore } from './tokenizers.js';
 
-const MEDIA_TYPES = { css: 'text/css', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp' };
-
 const EMPTY = {
   details: { title: '', author: '', publisher: '', description: '', lang_code: '' },
   identifier: '',
@@ -20,26 +18,6 @@ const EMPTY = {
   assets: [],
   missing: [],
 };
-
-function packageOf(written) {
-  const [[, zipped] = []] = written;
-  return new Map(written.length === 1 && Array.isArray(zipped) ? zipped : written.filter(([, data]) => !Array.isArray(data)));
-}
-
-function spineOf(files) {
-  const xml = (path) => {
-    const data = files.get(path);
-    if (data === undefined) {
-      throw new Error(`EPUB plugin did not output ${path}`);
-    }
-    return new DOMParser().parseFromString(typeof data === 'string' ? data : new TextDecoder().decode(data), 'application/xml');
-  };
-  const opf = xml('META-INF/container.xml').getElementsByTagName('rootfile')[0]?.getAttribute('full-path') ?? '';
-  const folder = opf.slice(0, opf.lastIndexOf('/') + 1);
-  const pack = xml(opf);
-  const items = new Map([...pack.getElementsByTagName('item')].map((item) => [item.getAttribute('id'), item.getAttribute('href')]));
-  return [...pack.getElementsByTagName('itemref')].map((itemref) => folder + items.get(itemref.getAttribute('idref')));
-}
 
 const KEPT_FETCHES = 5;
 
@@ -311,7 +289,6 @@ export class Store {
     this.errorMessage = '';
     this.refetches = new Map();
     this.fetches = [];
-    this.previews = new Map();
   }
 
   async deleteAll({ everything = false } = {}) {
@@ -321,7 +298,6 @@ export class Store {
     this.engine = new Engine();
     this.fetches = [];
     this.refetches.clear();
-    [...this.previews.keys()].forEach((id) => this.forgetPreview(id));
     await this.reload();
   }
 
@@ -412,7 +388,6 @@ export class Store {
   async delete(id) {
     await this.engine.call('deleteDocument', [id]);
     this.refetches.delete(id);
-    this.forgetPreview(id);
     await this.reload();
   }
 
@@ -448,39 +423,6 @@ export class Store {
     const chapters = (sections) => sections.flatMap((section) => [page(section.source_url), ...chapters(section.sections)]);
     const kept = new Set(chapters(outline.sections));
     return [...new Set(addressesOf(listed).map(page))].filter((address) => !kept.has(address));
-  }
-
-  async preview(id, css, plugin) {
-    const book = this.book(id);
-    if (!book) {
-      throw new Error(`Book ${id} was not found in the library`);
-    }
-    const [document, [extension], assets] = await Promise.all([
-      this.engine.call('document', [id]),
-      this.forPlugins(book, css, [plugin]),
-      assetsOf(plugin),
-    ]);
-    const files = packageOf(await renderingOf(plugin.source, document, assets, extension));
-    const paths = spineOf(files);
-    this.forgetPreview(id);
-    const chapters = {};
-    const addresses = {};
-    for (const [path, data] of files) {
-      const extension = path.split('.').pop().toLowerCase();
-      if (extension === 'html') {
-        chapters[path] = typeof data === 'string' ? data : new TextDecoder().decode(data);
-      } else {
-        addresses[path] = URL.createObjectURL(new Blob([data], { type: MEDIA_TYPES[extension] ?? '' }));
-      }
-    }
-    this.previews.set(id, Object.values(addresses));
-    const sections = paths.map((path, at) => ({ display_order: at + 1, path }));
-    return { sections, chapters, addresses };
-  }
-
-  forgetPreview(id) {
-    (this.previews.get(id) ?? []).forEach((address) => URL.revokeObjectURL(address));
-    this.previews.delete(id);
   }
 
   async countsWith(tokenizer) {

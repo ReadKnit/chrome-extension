@@ -183,8 +183,8 @@ class LibraryPage {
       this.open(place?.book ?? null, place);
     } else {
       this.screen?.go(place);
+      this.refreshSidebar();
     }
-    this.refreshSidebar();
   }
 
   went(state) {

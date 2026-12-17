@@ -21,3 +21,5 @@ elif [ "${1:-}" = "--latest" ] || [ ! -f "${into}/index.json" ]; then
     | tar -xz -C "${downloaded}" --strip-components=1
   install "${downloaded}"
 fi
+
+node scripts/reader_assets.mjs

@@ -5,7 +5,7 @@
   "description": "ReadKnit for Chrome: extension source, tests, and Chrome Web Store packaging",
   "license": "MIT",
   "scripts": {
-    "postinstall": "bash scripts/reader_assets.sh && mkdir -p extension/engine/generated && cp node_modules/rknit-wasm/rknit_wasm.js node_modules/rknit-wasm/rknit_wasm_bg.wasm extension/engine/generated/ && bash scripts/fetch_plugins.sh",
+    "postinstall": "bash scripts/fetch_plugins.sh",
     "plugins": "bash scripts/fetch_plugins.sh",
     "pretest": "bash scripts/fetch_plugins.sh",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "11.11.1",
-    "rknit-wasm": "file:vendor/rknit-wasm-0.0.4.tgz",
     "temml": "0.14.1"
   }
 }

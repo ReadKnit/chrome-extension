@@ -9,14 +9,18 @@ function wrap(element, className, tag = 'div') {
   return box;
 }
 
-function codeBlock(pre) {
+function codeBlock(pre, observe) {
   const doc = pre.ownerDocument;
   const code = pre.querySelector(':scope > code:only-child') ?? pre;
   const source = code.textContent;
   const language = /(?:^|\s)lang(?:uage)?-([^\s,]+)/i.exec(code.className || pre.className)?.[1];
   const grammar = language && hljs.getLanguage(language);
   if (grammar && !code.children.length && source.length <= 50000) {
-    code.innerHTML = hljs.highlight(source, { language, ignoreIllegals: true }).value;
+    observe(pre, () => {
+      // Search may have inserted marks since the chapter loaded.
+      if (code.children.length || code.textContent !== source) return;
+      code.innerHTML = hljs.highlight(source, { language, ignoreIllegals: true }).value;
+    });
   }
   const box = wrap(pre, 'rk-code');
   const bar = doc.createElement('div');
@@ -145,6 +149,21 @@ function equations(doc) {
 
 export function enhanceChapter(doc) {
   equations(doc);
-  doc.querySelectorAll('pre').forEach(codeBlock);
+  // Keep toolbar geometry in the initial layout, but tokenize only nearby listings.
+  const pending = new WeakMap();
+  let observer;
+  function observe(pre, highlight) {
+    observer ??= new doc.defaultView.IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        pending.get(target)?.();
+        pending.delete(target);
+      }
+    }, { root: doc, rootMargin: '400px 0px' });
+    pending.set(pre, highlight);
+    observer.observe(pre);
+  }
+  doc.querySelectorAll('pre').forEach((pre) => codeBlock(pre, observe));
   doc.querySelectorAll('table').forEach(dataTable);
 }

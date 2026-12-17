@@ -44,7 +44,7 @@ const DRAWING_PAGE = `<!doctype html><html lang="en"><head><title>A large drawin
 const HEADERS = { '/book/filled.html': { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } };
 
 const feedEntries = [];
-const unavailable = new Set();
+const unavailable = new Map();
 const load = { now: 0, most: 0 };
 const requests = new Map();
 const timesAsked = (path) => requests.get(path) ?? 0;
@@ -108,7 +108,7 @@ function serve() {
       refusal.then ??= Date.now();
     }
     if (unavailable.has(path)) {
-      answer(503, 'text/plain', 'Try again later');
+      answer(unavailable.get(path), 'text/plain', 'Unavailable');
       return;
     }
     if (path.startsWith('/private/')) {
@@ -286,11 +286,17 @@ async function addingBeside(popup, title, where) {
 async function dragAbove(popup, title, onto) {
   const row = rowOf(popup, title);
   await row.hover();
-  const from = await row.boundingBox();
+  const from = await row.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  });
   await popup.mouse.down();
-  await popup.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 6, { steps: 2 });
-  await rowOf(popup, onto).evaluate((target) => target.scrollIntoView({ block: 'nearest' }));
-  const to = await rowOf(popup, onto).boundingBox();
+  await popup.mouse.move(from.x, from.y + 6, { steps: 2 });
+  const to = await rowOf(popup, onto).evaluate((target) => {
+    target.scrollIntoView({ block: 'nearest' });
+    const { x, y } = target.getBoundingClientRect();
+    return { x, y };
+  });
   await popup.mouse.move(to.x + 120, to.y + 3, { steps: 3 });
   await popup.mouse.up();
 }
@@ -587,10 +593,14 @@ test('chapter anchor and cross-chapter links navigate within the preview and int
   const back = book.getByRole('button', { name: 'Back', exact: true });
   const forward = book.getByRole('button', { name: 'Forward', exact: true });
   const address = book.url();
+  const previousImage = await book.frameLocator('iframe.preview').locator('img').first().getAttribute('src');
+  const readable = () => book.evaluate((url) => fetch(url).then((r) => r.ok, () => false), previousImage);
+  assert.ok(await readable());
 
   await openChapters(book);
   await chaptersOf(book).filter({ hasText: 'Counting and Borrowing' }).click();
   await book.frameLocator('iframe.preview').getByText('The Borrow Rules').first().waitFor();
+  assert.equal(await readable(), false);
   await preview().locator('a[href="#the-borrow-rules"]').first().click();
   await book.waitForFunction(() => document.querySelector('iframe.preview').contentWindow.scrollY > 0);
   const atTheRules = await scrolled();
@@ -804,7 +814,7 @@ test('popup Library button focuses an existing library tab without opening a dup
 });
 
 test('temporarily unavailable image is recorded as missing and recovered via Retry Missing', async () => {
-  unavailable.add('/book/img/tally04-01.svg');
+  unavailable.set('/book/img/tally04-01.svg', 503);
   const tab = await tabShowing(`${base}/book/ch04-01-what-is-a-tally.html?retry`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
@@ -820,6 +830,8 @@ test('temporarily unavailable image is recorded as missing and recovered via Ret
   await book.getByText('Retrying missing items: 0 of 1 images').waitFor();
   const fetched = book.locator('.status-lines p.ok', { hasText: 'Downloaded missing items.' });
   await fetched.waitFor({ timeout: 30_000 });
+  await book.waitForFunction(() => [...(document.querySelector('iframe.preview')?.contentDocument?.images ?? [])]
+    .some((image) => image.complete && image.naturalWidth > 0));
   slower.clear();
   assert.equal(await book.locator('.status-lines p.warning').count(), 0);
   await fetched.getByRole('button', { name: 'Dismiss' }).click();
@@ -859,7 +871,7 @@ test('Refetch updates an explicit link-list book in place', async () => {
 test('failed Refetch reports the HTTP error and leaves the existing book intact', async () => {
   const book = await openBookWithId(picked);
   await chaptersOf(book).nth(1).waitFor({ state: 'attached' });
-  unavailable.add('/book/toc.html');
+  unavailable.set('/book/toc.html', 503);
   await book.getByRole('button', { name: 'Refetch', exact: true }).click();
   await book.getByText(/Couldn't refetch book: .* 503 .*toc\.html/).waitFor({ timeout: 30_000 });
   unavailable.clear();
@@ -940,6 +952,7 @@ function fakeVoices() {
   const listeners = new Set();
   let saying = null;
   window.spoken = [];
+  window.voiceRequests = 0;
   window.isSaying = () => saying !== null;
   window.finishSaying = () => {
     const said = saying;
@@ -951,7 +964,10 @@ function fakeVoices() {
     listeners.forEach((listener) => listener());
   };
   const tts = {
-    getVoices: async () => voices.map((voice) => ({ ...voice })),
+    async getVoices() {
+      window.voiceRequests++;
+      return voices.map((voice) => ({ ...voice }));
+    },
     async speak(text, options) {
       saying = options;
       window.spoken.push({ text, voice: options.voiceName, rate: options.rate });
@@ -980,6 +996,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   const said = () => page.evaluate(() => window.spoken.at(-1));
   const marked = async () => (await preview.locator('.readknit-speaking').textContent()).replace(/\s+/g, ' ').trim();
   const speak = page.locator('.book-toolbar').getByRole('button', { name: 'Speak' });
+  assert.equal(await page.evaluate(() => window.voiceRequests), 0);
   await speak.click();
   const bar = page.getByRole('toolbar', { name: 'Speech' });
   await bar.waitFor();
@@ -1483,7 +1500,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const book = await openBookWithId(crawled);
   const row = siteGroup(book, 'other.test').locator('.book-row');
   const menu = book.getByRole('menu', { name: 'Book' });
-  const items = ['Go to Source', 'Refetch', 'Export…', 'Organize…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
+  const items = ['Go to Source', 'Refetch', 'Export…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
   await book.keyboard.press('Escape');
@@ -2295,7 +2312,7 @@ async function setEnabled(settings, name, enabled) {
   assert.equal(await settings.getByRole('checkbox', { name: `Enable ${name}`, exact: true }).isChecked(), enabled);
 }
 
-test('disabling built-in plugins hides them from Export while keeping EPUB previews working, and shows an empty-state prompt when all are off', async () => {
+test('disabling built-in plugins hides them from Export while keeping the reader working, and shows an empty-state prompt when all are off', async () => {
   let book = await openBookWithId(crawled);
   const names = Object.values(EXPORTER_PLUGINS);
   const dismissSaved = async () => {
@@ -2352,7 +2369,7 @@ test('disabling built-in plugins hides them from Export while keeping EPUB previ
   await options.waitFor({ state: 'detached' });
 });
 
-test('chapter preview renders via the active EPUB plugin spine order and reverts to built-in EPUB when an override is removed', async () => {
+test('chapter preview follows the saved order even with a custom exporter that reverses it', async () => {
   let book = await openBookWithId(crawled);
   let settings = await pluginSettings(book);
   await addPluginFile(settings, 'my-epub.js', `module.exports = {
@@ -2373,11 +2390,12 @@ test('chapter preview renders via the active EPUB plugin spine order and reverts
 
   book = await openBookWithId(crawled);
   const titles = (await chaptersOf(book).allTextContents()).map((title) => title.trim());
-  const shown = book.frameLocator('iframe.preview').locator('h2.mine');
-  await shown.getByText(titles.at(-1), { exact: true }).waitFor();
+  const preview = book.frameLocator('iframe.preview');
+  await preview.locator('h1.title_head', { hasText: titles[0] }).waitFor();
+  assert.equal(await preview.locator('h2.mine').count(), 0);
   await openChapters(book);
   await chaptersOf(book).last().click();
-  await shown.getByText(titles[0], { exact: true }).waitFor();
+  await preview.locator('h1.title_head', { hasText: titles.at(-1) }).waitFor();
 
   settings = await pluginSettings(book);
   await settings.getByRole('button', { name: 'Remove My EPUB' }).click();
@@ -2388,7 +2406,7 @@ test('chapter preview renders via the active EPUB plugin spine order and reverts
   assert.equal(await book.frameLocator('iframe.preview').locator('h2.mine').count(), 0);
 });
 
-test('keeps original WebP images in Markdown while transcoding opaque/transparent WebP to JPEG/PNG in EPUB and previews', async () => {
+test('keeps original WebP images in Markdown while transcoding opaque/transparent WebP to JPEG/PNG in EPUB', async () => {
   const tab = await tabShowing(`${base}/pictures.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
@@ -2727,6 +2745,57 @@ test('the library and popup track discovered links while only the first page is 
   await tab.close();
 });
 
+test('chapter preview opens without reading export plugins', async () => {
+  const book = await bookOfPage(base + '/book/reader.html');
+  try {
+    await book.addInitScript(() => {
+      const fetch = window.fetch;
+      window.pluginRequests = [];
+      window.fetch = (url, ...args) => {
+        if (String(url).includes('/plugins/')) {
+          window.pluginRequests.push(String(url));
+          throw new Error('Export plugins unavailable');
+        }
+        return fetch(url, ...args);
+      };
+    });
+    await book.reload();
+    await book.frameLocator('iframe.preview').locator('pre .hljs-keyword').first().waitFor();
+    assert.deepEqual(await book.evaluate(() => window.pluginRequests), []);
+  } finally {
+    await book.close();
+  }
+});
+
+test('chapter preview delays syntax highlighting until code approaches the viewport', async () => {
+  const page = await tabShowing(`chrome-extension://${id}/library.html`);
+  try {
+    const initial = await page.evaluate(async () => {
+      const { enhanceChapter } = await import('./reader.js');
+      const frame = document.createElement('iframe');
+      frame.id = 'chapter';
+      frame.style.cssText = 'position:fixed;inset:0;width:500px;height:300px';
+      document.body.append(frame);
+      const doc = frame.contentDocument;
+      const listing = '<pre><code class="language-javascript">const count = 42;</code></pre>';
+      doc.body.innerHTML = listing + '<div style="height:5000px"></div>' + listing + listing;
+      enhanceChapter(doc);
+      // Search marks are added after enhancement, before the observer runs.
+      doc.querySelectorAll('pre code')[2].innerHTML = 'const <mark>count</mark> = 42;';
+      return [doc.querySelectorAll('.rk-code-bar').length, doc.querySelectorAll('.hljs-keyword').length];
+    });
+    assert.deepEqual(initial, [3, 0]);
+    const blocks = page.frameLocator('#chapter').locator('pre');
+    await blocks.first().locator('.hljs-keyword').waitFor();
+    assert.equal(await blocks.nth(1).locator('.hljs-keyword').count(), 0);
+    await blocks.nth(1).scrollIntoViewIfNeeded();
+    await blocks.nth(1).locator('.hljs-keyword').waitFor();
+    assert.equal(await blocks.last().locator('mark').textContent(), 'count');
+  } finally {
+    await page.close();
+  }
+});
+
 test('rich chapter preview typesets math, highlights code and reversibly sorts data', async () => {
   const tab = await tabShowing(base + '/book/reader.html');
   const popup = await popupOver(tab);
@@ -2752,7 +2821,7 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   assert.equal(await preview.locator('math msup').count(), 1);
   assert.equal(await preview.locator('math').count(), 3);
   assert.match(await preview.locator('body').textContent(), /between \$5 and \$10\. Keep \$x\$/);
-  assert.ok(await preview.locator('pre .hljs-keyword').count());
+  await preview.locator('pre .hljs-keyword').first().waitFor();
   await preview.getByRole('button', { name: 'Wrap lines' }).click();
   assert.equal(await preview.locator('pre').evaluate((el) => getComputedStyle(el).whiteSpace), 'pre-wrap');
   const sort = preview.getByRole('button', { name: 'Mean (°C)' });
@@ -2793,7 +2862,7 @@ test('custom book order survives changes to sort and reloads', async () => {
 test('a single page offers link insertion without selection or reorder instructions', async () => {
   const page = await libraryPage();
   await page.evaluate(() => localStorage.removeItem('guide.capture'));
-  unavailable.add('/sitemap.xml');
+  unavailable.set('/sitemap.xml', 404);
   const tab = await tabShowing(base + '/pictures.html?only');
   const popup = await popupOver(tab);
   await popup.setViewportSize({ width: 480, height: 600 });

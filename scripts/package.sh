@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-bash "${root}/scripts/reader_assets.sh"
+node "${root}/scripts/reader_assets.mjs"
 cd "${root}/extension"
 if [ ! -f engine/generated/rknit_wasm_bg.wasm ]; then
   echo "The engine is not installed: run scripts/fetch_engine.sh" >&2
@@ -12,15 +12,14 @@ if [ ! -f plugins/index.json ]; then
   echo "The plugins are not installed: run scripts/fetch_plugins.sh" >&2
   exit 1
 fi
+if [ ! -s engine/generated/THIRD-PARTY-LICENSES.md ]; then
+  echo "Missing engine license notices. Run scripts/fetch_engine.sh" >&2
+  exit 1
+fi
 version=$(node -p "require('./manifest.json').version")
 mkdir -p "${root}/dist"
 zip="${root}/dist/readknit-${version}.zip"
 rm -f "${zip}"
-zip -qr "${zip}" . -x '.DS_Store' -x '*/.DS_Store'
-licenses="${root}/node_modules/rknit-wasm/THIRD-PARTY-LICENSES.md"
-if [ ! -f "${licenses}" ]; then
-  echo "The installed engine package is missing THIRD-PARTY-LICENSES.md; re-run scripts/fetch_engine.sh" >&2
-  exit 1
-fi
-(cd "${root}" && zip -q "${zip}" LICENSE && zip -qj "${zip}" "${licenses}")
+zip -qr "${zip}" . -x '.DS_Store' -x '*/.DS_Store' 'engine/generated/THIRD-PARTY-LICENSES.md'
+zip -qj "$zip" "$root/LICENSE" engine/generated/THIRD-PARTY-LICENSES.md
 echo "Packed dist/readknit-${version}.zip"

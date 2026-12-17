@@ -150,7 +150,7 @@
    "Texts/file-1.html": "2edfda06b5ac41267370",
    "Texts/file-2.html": "d1b95e9cec83ab0bd9ab",
    "Texts/file-3.html": "bcac0360252540059496",
-   "Texts/file-4.html": "22934a7ecc451a82532a",
+   "Texts/file-4.html": "55ff2631fb092812be3a",
    "Texts/file-5.html": "17cd8efbff1a472052d0",
    "X/noext": "4c4b6a3be1314ab86138",
    "content.opf": "22da1218b90b3f800d16",
@@ -172,7 +172,7 @@
    "Texts/file-1.html": "2edfda06b5ac41267370",
    "Texts/file-2.html": "d1b95e9cec83ab0bd9ab",
    "Texts/file-3.html": "bcac0360252540059496",
-   "Texts/file-4.html": "22934a7ecc451a82532a",
+   "Texts/file-4.html": "55ff2631fb092812be3a",
    "Texts/file-5.html": "17cd8efbff1a472052d0",
    "X/noext": "4c4b6a3be1314ab86138",
    "content.opf": "56ec490421120785e781",
@@ -285,7 +285,7 @@
    "a-b- -Edge- - Book…/01-chapter.md": "0ef467d97bdc15b29bf2",
    "a-b- -Edge- - Book…/02-part-2.md": "9ecb7d92bde5f7e0a56a",
    "a-b- -Edge- - Book…/03-gone.md": "569dc01cd54e7f42635a",
-   "a-b- -Edge- - Book…/04-again.md": "e93381915c50a8e7649a",
+   "a-b- -Edge- - Book…/04-again.md": "5ebd048068791756767e",
    "a-b- -Edge- - Book…/05-mailto.md": "ec08c27957166b694af3",
    "a-b- -Edge- - Book…/Images/chart.png": "4c4b6a3be1314ab86138",
    "a-b- -Edge- - Book…/Images/noext": "4c4b6a3be1314ab86138",
@@ -335,7 +335,7 @@
  "jsonl, a document of edge cases": {
   "filename": "a-b- -Edge- - Book….jsonl",
   "files": {
-   "a-b- -Edge- - Book….jsonl": "b346e5a0a98c66378b82"
+   "a-b- -Edge- - Book….jsonl": "320d8ad15b0044d73e80"
   }
  },
  "jsonl, a document of one empty section": {
@@ -707,73 +707,73 @@
  "chunks, a document of edge cases": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "b63905260c1cd3d17ce3"
+   "a-b- -Edge- - Book….chunks.jsonl": "9681d098805667028523"
   }
  },
  "chunks, a document of edge cases, with a WordPiece tokenizer, of default sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "1cef46f9406895c362f3"
+   "a-b- -Edge- - Book….chunks.jsonl": "459cb8d45c056d667c21"
   }
  },
  "chunks, a document of edge cases, with a WordPiece tokenizer, of small sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "dc0bd116cc4976eb134b"
+   "a-b- -Edge- - Book….chunks.jsonl": "ad0efadd3a9d639b1a74"
   }
  },
  "chunks, a document of edge cases, with a WordPiece tokenizer, without heading paths or image descriptions": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "3994c147d40f5d545559"
+   "a-b- -Edge- - Book….chunks.jsonl": "f258f1e29e69084ea0c6"
   }
  },
  "chunks, a document of edge cases, with a BPE tokenizer, of default sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "9e74295dfa853bcc6467"
+   "a-b- -Edge- - Book….chunks.jsonl": "dc100b1338957bb4b879"
   }
  },
  "chunks, a document of edge cases, with a BPE tokenizer, of small sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "ce7eadc19f522048c22f"
+   "a-b- -Edge- - Book….chunks.jsonl": "a1738354dbdc60cd454d"
   }
  },
  "chunks, a document of edge cases, with a BPE tokenizer, without heading paths or image descriptions": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "dcc76753ea5873bcd3d7"
+   "a-b- -Edge- - Book….chunks.jsonl": "0d1ca7b629ed98d501c7"
   }
  },
  "chunks, a document of edge cases, with a Unigram tokenizer, of default sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "e1f813d87caea7654b3a"
+   "a-b- -Edge- - Book….chunks.jsonl": "f7455da76a5af023ccb5"
   }
  },
  "chunks, a document of edge cases, with a Unigram tokenizer, of small sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "df2594b0510f63aaf4b1"
+   "a-b- -Edge- - Book….chunks.jsonl": "71e8f36a03d983d7cd3f"
   }
  },
  "chunks, a document of edge cases, with a Unigram tokenizer, without heading paths or image descriptions": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "00629565aafee5d4d67a"
+   "a-b- -Edge- - Book….chunks.jsonl": "75d903fe6616169c3b3a"
   }
  },
  "chunks, a document of edge cases, counted with a tiktoken Export chose": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "8bbb1f3dfa55ba0bed92"
+   "a-b- -Edge- - Book….chunks.jsonl": "504041102b553c994241"
   }
  },
  "chunks, a document of edge cases, counted with a tokenizer.json Export chose": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "c95d8eae8df7086f25bb"
+   "a-b- -Edge- - Book….chunks.jsonl": "f07ad077adad0822b774"
   }
  },
  "chunks, a document of one empty section": {
@@ -924,7 +924,7 @@
    "a-b- -Edge- - Book…/01 Chapter.md": "c7e8478055344ff98f2b",
    "a-b- -Edge- - Book…/02 Part 2.md": "e8ff245c86e3dde72789",
    "a-b- -Edge- - Book…/03 Gone.md": "726866978d0cf10785a7",
-   "a-b- -Edge- - Book…/04 Again.md": "a3a295bb231b01b4e4ad",
+   "a-b- -Edge- - Book…/04 Again.md": "feb722fd4817c4285068",
    "a-b- -Edge- - Book…/05 Mailto.md": "9bb67b1db1e3a4da7539",
    "a-b- -Edge- - Book…/Images/chart.png": "4c4b6a3be1314ab86138",
    "a-b- -Edge- - Book…/Images/noext": "4c4b6a3be1314ab86138",
@@ -1000,7 +1000,7 @@
    "assets/noext": "4c4b6a3be1314ab86138",
    "assets/noext-2": "4c4b6a3be1314ab86138",
    "info.json": "81ec5283a9ba9a74a4f3",
-   "text.md": "50cd3ae8e90bc0bf04aa"
+   "text.md": "f103593b71c05856eb1d"
   }
  },
  "textpack, a document of one empty section": {
@@ -1092,7 +1092,7 @@
    "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___01 Chapter.md": "4826ef2198f131ede1bd",
    "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___02 Part 2.md": "601d7df67360cd0c9a91",
    "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___03 Gone.md": "66870d77aa8846b69be5",
-   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___04 Again.md": "ab26183e111da93eca2f",
+   "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___04 Again.md": "b03c62c55c152f2721da",
    "a-b- -Edge- - Book…/pages/a-b- -Edge- - Book…___05 Mailto.md": "4d011464164125247f71"
   }
  },
@@ -1136,7 +1136,7 @@
  "roam, a document of edge cases": {
   "filename": "a-b- -Edge- - Book….roam.json",
   "files": {
-   "a-b- -Edge- - Book….roam.json": "afb6bc60ff3572f35024"
+   "a-b- -Edge- - Book….roam.json": "9c092435e6b57e472d80"
   }
  },
  "roam, a document of one empty section": {
@@ -1227,7 +1227,7 @@
    "a-b- -Edge- - Book…/01 Chapter.md": "6fa4a4a658d74137106e",
    "a-b- -Edge- - Book…/01 Chapter/02 Part 2.md": "e6e897ce58a9684b5269",
    "a-b- -Edge- - Book…/03 Gone.md": "e201a93aebc8d5f58b47",
-   "a-b- -Edge- - Book…/04 Again.md": "7c9ff13cfc8d1930834b",
+   "a-b- -Edge- - Book…/04 Again.md": "174d0cab63c99472562d",
    "a-b- -Edge- - Book…/05 Mailto.md": "3bd822726901b944c44a",
    "a-b- -Edge- - Book…/Chapters.csv": "beeef05643a87554aedd",
    "a-b- -Edge- - Book…/Images/chart.png": "4c4b6a3be1314ab86138",
@@ -1278,7 +1278,7 @@
  "html, a document of edge cases": {
   "filename": "a-b- -Edge- - Book….html",
   "files": {
-   "a-b- -Edge- - Book….html": "0d9fdcc9a93c5130c10c"
+   "a-b- -Edge- - Book….html": "b4023a043344559bb15b"
   }
  },
  "html, a document of one empty section": {
