@@ -128,7 +128,7 @@ progress::-webkit-progress-value { background: var(--accent-solid); border-radiu
 
 body.library { display: flex; height: 100vh; overflow: hidden; }
 #sidebar { width: 288px; flex: none; overflow: hidden; border-right: 1px solid var(--line); background: var(--panel); }
-.sidebar-inner { --actions: 52px; width: 288px; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.sidebar-inner { --actions: 80px; width: 288px; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 body.library-folded #sidebar { width: 0; border-right-color: transparent; visibility: hidden; }
 body.ready #sidebar { transition: width 0.24s ease, border-color 0.24s ease, visibility 0s; }
 body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 0.24s ease, visibility 0s 0.24s; }
@@ -163,20 +163,20 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 }
 .book-title > span { display: block; width: max-content; }
 .book-text .book-progress { position: absolute; left: 0; bottom: -4px; width: 100%; height: 2px; margin: 0; }
-.book-actions { display: grid; grid-template-columns: 1fr 24px; place-items: center; width: var(--actions); }
+.book-actions { display: grid; grid-template-columns: 1fr 1fr 24px; place-items: center; width: var(--actions); }
 .book-row .book-actions { position: absolute; right: 0; top: 50%; translate: 0 -50%; opacity: 0; pointer-events: none; }
 .book-actions button { width: 24px; min-height: 24px; padding: 0; border: none; background: none; color: var(--secondary); }
 .book-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .book-actions svg { width: 16px; height: 16px; }
-.book-actions input { grid-column: 2; width: 14px; height: 14px; cursor: pointer; }
+.book-actions input { grid-column: 3; width: 14px; height: 14px; cursor: pointer; }
 .book-list.picking .book-text { --actions: 24px; }
-.book-list.picking button.thumb-export, .book-text:has(.rename-field) .book-actions { display: none; }
+.book-list.picking .book-actions button, .book-text:has(.rename-field) .book-actions { display: none; }
 .book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-text, .book-list.picking .book-text { --fade: var(--actions); }
 .book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-actions, .book-list.picking .book-actions { opacity: 1; pointer-events: auto; }
 input.rename-field { width: 100%; padding: 1px 5px; font-weight: 600; }
 button.new-pages { flex: none; align-self: center; min-height: 20px; padding: 0 8px; border: none; border-radius: 999px; background: var(--accent-solid); color: var(--accent-text); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 button.new-pages:hover:not(:disabled) { filter: brightness(1.1); }
-.library-foot { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 13px 0 8px; overflow: hidden; border-top: 1px solid var(--line); }
+.library-foot { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 16px 0 8px; overflow: hidden; border-top: 1px solid var(--line); }
 button.foot-button { gap: 1px; min-height: 30px; min-width: 30px; padding: 0 5px; border: none; border-radius: 7px; background: none; color: var(--secondary); }
 button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .foot-icon { display: inline-flex; }
@@ -490,9 +490,11 @@ button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
 .library-foot .book-sort { width: 40px; color: var(--secondary); }
 .library-foot .book-sort svg + svg { width: 12px; }
 .library-foot .book-sort[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
-.library-foot button.primary { min-width: 112px; font-variant-numeric: tabular-nums; }
-.library-foot button.primary:disabled { background: var(--raised); border-color: var(--line); color: var(--secondary); opacity: 0.7; }
-.library-foot label { display: grid; place-items: center; width: 30px; height: 30px; margin-left: 4px; cursor: pointer; }
+.library-foot .export-selection { gap: 5px; padding: 0 8px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.library-foot .export-selection:disabled, .library-foot .book-delete { color: var(--secondary); }
+.library-foot .book-delete { min-width: 24px; padding: 0; }
+#sidebar button.book-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.library-foot label { display: grid; place-items: center; width: 24px; height: 30px; cursor: pointer; }
 .library-foot input { width: 14px; height: 14px; cursor: pointer; }
 .context-menu { max-height: calc(100vh - 12px); max-width: min(360px, 95vw); overflow: auto; }
 .context-menu button { flex-shrink: 0; overflow-wrap: anywhere; text-align: start; }

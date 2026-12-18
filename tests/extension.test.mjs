@@ -1506,9 +1506,10 @@ test('compact library rows reveal long titles behind hover actions without resiz
   assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '1');
   await screenshot(book, 'library-row-hover');
   const end = await text.boundingBox();
-  const button = await actions.getByRole('button').boundingBox();
+  const button = await actions.getByRole('button', { name: /^Export/ }).boundingBox();
+  const trash = await actions.getByRole('button', { name: /^Delete/ }).boundingBox();
   assert.ok(end.x + end.width <= button.x && end.x + end.width > button.x - 24);
-  assert.ok(button.x < (await actions.getByRole('checkbox').boundingBox()).x);
+  assert.ok(button.x < trash.x && trash.x < (await actions.getByRole('checkbox').boundingBox()).x);
   await book.mouse.move(0, 0);
   assert.equal((await text.boundingBox()).x, bounds.x);
   await text.evaluate((label) => { label.textContent = 'Short'; });
@@ -1540,9 +1541,8 @@ test('library sorts books across sites and persists footer sort order', async ()
   await screenshot(book, 'library-sites');
 
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-  const sort = sidebar.getByRole('group', { name: 'Sort books' });
-  const date = sort.getByRole('button', { name: /Sort by date added/ });
-  const title = sort.getByRole('button', { name: /Sort by title/ });
+  const date = sidebar.getByRole('button', { name: /Sort by date added/ });
+  const title = sidebar.getByRole('button', { name: /Sort by title/ });
   const selectAll = sidebar.getByRole('checkbox', { name: 'Select all books', exact: true });
   assert.ok((await date.boundingBox()).x < (await title.boundingBox()).x);
   assert.ok((await title.boundingBox()).x < (await selectAll.boundingBox()).x);
@@ -1631,7 +1631,9 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   const before = await list.boundingBox();
   await book.emulateMedia({ colorScheme: 'dark' });
   assert.equal(await exportBooks.textContent(), 'Export');
-  const exportBounds = await exportBooks.boundingBox();
+  const trash = foot.getByRole('button', { name: 'Delete selected books' });
+  const trashBounds = await trash.boundingBox();
+  assert.ok(await trash.isDisabled());
   await screenshot(foot, 'footer-empty');
   assert.ok(await exportBooks.isDisabled());
   assert.ok(!(await toggle.isChecked()));
@@ -1643,6 +1645,7 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal(await picked.count(), 1);
   assert.ok(await toggle.evaluate((input) => input.indeterminate));
   assert.ok(await exportBooks.isEnabled());
+  assert.ok(await trash.isEnabled());
   assert.equal(await exportBooks.textContent(), 'Export 1');
   await screenshot(foot, 'footer-partial');
   assert.deepEqual(await list.boundingBox(), before);
@@ -1656,7 +1659,7 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal(await picked.count(), several);
   assert.ok(await toggle.isChecked());
   assert.equal(await exportBooks.textContent(), 'Export all');
-  assert.deepEqual(await exportBooks.boundingBox(), exportBounds);
+  assert.deepEqual(await trash.boundingBox(), trashBounds);
   await screenshot(foot, 'footer-all');
   await book.emulateMedia({ colorScheme: null });
   assert.ok(!(await toggle.evaluate((input) => input.indeterminate)));
@@ -1703,6 +1706,54 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal(single.items.length, 1);
   assert.match(single.items[0].filename, /\.epub$/);
   await book.keyboard.press('Escape');
+});
+
+test('row and footer deletion confirm the target and preserve unselected books', async () => {
+  const book = await libraryPage();
+  await book.reload();
+  await book.locator('#sidebar .book-row').first().waitFor();
+  const rows = book.locator('#sidebar .book-row');
+  const ids = () => rows.evaluateAll((all) => all.map((row) => row.dataset.book).sort());
+  const original = await ids();
+  const added = [];
+  for (const path of ['reader.html', 'news.html', 'ch04-03-windows.html']) {
+    const page = await bookOfPage(`${base}/book/${path}?delete-test`);
+    const id = await page.locator('#sidebar .book-row.selected').getAttribute('data-book');
+    await page.close();
+    const row = book.locator(`#sidebar .book-row[data-book="${id}"]`);
+    await row.waitFor();
+    added.push(row);
+  }
+  const confirmDelete = async (button, accept) => {
+    let question;
+    book.once('dialog', (dialog) => {
+      question = dialog.message();
+      return accept ? dialog.accept() : dialog.dismiss();
+    });
+    await button.click();
+    return question;
+  };
+  const [first, second, third] = added;
+  await first.hover();
+  const remove = first.getByRole('button', { name: /^Delete/ });
+  const title = await first.getAttribute('title');
+  assert.ok((await confirmDelete(remove, false)).includes(title));
+  assert.equal(await rows.count(), original.length + 3);
+  await confirmDelete(remove, true);
+  await first.waitFor({ state: 'detached' });
+  await second.hover();
+  await second.getByRole('checkbox').click();
+  await third.getByRole('checkbox').click();
+  const trash = book.getByRole('button', { name: 'Delete selected books' });
+  assert.match(await confirmDelete(trash, false), /Delete 2 selected books/);
+  assert.equal(await book.locator('#sidebar .book-row.picked').count(), 2);
+  await confirmDelete(trash, true);
+  await second.waitFor({ state: 'detached' });
+  await third.waitFor({ state: 'detached' });
+  assert.ok(await trash.isDisabled());
+  await book.reload();
+  await rows.nth(original.length - 1).waitFor();
+  assert.deepEqual(await ids(), original);
 });
 
 test('book context menu matches on sidebar rows and previews, opens source, exports in background, and deletes books', async () => {

@@ -33,6 +33,7 @@ const addressOf = (place) => {
 
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
+  trash: svg('<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1l.7-9M6.5 7v4M9.5 7v4"/>'),
   clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
   alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
@@ -87,6 +88,7 @@ class LibraryPage {
     this.renaming = null;
     this.picked = new Set();
     this.pickedFrom = null;
+    this.deleting = false;
     this.order = [];
     this.exports = [];
     this.taskLines = h('div.status-lines.task-lines', { role: 'status' });
@@ -343,13 +345,13 @@ class LibraryPage {
     const single = books.length === 1;
     const task = this.tell({
       name,
-      book: single ? books[0].id : null,
+      ids: new Set(books.map((book) => book.id)),
       working: `Exporting ${describeExportSelection(config, catalog)}…`,
     });
     try {
       const plugins = await enabledPlugins();
       const saved = await engine('exportBooks', {
-        ids: books.map((book) => book.id),
+        ids: [...task.ids],
         config,
         css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),
         plugins: approximately ? plugins.map((plugin) => ({ ...plugin, options: countingApproximately(plugin.manifest, plugin.options) })) : plugins,
@@ -445,39 +447,59 @@ class LibraryPage {
     }
   }
 
-  async exportPicked() {
-    const books = this.order.filter((id) => this.picked.has(id)).map((id) => this.state.books.find((book) => book.id === id));
-    await this.export(books);
+  pickedBooks() {
+    const books = new Map(this.state.books.map((book) => [book.id, book]));
+    return this.order.filter((id) => this.picked.has(id)).map((id) => books.get(id));
   }
 
   refreshSelection() {
     const selected = this.picked.size;
     this.bookList.classList.toggle('picking', selected > 0);
-    this.exportSelection.disabled = !selected;
+    this.exportSelection.disabled = !selected || this.deleting;
+    this.deleteSelection.disabled = !selected || this.deleting;
     this.selectAll.checked = selected > 0 && selected === this.order.length;
     this.exportLabel.textContent = this.selectAll.checked ? 'Export all' : selected ? `Export ${selected}` : 'Export';
     this.selectAll.indeterminate = selected > 0 && !this.selectAll.checked;
     this.selectAll.title = this.selectAll.checked ? 'Clear selection (Esc)' : 'Select all books (⌘A / Ctrl+A)';
   }
 
-  async delete(book) {
-    if (!confirm(`Delete “${book.title}” from your library?\n\nIts chapters and images will be removed. Exported files will not be affected.`)) {
+  exporting(book) {
+    return this.exports.some((task) => task.working && task.ids.has(book.id));
+  }
+
+  async deleteBooks(books) {
+    if (this.deleting || !books.length) return;
+    if (books.some((book) => this.exporting(book))) {
+      this.say('Wait for the export to finish before deleting these books.');
       return;
     }
+    const target = books.length === 1 ? `“${books[0].title}”` : `${books.length} selected books`;
+    if (!confirm(`Delete ${target} from your library?\n\nChapters and images will be removed. Exported files will not be affected.`)) return;
+
+    this.deleting = true;
+    this.refreshSelection();
+    const failures = [];
     try {
-      await engine('delete', { id: book.id });
-      await forgetBook(book.id);
-      this.say('');
-    } catch (error) {
-      this.say(`Couldn't delete “${book.title}”: ${error.message}`);
+      for (const book of books) {
+        try {
+          await engine('delete', { id: book.id });
+          await forgetBook(book.id);
+        } catch (error) {
+          failures.push(`Couldn't delete “${book.title}”: ${error.message}`);
+        }
+      }
+      this.say(failures.join(' '));
+      await this.reload();
+    } finally {
+      this.deleting = false;
+      this.refreshSelection();
     }
-    await this.reload();
   }
 
   bookItems(book) {
     const source = sourceOf(book);
     const refetching = this.state.refetches[book.id]?.isWorking;
-    const exporting = this.exports.some((task) => task.working && task.book === book.id);
+    const exporting = this.exporting(book);
     return [
       { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' },
       {
@@ -492,7 +514,7 @@ class LibraryPage {
       { label: 'Watch for New Pages…', act: () => editBookWatch(book) },
       { label: 'Custom CSS…', act: () => editBookCss(book) },
       SEPARATOR,
-      { label: 'Delete…', act: () => this.delete(book), destructive: true, disabled: exporting },
+      { label: 'Delete…', act: () => this.deleteBooks([book]), destructive: true, disabled: exporting },
     ];
   }
 
@@ -625,6 +647,15 @@ class LibraryPage {
             this.export([book]);
           },
         }),
+        h('button.book-delete', {
+          title: `Delete “${book.title}”…`,
+          'aria-label': `Delete ${book.title}`,
+          innerHTML: ICONS.trash,
+          onclick: (event) => {
+            event.stopPropagation();
+            this.deleteBooks([book]);
+          },
+        }),
         h('input', {
           type: 'checkbox',
           checked: picked,
@@ -744,18 +775,23 @@ class LibraryPage {
     };
     this.syncSort();
     this.exportLabel = h('span');
-    this.exportSelection = h('button.primary', {
+    this.exportSelection = h('button.foot-button.export-selection', {
       title: 'Export selected books…',
-      onclick: () => this.exportPicked(),
+      onclick: () => this.export(this.pickedBooks()),
     }, h('span.tool-icon', { innerHTML: BAR_ICONS.export }), this.exportLabel);
+    this.deleteSelection = h('button.foot-button.book-delete', {
+      title: 'Delete selected books…',
+      'aria-label': 'Delete selected books',
+      innerHTML: ICONS.trash,
+      onclick: () => this.deleteBooks(this.pickedBooks()),
+    });
     this.selectAll = h('input', {
       type: 'checkbox',
       'aria-label': 'Select all books',
       onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
     });
-    fill(this.footBar,
-      h('span.tool-group', { role: 'group', 'aria-label': 'Sort books' }, buttons),
-      h('span.spacer'), this.exportSelection, h('label', this.selectAll));
+    fill(this.footBar, buttons, h('span.spacer'),
+      this.exportSelection, this.deleteSelection, h('label', this.selectAll));
   }
 }
 
