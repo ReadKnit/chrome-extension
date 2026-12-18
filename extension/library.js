@@ -33,6 +33,8 @@ const addressOf = (place) => {
 
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
+  clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
+  alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
   picked: svg('<path d="m3.5 8.5 3 3 6-7"/>'),
 };
@@ -44,8 +46,8 @@ const ARROWS = {
   desc: svg('<path d="M8 2v12m-5-5 5 5 5-5"/>'),
 };
 const SORTS = {
-  added: { icon: BAR_ICONS.day, off: 'off', asc: 'oldest first', desc: 'newest first' },
-  title: { icon: BAR_ICONS.text, off: 'off', asc: 'A–Z', desc: 'Z–A' },
+  added: { icon: ICONS.clock, off: 'off', asc: 'oldest first', desc: 'newest first' },
+  title: { icon: ICONS.alphabet, off: 'off', asc: 'A–Z', desc: 'Z–A' },
 };
 
 function readSort() {
