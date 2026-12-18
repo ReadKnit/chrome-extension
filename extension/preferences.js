@@ -1,6 +1,7 @@
 import { sourceOf } from './books.js';
 
 const BOOKS = 'bookPreferences';
+export const TOP_LEVEL = 'Top level';
 const COLLECTIONS = 'collectionPreferences';
 const SOURCES = 'sourcePreferences';
 const WATCHED = 'watched';
@@ -65,7 +66,7 @@ export async function saveCollectionOrder(names) {
 }
 
 export async function renameCollection(name, next) {
-  if (next.toLowerCase() === 'uncollected') throw new Error('Choose a different collection name.');
+  if (next.toLowerCase() === TOP_LEVEL.toLowerCase()) throw new Error('Choose a different collection name.');
   const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {} } = await chrome.storage.local.get([BOOKS, COLLECTIONS]);
   const names = [...Object.keys(collections), ...Object.values(books).map((book) => book.collection)];
   if (names.some((other) => other && other !== name && other.toLowerCase() === next.toLowerCase())) {

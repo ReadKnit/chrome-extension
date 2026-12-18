@@ -51,7 +51,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 - **Listen** to a chapter with **Speak**, which uses voices on your device.
 - **Schedule checks** for new pages. Choose which ones to add to your existing book.
 
-Hover over a book and click **…** to export, move, or delete it. Choose **Move to…** to pick an existing collection or create one. Each book belongs to at most one collection. Choose **Uncollected** to take it out. Empty collections stay in the sidebar so you can drag books back into them. To remove an empty collection, click **…** and choose **Remove Collection**.
+Hover over a book and click **…** to export, move, or delete it. Choose **Move to…** to pick an existing collection or create one. Each book belongs to at most one collection. Choose **Top level** to take it out. Empty collections stay in the sidebar so you can drag books back into them. To remove an empty collection, click **…** and choose **Remove Collection**.
 
 To move several books together, select their checkboxes and click the folder arrow between export and delete at the bottom of the sidebar. You can also drag any selected book to move the whole selection in sidebar order. Dragging an unselected book moves only that book.
 

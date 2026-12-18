@@ -13,7 +13,7 @@ import { compareBooks, detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
-  cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
+  TOP_LEVEL, cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
   removeCollection, renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf, sitesOf,
 } from './preferences.js';
 
@@ -739,8 +739,9 @@ class LibraryPage {
     const sources = new Set(ids.map((id) => this.collectionOf(id)));
     const create = h('option', {}, 'New collection…');
     const select = h('select', { onchange: update },
-      names.map((name) => h('option', { value: name, disabled: sources.size === 1 && sources.has(name) }, name)),
-      sources.size > 1 || !sources.has('') ? h('option', { value: '' }, 'Uncollected') : null,
+      names.map((name) => h('option', { value: name, disabled: sources.size === 1 && sources.has(name) },
+        name.toLowerCase() === TOP_LEVEL.toLowerCase() ? `${name} (collection)` : name)),
+      sources.size > 1 || !sources.has('') ? h('option', { value: '' }, TOP_LEVEL) : null,
       create);
     const input = h('input', { type: 'text', oninput: update });
     const field = h('label.field', {}, 'Collection name', input);
@@ -757,7 +758,7 @@ class LibraryPage {
     function update() {
       field.hidden = !create.selected;
       const name = input.value.trim();
-      const duplicate = [...names, 'Uncollected'].some((existing) => existing.toLowerCase() === name.toLowerCase());
+      const duplicate = [...names, TOP_LEVEL].some((existing) => existing.toLowerCase() === name.toLowerCase());
       input.setCustomValidity(!field.hidden && duplicate ? 'Choose a different collection name.' : '');
       move.disabled = !field.hidden && !name;
     }

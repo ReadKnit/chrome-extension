@@ -3393,7 +3393,7 @@ test('move selected books together through the footer or by dragging any selecte
   await page.locator(`.collection + .book-row[data-book="${middle}"]`).waitFor();
   assert.deepEqual(await order(), [middle, first, last]);
   await move.click();
-  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Uncollected' });
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Top level' });
   await submit.click();
   await collection.locator('.collection-count', { hasText: '1' }).waitFor();
   await row(last).dragTo(collection);
