@@ -62,12 +62,14 @@ export async function setBookPreferences(id, patch) {
 }
 
 export async function forgetBook(id) {
-  await setBookPreferences(id, { css: null, watchHours: null, rank: null });
+  await setBookPreferences(id, { css: null, watchHours: null, rank: null, collection: null });
 }
 
-export async function saveBookOrder(ids) {
+export async function saveBookOrder(ids, moved, collection) {
   const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
   ids.forEach((id, rank) => { (books[id] ??= {}).rank = rank; });
+  if (collection) books[moved].collection = collection;
+  else delete books[moved].collection;
   await chrome.storage.local.set({ [BOOKS]: books });
   return books;
 }

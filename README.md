@@ -51,7 +51,9 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 - **Listen** to a chapter with **Speak**, which uses voices on your device.
 - **Schedule checks** for new pages. Choose which ones to add to your existing book.
 
-Drag a book above or below another to set a custom order. Click the clock (date added) or A–Z icon (title) at the bottom left of the sidebar to cycle through ascending, descending and off. When both are active, the last one you clicked sorts first and the other breaks ties. Turn both off to return to your custom order.
+Hover over a book and click **…** to export, move, or delete it. Choose **Move to…** to pick an existing collection or create one. Each book belongs to at most one collection. Choose **Uncollected** to take it out. Empty collections disappear.
+
+Drag a book onto a collection heading to add it to the end, or drop it above or below another book to set its position in that collection. Dropping beside a book turns off sorting. Sorting applies within each collection. Click the clock (date added) or A–Z icon (title) at the bottom left of the sidebar to cycle through ascending, descending and off. When both are active, the last one you clicked sorts first and the other breaks ties. Turn both off to return to your custom order.
 
 Use **?** beside the page count or the library search field to replay tips. Click **×** or press Escape to dismiss them.
 

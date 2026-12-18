@@ -1263,7 +1263,8 @@ async function exported(book, named) {
 
 async function exportOptions(book) {
   await book.locator('#sidebar .book-row.selected').hover();
-  await book.locator('#sidebar .book-row.selected button.thumb-export').click();
+  await book.locator('#sidebar .book-row.selected button.book-more').click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).waitFor();
   return sheet;
@@ -1277,14 +1278,15 @@ async function exportedFrom(sheet, named) {
 
 test('Export modal centers over the library, closes on backdrop click, exports a valid EPUB, and bundles all formats into one .zip', async () => {
   const book = await openBookWithId(crawled);
-  const exportButton = book.locator('#sidebar .book-row.selected button.thumb-export');
-  assert.equal(await exportButton.getAttribute('aria-label'), `Export ${await book.locator('#sidebar .book-row.selected').getAttribute('title')}`);
+  const moreButton = book.locator('#sidebar .book-row.selected button.book-more');
+  assert.equal(await moreButton.getAttribute('aria-label'), `More actions for ${await book.locator('#sidebar .book-row.selected').getAttribute('title')}`);
   assert.equal(await book.locator('.book-toolbar').getByRole('button', { name: /^Export/ }).count(), 0);
 
   await book.setViewportSize({ width: 1280, height: 560 });
   const startedEpub = new Date().toISOString();
   await book.locator('#sidebar .book-row.selected').hover();
-  await exportButton.click();
+  await moreButton.click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.waitFor();
   const box = await sheet.boundingBox();
@@ -1300,7 +1302,8 @@ test('Export modal centers over the library, closes on backdrop click, exports a
   await book.mouse.click(10, 400);
   await sheet.waitFor({ state: 'detached' });
   await book.locator('#sidebar .book-row.selected').hover();
-  await exportButton.click();
+  await moreButton.click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).click();
   const epub = await downloadsSince(book, startedEpub, /Saved to Downloads: .*\.epub/);
   assert.equal(epub.items.length, 1);
@@ -1316,7 +1319,8 @@ test('Export modal centers over the library, closes on backdrop click, exports a
       .observe(lines, { childList: true, subtree: true });
   });
   await book.locator('#sidebar .book-row.selected').hover();
-  await exportButton.click();
+  await moreButton.click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
   assert.ok(await sheet.getByRole('checkbox', { name: 'EPUB (.epub)', exact: true }).isChecked());
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).check();
   await screenshot(book, 'export-all-formats');
@@ -1520,10 +1524,10 @@ test('compact library rows reveal long titles behind hover actions without resiz
   assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '1');
   await screenshot(book, 'library-row-hover');
   const end = await text.boundingBox();
-  const button = await actions.getByRole('button', { name: /^Export/ }).boundingBox();
-  const trash = await actions.getByRole('button', { name: /^Delete/ }).boundingBox();
+  const button = await actions.getByRole('button', { name: /^More actions/ }).boundingBox();
+  assert.equal(await actions.getByRole('button').count(), 1);
   assert.ok(end.x + end.width <= button.x && end.x + end.width > button.x - 24);
-  assert.ok(button.x < trash.x && trash.x < (await actions.getByRole('checkbox').boundingBox()).x);
+  assert.ok(button.x < (await actions.getByRole('checkbox').boundingBox()).x);
   await book.mouse.move(0, 0);
   assert.equal((await text.boundingBox()).x, bounds.x);
   await text.evaluate((label) => { label.textContent = 'Short'; });
@@ -1691,7 +1695,7 @@ test('clearing the last checkbox releases hover while keyboard focus still revea
   assert.equal(await actions.evaluate((el) => getComputedStyle(el).pointerEvents), 'none');
   assert.equal(await first.locator('.book-title span').evaluate((el) => getComputedStyle(el).transform), 'none');
   await book.keyboard.press('Tab');
-  assert.ok(await first.locator('button.thumb-export').evaluate((el) => el.matches(':focus-visible')));
+  assert.ok(await first.locator('button.book-more').evaluate((el) => el.matches(':focus-visible')));
   assert.equal(await actions.evaluate((el) => getComputedStyle(el).pointerEvents), 'auto');
 });
 
@@ -1730,10 +1734,11 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal((await toggle.boundingBox()).x, (await rowCheck.boundingBox()).x);
   await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await picked.count(), 2);
-  const rowExport = rows.nth(1).locator('button.thumb-export');
+  const rowMore = rows.nth(1).locator('button.book-more');
   await rows.nth(1).hover();
-  assert.equal(await rowExport.evaluate((el) => getComputedStyle(el).opacity), '1');
-  await rowExport.click();
+  assert.equal(await rowMore.evaluate((el) => getComputedStyle(el).opacity), '1');
+  await rowMore.click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
   const singleSheet = book.locator('dialog.export-sheet');
   await singleSheet.getByRole('heading', { name: 'Export', exact: true }).waitFor();
   await singleSheet.getByRole('button', { name: 'Cancel' }).click();
@@ -1825,10 +1830,13 @@ test('row and footer deletion confirm the target and preserve unselected books',
   await second.getByRole('checkbox').click();
   await third.getByRole('checkbox').click();
   await first.hover();
-  const remove = first.getByRole('button', { name: /^Delete/ });
+  const remove = book.getByRole('menuitem', { name: 'Delete…' });
+  await first.locator('.book-more').click();
   const title = await first.getAttribute('title');
   assert.ok((await confirmDelete(remove, false)).includes(title));
   assert.equal(await rows.count(), original.length + 3);
+  await first.hover();
+  await first.locator('.book-more').click();
   await confirmDelete(remove, true);
   await first.waitFor({ state: 'detached' });
   assert.equal(await book.locator('#sidebar .book-row.picked').count(), 2);
@@ -1848,7 +1856,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const book = await openBookWithId(crawled);
   const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
   const menu = book.getByRole('menu', { name: 'Book' });
-  const items = ['Go to Source', 'Refetch', 'Export…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
+  const items = ['Go to Source', 'Refetch', 'Export…', 'Move to…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
   await book.keyboard.press('Escape');
@@ -2697,7 +2705,8 @@ test('disabling built-in plugins hides them from Export while keeping the reader
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
   await book.locator('#sidebar .book-row.selected').hover();
-  await book.locator('#sidebar .book-row.selected button.thumb-export').click();
+  await book.locator('#sidebar .book-row.selected button.book-more').click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
   const none = book.locator('.task-lines p.error', { hasText: 'No export plugins are enabled.' });
   await none.getByRole('button', { name: 'Open Plugins' }).click();
   await none.waitFor({ state: 'detached' });
@@ -3185,7 +3194,7 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   await tab.close();
 });
 
-test('custom book order survives changes to sort and reloads', async () => {
+test('custom book order and collections survive changes to sort and reloads', async () => {
   for (const path of ['/book/reader.html', '/book/news.html']) {
     const book = await bookOfPage(base + path);
     await book.close();
@@ -3209,6 +3218,47 @@ test('custom book order survives changes to sort and reloads', async () => {
   await page.reload();
   await rows.first().waitFor();
   assert.equal(await rows.first().getAttribute('data-book'), second);
+
+  const move = async (id) => {
+    await row(id).hover();
+    await row(id).locator('.book-more').click();
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Export…', 'Move to…', 'Delete…']);
+    await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  };
+  const heading = page.locator('.collection', { hasText: 'Reading' });
+  const uncollected = page.locator('.collection', { hasText: 'Uncollected' });
+  const submit = page.getByRole('button', { name: 'Move', exact: true });
+  await move(first);
+  await page.getByLabel('Collection name').fill('  Reading  ');
+  await submit.click();
+  await heading.waitFor();
+  await move(second);
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption('Reading');
+  await submit.click();
+  await page.locator('.collection + .book-row + .book-row[data-book="' + second + '"]').waitFor();
+  await row(first).dragTo(uncollected);
+  await page.locator('.collection + .book-row[data-book="' + second + '"]').waitFor();
+  await row(first).dragTo(heading);
+  await page.locator('.collection + .book-row + .book-row[data-book="' + first + '"]').waitFor();
+  await row(first).dragTo(row(second), { targetPosition: { x: 100, y: 4 } });
+  await page.locator('.collection + .book-row[data-book="' + first + '"]').waitFor();
+  await date.click();
+  await date.click();
+  await date.click();
+  await page.reload();
+  await heading.waitFor();
+  assert.deepEqual(await rows.evaluateAll((all) => all.slice(0, 2).map((el) => el.dataset.book)), [first, second]);
+  await uncollected.waitFor();
+
+  await move(second);
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'New collection…' });
+  await page.getByLabel('Collection name').fill('Reference');
+  await submit.click();
+  const reference = page.locator('.collection', { hasText: 'Reference' });
+  await reference.waitFor();
+  await row(second).dragTo(row(first), { targetPosition: { x: 100, y: 4 } });
+  await reference.waitFor({ state: 'detached' });
+  assert.deepEqual(await rows.evaluateAll((all) => all.slice(0, 2).map((el) => el.dataset.book)), [second, first]);
 });
 
 test('a single page offers link insertion without selection or reorder instructions', async () => {

@@ -1,4 +1,4 @@
-import { h, fill, count } from './dom.js';
+import { h, fill, count, sheet } from './dom.js';
 import { readingTips } from './guides.js';
 import { siteHue } from './cover.js';
 import { engine, onEngineChange } from './messages.js';
@@ -36,7 +36,7 @@ const ICONS = {
   book: svg('<g stroke="none"><rect x="2" y=".5" width="12" height="15" rx="2" fill="currentColor"/><path d="M4 1v14" stroke="white" opacity=".28"/><path d="M5 1v14" stroke="black" opacity=".28"/><path d="M9 .5h3V7l-1.5-1.3L9 7z" fill="#fff7df"/></g>'),
   exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
   deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
-  trash: svg('<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1l.7-9M6.5 7v4M9.5 7v4"/>'),
+  more: svg('<g fill="currentColor" stroke="none"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></g>'),
   clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
   alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
@@ -504,10 +504,16 @@ class LibraryPage {
     }
   }
 
-  bookItems(book) {
+  bookItems(book, compact = false) {
     const source = sourceOf(book);
     const refetching = this.state.refetches[book.id]?.isWorking;
     const exporting = this.exporting(book);
+    const actions = [
+      { label: 'Export…', act: () => this.export([book]), disabled: exporting },
+      { label: 'Move to…', act: () => this.chooseCollection(book) },
+    ];
+    const remove = { label: 'Delete…', act: () => this.deleteBooks([book]), destructive: true, disabled: exporting };
+    if (compact) return [...actions, SEPARATOR, remove];
     return [
       { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' },
       {
@@ -516,13 +522,13 @@ class LibraryPage {
         disabled: !source || refetching,
         title: source ? `Refetch this book from ${source.address} to pick up new pages` : 'This book has no saved source URL',
       },
-      { label: 'Export…', act: () => this.export([book]), disabled: exporting },
+      ...actions,
       SEPARATOR,
       { label: 'Details…', act: () => editBookDetails(book) },
       { label: 'Watch for New Pages…', act: () => editBookWatch(book) },
       { label: 'Custom CSS…', act: () => editBookCss(book) },
       SEPARATOR,
-      { label: 'Delete…', act: () => this.deleteBooks([book]), destructive: true, disabled: exporting },
+      remove,
     ];
   }
 
@@ -649,23 +655,16 @@ class LibraryPage {
       h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) },
         h('span', {}, book.title)),
       h('span.book-actions', {},
-        h('button.thumb-export', {
+        h('button.book-more', {
           type: 'button',
-          title: `Export “${book.title}”…`,
-          'aria-label': `Export ${book.title}`,
-          innerHTML: BAR_ICONS.export,
+          title: 'More actions',
+          'aria-label': `More actions for ${book.title}`,
+          'aria-haspopup': 'menu',
+          innerHTML: ICONS.more,
           onclick: (event) => {
             event.stopPropagation();
-            this.export([book]);
-          },
-        }),
-        h('button.book-delete', {
-          title: `Delete “${book.title}”…`,
-          'aria-label': `Delete ${book.title}`,
-          innerHTML: ICONS.trash,
-          onclick: (event) => {
-            event.stopPropagation();
-            this.deleteBooks([book]);
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            menu.open(this.bookItems(book, true), { name: 'Book', x: left, y: bottom });
           },
         }),
         h('input', {
@@ -684,32 +683,94 @@ class LibraryPage {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', book.title);
     };
-    row.ondragover = (event) => {
-      if (!this.dragging || this.dragging === book.id) return;
-      event.preventDefault();
-      row.dataset.drop = event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? 'before' : 'after';
-    };
-    row.ondragleave = (event) => {
-      if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
-    };
     row.ondragend = () => {
       this.dragging = null;
       this.refreshSidebar();
     };
-    row.ondrop = async (event) => {
-      if (!this.dragging || !row.dataset.drop) return;
+    return this.dropTarget(row, this.collectionOf(book.id), book.id);
+  }
+
+  collectionOf(id) {
+    return this.preferences.books[id]?.collection ?? '';
+  }
+
+  collections() {
+    const names = this.state.books.map(({ id }) => this.collectionOf(id)).filter(Boolean);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  }
+
+  async chooseCollection(book) {
+    const names = this.collections();
+    const current = this.collectionOf(book.id);
+    const create = h('option', {}, 'New collection…');
+    const select = h('select', { onchange: update },
+      names.map((name) => h('option', { value: name, disabled: name === current }, name)),
+      current ? h('option', { value: '' }, 'Uncollected') : null,
+      create);
+    const input = h('input', { type: 'text', oninput: update });
+    const field = h('label.field', {}, 'Collection name', input);
+    const move = h('button.primary', { type: 'submit' }, 'Move');
+    const { done, show } = sheet('sheet',
+      h('h2.sheet-title', {}, 'Move to…'),
+      h('form', { onsubmit: (event) => {
+        event.preventDefault();
+        done(field.hidden ? select.value : input.value.trim());
+      } },
+      h('label.field', {}, 'Collection', select), field,
+      h('div.sheet-actions',
+        h('button', { type: 'button', onclick: () => done(null) }, 'Cancel'), move)));
+    function update() {
+      field.hidden = !create.selected;
+      const name = input.value.trim();
+      const duplicate = [...names, 'Uncollected'].some((existing) => existing.toLowerCase() === name.toLowerCase());
+      input.setCustomValidity(!field.hidden && duplicate ? 'Choose a different collection name.' : '');
+      move.disabled = !field.hidden && !name;
+    }
+    update();
+    const shown = show();
+    if (!field.hidden) input.focus();
+    const destination = await shown;
+    if (destination !== null) await this.moveBook(book.id, destination);
+  }
+
+  dropTarget(row, collection, target = null) {
+    row.ondragover = (event) => {
+      if (this.dragging == null || this.dragging === target) return;
       event.preventDefault();
-      const ids = this.order.filter((id) => id !== this.dragging);
-      ids.splice(ids.indexOf(book.id) + Number(row.dataset.drop === 'after'), 0, this.dragging);
+      row.dataset.drop = target === null ? 'inside'
+        : event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? 'before' : 'after';
+    };
+    row.ondragleave = (event) => {
+      if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
+    };
+    row.ondrop = (event) => {
+      if (this.dragging == null || !row.dataset.drop) return;
+      event.preventDefault();
+      const id = this.dragging;
       this.dragging = null;
-      try {
-        this.preferences.books = await saveBookOrder(ids);
-        this.setSort({ added: 'off', title: 'off' });
-      } catch (error) {
-        this.say(error.message);
-      }
+      this.moveBook(id, collection, target, row.dataset.drop === 'after');
+      delete row.dataset.drop;
     };
     return row;
+  }
+
+  async moveBook(id, collection, target = null, after = false) {
+    const order = target === null ? this.state.books.map((book) => book.id) : this.order;
+    const ids = order.filter((other) => other !== id && this.collectionOf(other) === collection);
+    if (target === null) {
+      const rank = (key) => this.preferences.books[key]?.rank ?? Infinity;
+      ids.sort((a, b) => rank(a) - rank(b));
+      ids.push(id);
+    } else {
+      ids.splice(ids.indexOf(target) + Number(after), 0, id);
+    }
+    try {
+      this.preferences.books = await saveBookOrder(ids, id, collection);
+      if (target !== null) this.setSort({ added: 'off', title: 'off' });
+      else this.refreshSidebar();
+    } catch (error) {
+      this.say(error.message);
+    }
   }
 
   bookRows() {
@@ -718,9 +779,21 @@ class LibraryPage {
     const compare = added === 'off' && title === 'off'
       ? (a, b) => rank(a) - rank(b)
       : compareBooks(this.sort);
-    const books = [...this.state.books].sort(compare);
-    this.order = books.map(({ id }) => id);
-    return books.map((book) => this.bookRow(book));
+    const groups = new Map([...this.collections(), ''].map((name) => [name, []]));
+    for (const book of this.state.books) groups.get(this.collectionOf(book.id)).push(book);
+    const rows = [];
+    for (const [name, books] of groups) {
+      if (groups.size > 1) {
+        const label = name || 'Uncollected';
+        rows.push(this.dropTarget(h('h3.collection', { title: label },
+          h('span', {}, label), h('span', {}, String(books.length))), name));
+      }
+      for (const book of books.sort(compare)) {
+        this.order.push(book.id);
+        rows.push(this.bookRow(book));
+      }
+    }
+    return rows;
   }
 
   refreshSidebar({ navigating = false } = {}) {
