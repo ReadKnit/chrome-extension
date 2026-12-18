@@ -157,11 +157,14 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .collection-toggle[aria-expanded=false] svg { rotate: -90deg; }
 .collection-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .collection-count { color: var(--secondary); font-weight: 400; }
-.collection input.collection-color { flex: none; width: 30px; height: 30px; padding: 9px; border: none; background: none; cursor: pointer; }
-.collection-color::-webkit-color-swatch-wrapper { padding: 0; }
-.collection-color::-webkit-color-swatch { border: 1px solid rgb(127 127 127 / 35%); border-radius: 50%; }
+.collection-more { padding: 0; width: 28px; min-height: 26px; background: none; border: none; color: var(--secondary); opacity: 0; pointer-events: none; }
+.collection-more svg { width: 16px; height: 16px; }
+.collection:is(:hover, :focus-within) .collection-more { opacity: 1; pointer-events: auto; }
+.collection-more:hover { color: var(--text); background: var(--hover); }
+.collection:has(.rename-field) .collection-more { display: none; }
+.collection:has(.rename-field) { min-height: 30px; padding-left: 20px; }
 .book-row.in-collection { padding-left: 26px; }
-.book-row.dragging { opacity: .55; transition: none; }
+.book-row.dragging, .collection.dragging { opacity: .55; transition: none; }
 .top-level-drop { display: none; margin-top: 6px; padding: 8px; text-align: center; font-size: 12px; color: var(--secondary); border: 1px dashed var(--line-strong); border-radius: 6px; }
 .dragging.in-collection ~ .top-level-drop { display: block; }
 :is(.collection, .top-level-drop)[data-drop=inside] { background: var(--selected); color: var(--accent); }
@@ -516,6 +519,7 @@ button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
 .library-foot label { display: grid; place-items: center; width: 24px; height: 30px; cursor: pointer; }
 .library-foot input { width: 14px; height: 14px; cursor: pointer; }
 .context-menu { max-height: calc(100vh - 12px); max-width: min(360px, 95vw); overflow: auto; }
+.context-menu[aria-label="Collection"] button { white-space: normal; }
 .context-menu button { flex-shrink: 0; overflow-wrap: anywhere; text-align: start; }
 @media (prefers-reduced-motion: no-preference) {
   .book-row { transition: background-color 140ms ease, opacity 120ms ease; }

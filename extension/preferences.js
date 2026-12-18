@@ -51,11 +51,42 @@ export function onPreferencesChange(changed) {
   });
 }
 
-export async function setCollectionPreferences(name, patch) {
+export async function setCollectionCollapsed(name, collapsed) {
   const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
   await chrome.storage.local.set({
-    [COLLECTIONS]: { ...collections, [name]: { ...collections[name], ...patch } },
+    [COLLECTIONS]: { ...collections, [name]: { rank: collections[name]?.rank, collapsed } },
   });
+}
+
+export async function saveCollectionOrder(names) {
+  const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
+  const ordered = Object.fromEntries(names.map((name, rank) => [name, { rank, collapsed: Boolean(collections[name]?.collapsed) }]));
+  await chrome.storage.local.set({ [COLLECTIONS]: { ...collections, ...ordered } });
+}
+
+export async function renameCollection(name, next) {
+  if (next.toLowerCase() === 'uncollected') throw new Error('Choose a different collection name.');
+  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {} } = await chrome.storage.local.get([BOOKS, COLLECTIONS]);
+  if (Object.values(books).some((book) => book.collection && book.collection !== name
+    && book.collection.toLowerCase() === next.toLowerCase())) {
+    throw new Error('A collection with this name already exists.');
+  }
+  for (const book of Object.values(books)) {
+    if (book.collection === name) book.collection = next;
+  }
+  const settings = Object.hasOwn(collections, name) ? collections[name] : {};
+  delete collections[name];
+  await chrome.storage.local.set({ [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } });
+}
+
+export async function dissolveCollection(name, ids) {
+  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  ids.forEach((id, rank) => {
+    const book = books[id] ??= {};
+    if (book.collection === name) delete book.collection;
+    if (!book.collection) book.rank = rank;
+  });
+  await saveBooks(books, name);
 }
 
 async function saveBooks(books, previous) {

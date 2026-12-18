@@ -3227,8 +3227,7 @@ test('custom book order and collections survive changes to sort and reloads', as
   };
   const heading = page.locator('.collection', { hasText: 'Reading' });
   const topLevel = page.locator('.top-level-drop');
-  const toggle = heading.getByRole('button', { name: 'Reading' });
-  const color = heading.getByLabel('Color for Reading');
+  const toggle = heading.getByRole('button', { name: 'Reading', exact: true });
   const submit = page.getByRole('button', { name: 'Move', exact: true });
   await move(first);
   await page.getByLabel('Collection name').fill('  Reading  ');
@@ -3239,13 +3238,11 @@ test('custom book order and collections survive changes to sort and reloads', as
   await submit.click();
   await page.locator('.collection + .book-row + .book-row[data-book="' + second + '"]').waitFor();
   assert.equal(await page.locator('.collection').count(), 1);
-  await color.fill('#cb352a');
   await toggle.click();
   await heading.locator('[aria-expanded=false]').waitFor();
   await row(first).waitFor({ state: 'detached' });
   await page.reload();
   await heading.locator('[aria-expanded=false]').waitFor();
-  assert.equal(await color.inputValue(), '#cb352a');
   assert.equal(await row(second).count(), 0);
   await toggle.press('Enter');
   await row(first).waitFor();
@@ -3284,9 +3281,61 @@ test('custom book order and collections survive changes to sort and reloads', as
   await submit.click();
   const reference = page.locator('.collection', { hasText: 'Reference' });
   await reference.waitFor();
+  const names = page.locator('.collection-name');
+  await reference.dragTo(heading, { targetPosition: { x: 50, y: 4 } });
+  await page.locator('.collection:first-child[title="Reference"]').waitFor();
+  await reference.locator('.collection-name').dblclick();
+  const field = page.getByRole('textbox', { name: 'Collection name' });
+  await field.fill('Canceled');
+  await field.press('Escape');
+  await reference.dblclick();
+  await field.fill('  Study  ');
+  await field.press('Enter');
+  const study = page.locator('.collection[title="Study"]');
+  await study.waitFor();
+  await page.reload();
+  await study.waitFor();
+  assert.deepEqual(await names.allTextContents(), ['Study', 'Reading']);
+  assert.equal(await rows.first().getAttribute('data-book'), second);
   await row(second).dragTo(row(first), { targetPosition: { x: 100, y: 4 } });
-  await reference.waitFor({ state: 'detached' });
+  await study.waitFor({ state: 'detached' });
   assert.deepEqual(await rows.evaluateAll((all) => all.slice(0, 2).map((el) => el.dataset.book)), [second, first]);
+
+  const action = async (header, label) => {
+    await header.hover();
+    await header.locator('.collection-more').click();
+    await page.getByRole('menuitem', { name: label }).click();
+  };
+  await toggle.click();
+  await heading.locator('[aria-expanded=false]').waitFor();
+  await action(heading, 'Export Books…');
+  const sheet = page.locator('dialog.export-sheet');
+  await sheet.getByRole('heading', { name: 'Export 2 Books' }).waitFor();
+  await chooseOnly(sheet, 'EPUB (.epub)');
+  const { items } = await exportedFrom(sheet, /Saved to Downloads: .*\.zip/);
+  assert.equal(unzipped(readFileSync(items[0].filename)).size, 2);
+  await action(heading, 'Move Books to Top Level');
+  await heading.waitFor({ state: 'detached' });
+  await row(first).waitFor();
+  await row(second).waitFor();
+  assert.equal(await page.locator('.in-collection').count(), 0);
+
+  await move(second);
+  await page.getByLabel('Collection name').fill('Temporary');
+  await submit.click();
+  const temporary = page.locator('.collection[title="Temporary"]');
+  for (const accept of [false, true]) {
+    let prompt;
+    page.once('dialog', (dialog) => {
+      prompt = dialog.message();
+      return accept ? dialog.accept() : dialog.dismiss();
+    });
+    await action(temporary, 'Delete Collection and Books…');
+    assert.match(prompt, /Temporary.*1 book/);
+  }
+  await temporary.waitFor({ state: 'detached' });
+  await row(second).waitFor({ state: 'detached' });
+  assert.ok(await row(first).isVisible());
 });
 
 test('a single page offers link insertion without selection or reorder instructions', async () => {

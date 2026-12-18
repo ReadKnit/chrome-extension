@@ -53,7 +53,9 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 
 Hover over a book and click **…** to export, move, or delete it. Choose **Move to…** to pick an existing collection or create one. Each book belongs to at most one collection. Choose **Uncollected** to take it out. Empty collections disappear.
 
-Click a collection heading to collapse or expand it. Click the colored dot to choose a color. Both choices are saved. Books outside collections appear at the top level without a heading.
+Click a collection heading to collapse or expand it. Double-click the heading to rename it, then press Enter to save or Escape to cancel. Drag a heading above or below another heading to reorder collections. This order is saved independently of book sorting. Top-level books always appear after collections.
+
+Hover over a collection and click **…** to export all its books, move them to the top level and remove the collection, or delete the collection and its books. These actions include books in collapsed collections.
 
 Drag a book onto a collection heading to add it to the end, or drop it above or below another book to set its position in that collection. To take a book out of a collection, drag it to **Move to top level** at the bottom of the list. Dropping beside a book turns off sorting. Sorting applies within each collection. Click the clock (date added) or A–Z icon (title) at the bottom left of the sidebar to cycle through ascending, descending and off. When both are active, the last one you clicked sorts first and the other breaks ties. Turn both off to return to your custom order.
 

@@ -13,7 +13,8 @@ import { compareBooks, detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
-  cssOf, forgetBook, saveBookOrder, setCollectionPreferences, newPagesOf, onPreferencesChange, readPreferences, siteOf, sitesOf,
+  cssOf, dissolveCollection, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
+  renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf, sitesOf,
 } from './preferences.js';
 
 const FOLDED = 'libraryFolded';
@@ -290,7 +291,7 @@ class LibraryPage {
             task.download ? h('button.small', { onclick: () => chrome.downloads.show(task.download) }, 'Show in Folder') : null,
           ], { dismiss: () => this.dismiss(task) }),
         task.failed?.length ? statusLine('warning', [
-          `${count(task.failed.length, 'book')} couldn't be exported and remained selected (“${task.failed[0].title}”: ${task.failed[0].reason}${task.failed.length > 1 ? `; ${task.failed.length - 1} more` : ''})`,
+          `${count(task.failed.length, 'book')} couldn't be exported${task.collection ? '' : ' and remained selected'} (“${task.failed[0].title}”: ${task.failed[0].reason}${task.failed.length > 1 ? `; ${task.failed.length - 1} more` : ''})`,
         ], { title: task.failed.map(({ title, reason }) => `${title}: ${reason}`).join('\n') }) : null,
       ]));
   }
@@ -305,8 +306,8 @@ class LibraryPage {
   }
 
 
-  async export(books) {
-    const name = books.length === 1 ? books[0].title : count(books.length, 'book');
+  async export(books, collection) {
+    const name = collection ?? (books.length === 1 ? books[0].title : count(books.length, 'book'));
     let catalog;
     try {
       catalog = await ExportForm.catalog();
@@ -331,12 +332,11 @@ class LibraryPage {
     }
     const config = await chooseExport({ books: books.length, reserved: reservedBy(books) });
     if (config) {
-      await this.exportBooks(books, name, config, catalog);
+      await this.exportBooks(books, name, config, catalog, { collection });
     }
   }
 
-  async exportBooks(books, name, config, catalog, approximately = false) {
-    const single = books.length === 1;
+  async exportBooks(books, name, config, catalog, { collection, approximately = false }) {
     const task = this.tell({
       name,
       ids: new Set(books.map((book) => book.id)),
@@ -350,8 +350,8 @@ class LibraryPage {
         css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),
         plugins: approximately ? plugins.map((plugin) => ({ ...plugin, options: countingApproximately(plugin.manifest, plugin.options) })) : plugins,
       });
-      Object.assign(task, { message: `Saved to Downloads: ${saved.path}`, download: saved.download, failed: saved.failed });
-      if (!single) {
+      Object.assign(task, { message: `Saved to Downloads: ${saved.path}`, download: saved.download, failed: saved.failed, collection });
+      if (!collection && books.length > 1) {
         this.picked = new Set(saved.failed.map(({ id }) => id));
         this.pickedFrom = null;
         this.refreshSelection();
@@ -359,7 +359,7 @@ class LibraryPage {
     } catch (error) {
       Object.assign(task, { error: true, message: `Couldn't export: ${error.message}` });
       if (error.code === NOT_DOWNLOADED) {
-        task.action = { label: 'Export with Approximate', onclick: () => this.exportBooks(books, name, config, catalog, true) };
+        task.action = { label: 'Export with Approximate', onclick: () => this.exportBooks(books, name, config, catalog, { collection, approximately: true }) };
       }
     }
     task.working = null;
@@ -476,13 +476,14 @@ class LibraryPage {
     return this.exports.some((task) => task.working && task.ids.has(book.id));
   }
 
-  async deleteBooks(books) {
+  async deleteBooks(books, collection) {
     if (this.deleting || !books.length) return;
     if (books.some((book) => this.exporting(book))) {
       this.say('Wait for the export to finish before deleting these books.');
       return;
     }
-    const target = books.length === 1 ? `“${books[0].title}”` : `${books.length} selected books`;
+    const target = collection ? `the collection “${collection}” and its ${count(books.length, 'book')}`
+      : books.length === 1 ? `“${books[0].title}”` : `${books.length} selected books`;
     if (!confirm(`Delete ${target} from your library?\n\nChapters and images will be removed. Exported files will not be affected.`)) return;
 
     this.deleting = true;
@@ -543,14 +544,19 @@ class LibraryPage {
   }
 
   rename(book, label) {
+    this.renameInline(label, book.title, 'Title', (title) =>
+      engine('update', { id: book.id, details: { ...detailsOf(book), title } }));
+  }
+
+  renameInline(label, original, description, save) {
     if (this.renaming !== null || this.dragging) {
       return;
     }
-    this.renaming = book.id;
+    this.renaming = label;
     let keep = true;
     const field = h('input.rename-field', {
-      value: book.title,
-      'aria-label': 'Title',
+      value: original,
+      'aria-label': description,
       onclick: (event) => event.stopPropagation(),
       ondblclick: (event) => event.stopPropagation(),
       onkeydown: (event) => {
@@ -564,12 +570,12 @@ class LibraryPage {
         this.renaming = null;
         field.replaceWith(label);
         const title = field.value.trim();
-        if (keep && title && title !== book.title) {
+        if (keep && title && title !== original) {
           try {
-            await engine('update', { id: book.id, details: { ...detailsOf(book), title } });
+            await save(title);
             this.say('');
           } catch (error) {
-            this.say(`Couldn't rename “${book.title}”: ${error.message}`);
+            this.say(`Couldn't rename “${original}”: ${error.message}`);
           }
         }
         this.refreshSidebar();
@@ -677,20 +683,24 @@ class LibraryPage {
           },
         })),
       fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null));
+    this.dragSource(row, { id: book.id }, book.title);
+    return this.dropTarget(row, this.collectionOf(book.id), book.id);
+  }
+
+  dragSource(row, item, title) {
     row.draggable = true;
     row.ondragstart = (event) => {
       if (this.renaming !== null) return event.preventDefault();
-      this.dragging = book.id;
+      this.dragging = item;
       row.classList.add('dragging');
       event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', book.title);
+      event.dataTransfer.setData('text/plain', title);
     };
     row.ondragend = () => {
       row.classList.remove('dragging');
       this.dragging = null;
       this.refreshSidebar();
     };
-    return this.dropTarget(row, this.collectionOf(book.id), book.id);
   }
 
   collectionOf(id) {
@@ -699,7 +709,8 @@ class LibraryPage {
 
   collections() {
     const names = this.state.books.map(({ id }) => this.collectionOf(id)).filter(Boolean);
-    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+    const rank = (name) => this.preferences.collections[name]?.rank ?? Infinity;
+    return [...new Set(names)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }
 
   async chooseCollection(book) {
@@ -738,9 +749,11 @@ class LibraryPage {
 
   dropTarget(row, collection, target = null) {
     row.ondragover = (event) => {
-      if (this.dragging == null || this.dragging === target) return;
+      if (!this.dragging || this.dragging.id === target) return;
+      const movingGroup = this.dragging.name;
+      if (movingGroup && (!collection || target !== null || collection === movingGroup)) return;
       event.preventDefault();
-      row.dataset.drop = target === null ? 'inside'
+      row.dataset.drop = !movingGroup && target === null ? 'inside'
         : event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? 'before' : 'after';
     };
     row.ondragleave = (event) => {
@@ -749,20 +762,32 @@ class LibraryPage {
     row.ondrop = (event) => {
       if (this.dragging == null || !row.dataset.drop) return;
       event.preventDefault();
-      const id = this.dragging;
+      const { id, name } = this.dragging;
       this.dragging = null;
-      this.moveBook(id, collection, target, row.dataset.drop === 'after');
+      const after = row.dataset.drop === 'after';
+      if (name) {
+        const names = this.collections().filter((other) => other !== name);
+        names.splice(names.indexOf(collection) + Number(after), 0, name);
+        saveCollectionOrder(names).catch((error) => this.say(error.message));
+      } else {
+        this.moveBook(id, collection, target, after);
+      }
       delete row.dataset.drop;
     };
     return row;
   }
 
+  manualOrder(collection) {
+    const rank = (id) => this.preferences.books[id]?.rank ?? Infinity;
+    return this.state.books.map(({ id }) => id)
+      .filter((id) => this.collectionOf(id) === collection)
+      .sort((a, b) => rank(a) - rank(b));
+  }
+
   async moveBook(id, collection, target = null, after = false) {
-    const order = target === null ? this.state.books.map((book) => book.id) : this.order;
+    const order = target === null ? this.manualOrder(collection) : this.order;
     const ids = order.filter((other) => other !== id && this.collectionOf(other) === collection);
     if (target === null) {
-      const rank = (key) => this.preferences.books[key]?.rank ?? Infinity;
-      ids.sort((a, b) => rank(a) - rank(b));
       ids.push(id);
     } else {
       ids.splice(ids.indexOf(target) + Number(after), 0, id);
@@ -776,21 +801,50 @@ class LibraryPage {
     }
   }
 
-  collectionHeader(name, size, { collapsed = false, color = '#7784ce' } = {}) {
-    const save = (patch) => setCollectionPreferences(name, patch).catch((error) => this.say(error.message));
-    const toggle = h('button.collection-toggle', {
+  async removeCollection(name) {
+    const ids = [...this.manualOrder(''), ...this.manualOrder(name)];
+    try {
+      await dissolveCollection(name, ids);
+    } catch (error) {
+      this.say(error.message);
+    }
+  }
+
+  collectionHeader(name, books, { collapsed = false } = {}) {
+    const toggle = () => setCollectionCollapsed(name, !collapsed).catch((error) => this.say(error.message));
+    let pending;
+    const button = h('button.collection-toggle', {
       'aria-expanded': String(!collapsed),
       'aria-label': name,
-      onclick: () => save({ collapsed: !collapsed }),
+      onclick: (event) => {
+        if (!event.detail) return toggle();
+        // A double-click must leave the heading in place for editing.
+        clearTimeout(pending);
+        if (event.detail === 1) pending = setTimeout(() => button.isConnected && toggle(), 300);
+      },
+      ondblclick: () => {
+        clearTimeout(pending);
+        this.renameInline(button, name, 'Collection name', (next) => renameCollection(name, next));
+      },
     }, h('span', { innerHTML: BAR_ICONS.chevron }), h('span.collection-name', {}, name),
-    h('span.collection-count', {}, String(size)));
-    const swatch = h('input.collection-color', {
-      type: 'color', value: color,
-      title: 'Choose collection color',
-      'aria-label': `Color for ${name}`,
-      onchange: () => save({ color: swatch.value }),
+    h('span.collection-count', {}, String(books.length)));
+    const more = h('button.collection-more', {
+      title: 'More actions', 'aria-label': `More actions for ${name}`, 'aria-haspopup': 'menu',
+      innerHTML: ICONS.more,
+      onclick: () => {
+        clearTimeout(pending);
+        const { left, bottom } = more.getBoundingClientRect();
+        menu.open([
+          { label: 'Export Books…', act: () => this.export(books, name) },
+          { label: 'Move Books to Top Level and Remove Collection', act: () => this.removeCollection(name) },
+          SEPARATOR,
+          { label: 'Delete Collection and Books…', destructive: true, act: () => this.deleteBooks(books, name) },
+        ], { name: 'Collection', x: left, y: bottom });
+      },
     });
-    return this.dropTarget(h('div.collection', { title: name }, toggle, swatch), name);
+    const header = h('div.collection', { title: name }, button, more);
+    this.dragSource(header, { name }, name);
+    return this.dropTarget(header, name);
   }
 
   bookRows() {
@@ -803,12 +857,13 @@ class LibraryPage {
     for (const book of this.state.books) groups.get(this.collectionOf(book.id)).push(book);
     const rows = [];
     for (const [name, books] of groups) {
+      books.sort(compare);
       if (name) {
         const settings = this.preferences.collections[name];
-        rows.push(this.collectionHeader(name, books.length, settings));
+        rows.push(this.collectionHeader(name, books, settings));
         if (settings?.collapsed) continue;
       }
-      for (const book of books.sort(compare)) {
+      for (const book of books) {
         this.order.push(book.id);
         const row = this.bookRow(book);
         if (name) row.classList.add('in-collection');
@@ -851,7 +906,7 @@ class LibraryPage {
       : books.length ? this.bookRows() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
     if (collection) {
       const header = [...this.bookList.querySelectorAll('.collection')].find((item) => item.title === collection);
-      header?.querySelector(focused.tagName)?.focus({ preventScroll: true });
+      header?.querySelector(focused.matches('.collection-more') ? '.collection-more' : '.collection-toggle')?.focus({ preventScroll: true });
     }
     this.showTips();
     const visible = new Set(this.order);
