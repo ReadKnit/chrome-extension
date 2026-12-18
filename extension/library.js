@@ -14,7 +14,7 @@ import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpd
 import { menu, SEPARATOR } from './menu.js';
 import {
   cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
-  renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf, sitesOf,
+  removeCollection, renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf, sitesOf,
 } from './preferences.js';
 
 const FOLDED = 'libraryFolded';
@@ -505,6 +505,13 @@ class LibraryPage {
           failures.push(`Couldn't delete “${book.title}”: ${error.message}`);
         }
       }
+      if (collection && !failures.length) {
+        try {
+          await removeCollection(collection);
+        } catch (error) {
+          failures.push(error.message);
+        }
+      }
       this.say(failures.join(' '));
       await this.reload();
     } finally {
@@ -724,7 +731,7 @@ class LibraryPage {
   collections() {
     const names = this.state.books.map(({ id }) => this.collectionOf(id)).filter(Boolean);
     const rank = (name) => this.preferences.collections[name]?.rank ?? Infinity;
-    return [...new Set(names)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return [...new Set([...Object.keys(this.preferences.collections), ...names])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }
 
   async chooseCollection(ids) {
@@ -836,17 +843,23 @@ class LibraryPage {
       onclick: () => {
         clearTimeout(pending);
         const { left, bottom } = more.getBoundingClientRect();
-        menu.open([
+        const remove = () => {
+          const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
+          return removeCollection(name, ids).catch((error) => this.say(error.message));
+        };
+        menu.open(books.length ? [
           { label: 'Export Books…', act: () => this.export(books, name) },
           {
             label: 'Ungroup Books', title: 'Remove the collection and keep its books at the top level',
-            act: () => this.moveBooks(new Set(this.manualOrder(name)), ''),
+            act: remove,
           },
           SEPARATOR,
           {
             label: 'Delete Books…', title: 'Delete the collection and all its books from the library',
             destructive: true, act: () => this.deleteBooks(books, name),
           },
+        ] : [
+          { label: 'Remove Collection', act: remove },
         ], { name: 'Collection', x: left, y: bottom });
       },
     });
@@ -911,7 +924,7 @@ class LibraryPage {
     const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
     this.order = [];
     fill(this.bookList, this.query.trim() ? this.searchResults()
-      : books.length ? this.bookRows() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
+      : [this.bookRows(), !books.length && h('p.hint', {}, errorMessage || 'Books you fetch will appear here.')]);
     if (collection) {
       const header = [...this.bookList.querySelectorAll('.collection')].find((item) => item.title === collection);
       header?.querySelector(focused.matches('.collection-more') ? '.collection-more' : '.collection-toggle')?.focus({ preventScroll: true });

@@ -67,8 +67,8 @@ export async function saveCollectionOrder(names) {
 export async function renameCollection(name, next) {
   if (next.toLowerCase() === 'uncollected') throw new Error('Choose a different collection name.');
   const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {} } = await chrome.storage.local.get([BOOKS, COLLECTIONS]);
-  if (Object.values(books).some((book) => book.collection && book.collection !== name
-    && book.collection.toLowerCase() === next.toLowerCase())) {
+  const names = [...Object.keys(collections), ...Object.values(books).map((book) => book.collection)];
+  if (names.some((other) => other && other !== name && other.toLowerCase() === next.toLowerCase())) {
     throw new Error('A collection with this name already exists.');
   }
   for (const book of Object.values(books)) {
@@ -79,17 +79,34 @@ export async function renameCollection(name, next) {
   await chrome.storage.local.set({ [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } });
 }
 
-async function saveBooks(books, previous) {
+// Older collections may exist only on their member books. Record their names
+// before a move or deletion can remove the last reference.
+async function saveBooks(books, names) {
   const updates = { [BOOKS]: books };
-  const emptied = new Set(previous.filter(Boolean));
-  if (emptied.size) {
-    for (const book of Object.values(books)) emptied.delete(book.collection);
-  }
-  if (emptied.size) {
+  const keep = [...new Set(names.filter(Boolean))];
+  if (keep.length) {
     const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
-    for (const name of emptied) delete collections[name];
-    updates[COLLECTIONS] = collections;
+    const missing = keep.filter((name) => !Object.hasOwn(collections, name));
+    if (missing.length) {
+      updates[COLLECTIONS] = { ...collections, ...Object.fromEntries(missing.map((name) => [name, {}])) };
+    }
   }
+  await chrome.storage.local.set(updates);
+}
+
+export async function removeCollection(name, topLevel = []) {
+  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {} } = await chrome.storage.local.get([BOOKS, COLLECTIONS]);
+  topLevel.forEach((id, rank) => {
+    const book = books[id] ??= {};
+    if (book.collection === name) delete book.collection;
+    if (!book.collection) book.rank = rank;
+  });
+  if (Object.values(books).some((book) => book.collection === name)) {
+    throw new Error(`“${name}” still contains books.`);
+  }
+  delete collections[name];
+  const updates = { [COLLECTIONS]: collections };
+  if (topLevel.length) updates[BOOKS] = books;
   await chrome.storage.local.set(updates);
 }
 
@@ -118,7 +135,7 @@ export async function saveBookOrder(ids, moved, collection) {
     if (collection) books[id].collection = collection;
     else delete books[id].collection;
   }
-  await saveBooks(books, previous);
+  await saveBooks(books, [...previous, collection]);
   return books;
 }
 
@@ -146,7 +163,9 @@ export async function resetWatching() {
 }
 
 export async function forgetBooks() {
-  await chrome.storage.local.remove([BOOKS, COLLECTIONS, WATCHED]);
+  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  await saveBooks({}, Object.values(books).map((book) => book.collection));
+  await chrome.storage.local.remove([BOOKS, WATCHED]);
 }
 
 export function siteCssOf(site, sources) {

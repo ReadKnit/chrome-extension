@@ -3298,7 +3298,15 @@ test('custom book order and collections survive changes to sort and reloads', as
   assert.deepEqual(await names.allTextContents(), ['Study', 'Reading']);
   assert.equal(await rows.first().getAttribute('data-book'), second);
   await row(second).dragTo(row(first), { targetPosition: { x: 100, y: 4 } });
-  await study.waitFor({ state: 'detached' });
+  const emptyStudy = study.locator('.collection-count', { hasText: '0' });
+  await emptyStudy.waitFor();
+  await page.reload();
+  await emptyStudy.waitFor();
+  assert.deepEqual(await names.allTextContents(), ['Study', 'Reading']);
+  await row(second).dragTo(study);
+  await study.locator('.collection-count', { hasText: '1' }).waitFor();
+  await row(second).dragTo(row(first), { targetPosition: { x: 100, y: 4 } });
+  await emptyStudy.waitFor();
   assert.deepEqual(await rows.evaluateAll((all) => all.slice(0, 2).map((el) => el.dataset.book)), [second, first]);
 
   const action = async (header, label) => {
@@ -3306,6 +3314,8 @@ test('custom book order and collections survive changes to sort and reloads', as
     await header.locator('.collection-more').click();
     await page.getByRole('menuitem', { name: label }).click();
   };
+  await action(study, 'Remove Collection');
+  await study.waitFor({ state: 'detached' });
   await toggle.click();
   await heading.locator('[aria-expanded=false]').waitFor();
   await action(heading, 'Export Books…');
@@ -3403,14 +3413,44 @@ test('move selected books together through the footer or by dragging any selecte
   await move.click();
   await destination.selectOption('Together');
   await submit.click();
-  await zines.waitFor({ state: 'detached' });
+  await zines.locator('.collection-count', { hasText: '0' }).waitFor();
   await page.reload();
+  await zines.locator('.collection-count', { hasText: '0' }).waitFor();
   await collection.waitFor();
   assert.deepEqual(await order(), [middle, first, last]);
   await collection.hover();
   await collection.locator('.collection-more').click();
   await page.getByRole('menuitem', { name: 'Ungroup Books' }).click();
   await collection.waitFor({ state: 'detached' });
+  await zines.hover();
+  await zines.locator('.collection-more').click();
+  await page.getByRole('menuitem', { name: 'Remove Collection' }).click();
+  await zines.waitFor({ state: 'detached' });
+});
+
+test('deleting the last book leaves an empty collection until explicitly removed', async () => {
+  const page = await bookOfPage(base + '/book/reader.html?empty-collection');
+  const row = page.locator('.book-row.selected');
+  await row.hover();
+  await row.locator('.book-more').click();
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'New collection…' });
+  await page.getByLabel('Collection name').fill('Keep');
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  const heading = page.locator('.collection[title="Keep"]');
+  await heading.waitFor();
+  await row.hover();
+  await row.locator('.book-more').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  await heading.locator('.collection-count', { hasText: '0' }).waitFor();
+  await page.reload();
+  await heading.hover();
+  await heading.locator('.collection-more').click();
+  assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Remove Collection']);
+  await page.getByRole('menuitem', { name: 'Remove Collection' }).click();
+  await heading.waitFor({ state: 'detached' });
+  await page.close();
 });
 
 test('a single page offers link insertion without selection or reorder instructions', async () => {
