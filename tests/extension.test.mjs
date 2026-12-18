@@ -1210,6 +1210,11 @@ test('chapter footer displays active chapter, position, and scroll progress; cha
   const foot = book.locator('.chapter-foot');
   assert.equal((await foot.getByRole('button', { name: 'Chapters', exact: true }).textContent()).trim(), titles[0]);
   assert.equal(await foot.locator('.book-place').textContent(), '1 of 5');
+  const trigger = await button.boundingBox();
+  const popover = await contents.boundingBox();
+  assert.equal(trigger.width, 340);
+  assert.equal(trigger.x, popover.x);
+  assert.equal(trigger.width, popover.width);
   await screenshot(book, 'chapters');
   await book.setViewportSize({ width: 1280, height: 190 });
   assert.ok(await rows.evaluateAll((all) => all.every((row) => row.scrollHeight <= row.clientHeight)));
@@ -1227,6 +1232,25 @@ test('chapter footer displays active chapter, position, and scroll progress; cha
   await contents.waitFor();
   await book.keyboard.press('Escape');
   await contents.waitFor({ state: 'hidden' });
+  const appearance = (button) => button.evaluate((element) => {
+    const { backgroundColor, borderWidth, color, opacity } = getComputedStyle(element);
+    return { backgroundColor, borderWidth, color, opacity };
+  });
+  for (const link of await foot.locator(':scope > button').all()) {
+    const idle = await appearance(link);
+    await link.hover();
+    const hover = await appearance(link);
+    assert.notEqual(hover.color, idle.color);
+    assert.equal(hover.backgroundColor, 'rgba(0, 0, 0, 0)');
+    assert.equal(hover.borderWidth, '0px');
+    await book.mouse.down();
+    const pressed = await appearance(link);
+    await book.mouse.move(0, 0);
+    await book.mouse.up();
+    assert.equal(pressed.backgroundColor, hover.backgroundColor);
+    assert.equal(pressed.borderWidth, hover.borderWidth);
+    assert.ok(Number(pressed.opacity) < Number(hover.opacity));
+  }
   await button.click();
   await contents.waitFor();
   await preview.locator('p').first().click();

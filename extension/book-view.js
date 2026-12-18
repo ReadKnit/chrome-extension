@@ -408,7 +408,7 @@ export class BookView {
     const to = (icon, before) => {
       const label = h('span');
       const arrow = h('span.tool-icon', { innerHTML: icon });
-      return { label, button: h(before ? 'button.quiet' : 'button.quiet.after', { type: 'button', hidden: true }, before ? [arrow, label] : [label, arrow]) };
+      return { label, button: h(before ? 'button' : 'button.after', { type: 'button', hidden: true }, before ? [arrow, label] : [label, arrow]) };
     };
     this.previous = to(ICONS.back, true);
     this.next = to(ICONS.forward, false);
@@ -416,14 +416,14 @@ export class BookView {
     this.chaptersButton = h('button.tool.chapters-button', {
       type: 'button', 'aria-label': 'Chapters', title: 'Chapters', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': this.contents.id,
       onclick: () => (this.contents.hidden ? this.openContents() : this.closeContents()),
-    }, h('span.tool-icon', { innerHTML: ICONS.chapters }), this.chapterLabel, h('span.tool-icon.chevron', { innerHTML: ICONS.chevron }));
+    }, h('span.tool-icon', { innerHTML: ICONS.chapters }), this.chapterLabel);
     this.placeLabel = h('span.book-place');
     this.readFill = h('div.read-fill');
     this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'Chapter reading progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
     this.foot = h('nav.chapter-foot', { 'aria-label': 'Chapter navigation' },
       this.readTrack,
       this.previous.button,
-      h('div.foot-middle', h('div.contents-anchor', h('div.tool-group', this.chaptersButton), this.contents), this.placeLabel),
+      h('div.foot-middle', h('div.contents-anchor', this.chaptersButton, this.contents), this.placeLabel),
       this.next.button);
   }
 
