@@ -1377,9 +1377,9 @@ test('renaming and deleting a book updates the library persistently across reloa
   assert.deepEqual(await book.locator('#sidebar .book-row').allTextContents(), titles);
 });
 
-const siteGroup = (page, site) => page.locator(`#sidebar section.site-group[aria-label="${site}"]`);
+let methodBookId;
 
-test('library groups books by site with covers and metadata and persists footer sort order', async () => {
+test('library sorts books across sites and persists footer sort order', async () => {
   const tab = await tabShowing(`http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
@@ -1389,17 +1389,17 @@ test('library groups books by site with covers and metadata and persists footer 
   const book = await openBookWithId(crawled);
   const sidebar = book.locator('#sidebar');
   assert.match(await sidebar.locator('.brand').textContent(), /^ReadKnit\s*- Library$/);
-  await siteGroup(book, 'other.test').waitFor();
-  assert.deepEqual(await sidebar.locator('h2.site-name').allTextContents(), ['other.test', '127.0.0.1']);
-  const other = siteGroup(book, 'other.test').locator('.book-row');
-  assert.equal(await other.count(), 1);
+  const rows = sidebar.locator('.book-list > .book-row');
+  const other = rows.first();
+  await other.waitFor();
+  methodBookId = await other.getAttribute('data-book');
+  assert.equal(await rows.count(), await sidebar.locator('.book-row').count());
   assert.ok(await other.locator('img.thumb').evaluate((image) => image.complete && image.naturalWidth > 0));
   assert.match(await other.locator('.book-title').textContent(), /Method Syntax/);
   assert.equal(await other.locator('.meta').textContent(), '1 page');
   assert.equal(await sidebar.locator('.book-row.selected .meta').textContent(), '5 pages');
   await screenshot(book, 'library-sites');
 
-  const local = siteGroup(book, '127.0.0.1');
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
   const date = sidebar.getByRole('button', { name: /Sort by date added/ });
   const title = sidebar.getByRole('button', { name: /Sort by title/ });
@@ -1410,7 +1410,7 @@ test('library groups books by site with covers and metadata and persists footer 
     assert.equal(await button.textContent(), '');
     assert.ok(await button.locator('svg').first().isVisible());
   }
-  const titles = () => local.locator('.book-title').allTextContents();
+  const titles = () => rows.locator('.book-title').allTextContents();
   const newest = await titles();
   await title.click();
   assert.deepEqual(await titles(), [...newest].sort(byTitle));
@@ -1418,7 +1418,7 @@ test('library groups books by site with covers and metadata and persists footer 
   const descending = [...newest].sort(byTitle).reverse();
   assert.deepEqual(await titles(), descending);
   await book.reload();
-  await local.locator('.book-row').first().waitFor();
+  await rows.first().waitFor();
   assert.equal(await date.getAttribute('aria-pressed'), 'true');
   assert.equal(await title.getAttribute('aria-label'), 'Sort by title, Z–A');
   assert.deepEqual(await titles(), descending);
@@ -1426,17 +1426,18 @@ test('library groups books by site with covers and metadata and persists footer 
   assert.deepEqual(await titles(), descending);
   await date.click();
   assert.match(await date.getAttribute('title'), /Primary sort/);
-  assert.deepEqual(await titles(), [...newest].reverse());
+  const books = await book.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books);
+  books.sort((a, b) => a.created_at - b.created_at || byTitle(b.title, a.title) || a.id - b.id);
+  assert.deepEqual(await titles(), books.map((entry) => entry.title));
   await title.click();
   assert.deepEqual(await titles(), [...newest].reverse());
   await date.click();
   assert.deepEqual(await titles(), newest);
-  assert.deepEqual(await sidebar.locator('h2.site-name').allTextContents(), ['other.test', '127.0.0.1']);
 });
 
 test('double-clicking a book title in the sidebar or toolbar renames inline (Enter saves, Escape cancels)', async () => {
   const book = await openBookWithId(crawled);
-  const row = siteGroup(book, 'other.test').locator('.book-row');
+  const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
   const title = await row.locator('.book-title').textContent();
   await row.locator('.book-title').dblclick();
   const field = row.getByRole('textbox', { name: 'Title' });
@@ -1519,7 +1520,7 @@ test('batch-selecting books via cover click, Cmd/Shift-click, or Select All expo
 
 test('book context menu matches on sidebar rows and previews, opens source, exports in background, and deletes books', async () => {
   const book = await openBookWithId(crawled);
-  const row = siteGroup(book, 'other.test').locator('.book-row');
+  const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
   const menu = book.getByRole('menu', { name: 'Book' });
   const items = ['Go to Source', 'Refetch', 'Export…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
@@ -1552,7 +1553,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   await row.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Delete…' }).click();
   await book.waitForFunction((count) => document.querySelectorAll('#sidebar .book-row').length === count, books - 1);
-  assert.equal(await siteGroup(book, 'other.test').count(), 0);
+  assert.equal(await row.count(), 0);
 });
 
 const titleColored = (page, color) => page.waitForFunction((color) => {

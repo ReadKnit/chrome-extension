@@ -588,7 +588,7 @@ class LibraryPage {
     readingTips(this.screen, ready && this.rowOf(this.route), replay);
   }
 
-  bookRow(book, groupSite = '') {
+  bookRow(book) {
     const refetch = this.state.refetches[book.id];
     const fetch = refetch?.isWorking ? refetch.fetch : null;
     const progress = refetch?.finding && !fetch?.cancelling ? 'Finding pages…' : fetch?.progressText;
@@ -627,7 +627,7 @@ class LibraryPage {
     })),
     h('span.book-text', {},
       h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) }, book.title),
-      book.author && book.author !== groupSite ? h('span.book-author', {}, book.author) : null,
+      book.author ? h('span.book-author', {}, book.author) : null,
       h('span.meta', {}, progress ?? count(book.section_count, 'page')),
       fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null),
     newPages.length && !fetch ? h('button.new-pages', {
@@ -674,24 +674,15 @@ class LibraryPage {
     return row;
   }
 
-  groupedBooks() {
+  bookRows() {
     const { added, title } = this.sort;
-    if (added === 'off' && title === 'off') {
-      const rank = ({ id }) => this.preferences.books[id]?.rank ?? Infinity;
-      const books = [...this.state.books].sort((a, b) => rank(a) - rank(b));
-      this.order = books.map(({ id }) => id);
-      return books.map((book) => this.bookRow(book));
-    }
-    const sorted = [...this.state.books].sort(compareBooks(this.sort));
-    const sites = new Map();
-    for (const book of sorted) {
-      const site = siteOf(book) ?? '';
-      sites.set(site, [...(sites.get(site) ?? []), book]);
-    }
-    this.order = [...sites.values()].flat().map((book) => book.id);
-    return [...sites].map(([site, books]) => h('section.site-group', { 'aria-label': site || 'Other books' },
-      h('h2.site-name', {}, site || 'Other books'),
-      books.map((book) => this.bookRow(book, site))));
+    const rank = ({ id }) => this.preferences.books[id]?.rank ?? Infinity;
+    const compare = added === 'off' && title === 'off'
+      ? (a, b) => rank(a) - rank(b)
+      : compareBooks(this.sort);
+    const books = [...this.state.books].sort(compare);
+    this.order = books.map(({ id }) => id);
+    return books.map((book) => this.bookRow(book));
   }
 
   refreshSidebar() {
@@ -715,7 +706,7 @@ class LibraryPage {
     const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
     this.order = [];
     fill(this.bookList, this.query.trim() ? this.searchResults()
-      : books.length ? this.groupedBooks() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
+      : books.length ? this.bookRows() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
     this.showTips();
     const visible = new Set(this.order);
     this.picked = new Set([...this.picked].filter((id) => visible.has(id)));

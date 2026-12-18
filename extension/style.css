@@ -149,8 +149,6 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .sidebar-notice { margin: 0 12px 8px; font-size: 12px; }
 .book-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; }
 .book-list > .hint { margin: 8px; }
-section.site-group + section.site-group { margin-top: 6px; }
-h2.site-name { margin: 10px 8px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .book-row { display: flex; gap: 10px; width: 100%; padding: 8px; align-items: flex-start; border-radius: 8px; cursor: pointer; }
 .book-row:hover { background: var(--hover); }
 .book-row.picked { background: color-mix(in srgb, var(--selected) 55%, transparent); }
