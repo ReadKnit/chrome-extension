@@ -1073,6 +1073,54 @@ test('title bar slides over the reader, waits to hide, and remembers the Reading
   await page.close();
 });
 
+test('reader scroll direction reveals and hides the title bar without reacting to jitter or automatic scrolling', async () => {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${id}/library.html?book=${crawled}`);
+  const frame = page.frameLocator('iframe.preview');
+  await frame.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
+  const toolbar = page.locator('.book-toolbar');
+  const waitForBar = (shown) => page.waitForFunction((visible) => {
+    const box = document.querySelector('.book-toolbar').getBoundingClientRect();
+    return visible ? box.top === 0 : box.bottom <= 0;
+  }, shown, { timeout: 2500 });
+  const scroll = async (dy) => {
+    const before = await frame.locator('body').evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, dy);
+    await page.waitForFunction((y) => document.querySelector('iframe.preview').contentWindow.scrollY !== y, before, { timeout: 2500 });
+  };
+  await page.mouse.move(650, 350);
+  await page.mouse.wheel(0, -60);
+  await waitForBar(true);
+  assert.ok((await frame.locator('h1.title_head').first().boundingBox()).y >= (await toolbar.boundingBox()).height);
+  await scroll(400);
+  await waitForBar(false);
+  await scroll(-4);
+  await page.waitForTimeout(250);
+  assert.ok((await toolbar.boundingBox()).y < 0);
+  await scroll(-24);
+  await waitForBar(true);
+  await scroll(4);
+  await page.waitForTimeout(250);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await scroll(60);
+  await waitForBar(false);
+  await frame.locator('body').evaluate(() => window.scrollBy(0, -100));
+  await page.waitForTimeout(300);
+  assert.ok((await toolbar.boundingBox()).y < 0);
+  await scroll(-1000);
+  await waitForBar(true);
+  await page.waitForTimeout(1100);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await scroll(80);
+  await waitForBar(false);
+  await revealTitleBar(page);
+  await page.mouse.move(650, 350);
+  await page.waitForTimeout(250);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await waitForBar(false);
+  await page.close();
+});
+
 async function checkToolbarPopover(button, panel) {
   await panel.waitFor();
   const [popup, trigger] = await Promise.all([panel.boundingBox(), button.boundingBox()]);

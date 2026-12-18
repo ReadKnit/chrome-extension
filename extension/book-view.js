@@ -23,6 +23,7 @@ const BYLINE_CSS = `.readknit-byline { display: flex; flex-wrap: wrap; align-ite
 .readknit-byline svg { flex: none; width: 1.05em; height: 1.05em; }`;
 
 const WORDS_A_MINUTE = 238;
+const SCROLL_THRESHOLD = 12;
 
 function setByline(page, { author, source, published }, lang) {
   let words = 0;
@@ -172,7 +173,11 @@ export class BookView {
   }
 
   preferencesChanged() {
-    this.header.classList.toggle('auto-hide', this.preferences().autoHideTitleBar);
+    if (this.header.classList.contains('auto-hide') !== this.preferences().autoHideTitleBar) {
+      this.header.classList.toggle('auto-hide', this.preferences().autoHideTitleBar);
+      this.header.classList.remove('scroll-hide', 'scroll-reveal', 'reveal');
+      this.applyReading();
+    }
     this.refreshHeader();
     const style = this.preview.contentDocument?.getElementById('readknit-custom');
     if (style && this.summary) style.textContent = this.css;
@@ -249,7 +254,7 @@ export class BookView {
     document.head.prepend(h('style', { textContent: typography }));
     document.head.append(
       h('style', { id: 'readknit-custom', textContent: this.css }),
-      h('style', { id: 'readknit-reading', textContent: this.tools.css }),
+      h('style', { id: 'readknit-reading', textContent: this.readingCss }),
       h('style', { textContent: `${FOUND_CSS}\n${SPEAKING_CSS}\n${BYLINE_CSS}` }));
     document.body.firstElementChild.textContent = chapter.title;
     for (const link of document.querySelectorAll('a[href]')) {
@@ -266,10 +271,12 @@ export class BookView {
     setByline(document, chapter, this.summary?.lang_code);
     enhanceChapter(document);
     const found = place.found ? markFound(document, place.found) : null;
+    this.header.classList.remove('scroll-reveal', 'scroll-hide');
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
     // Pointer events in the chapter do not bubble to the surrounding reader.
     document.addEventListener('pointermove', (event) => this.peekTitleBar(event, frame));
+    this.followTitleBarScroll(frame);
     new frame.contentWindow.ResizeObserver(() => this.refreshProgress()).observe(document.documentElement);
     let keeping;
     frame.contentWindow.addEventListener('scroll', () => {
@@ -328,13 +335,22 @@ export class BookView {
     this.readTrack.setAttribute('aria-valuenow', String(Math.round(read * 100)));
   }
 
+  get readingCss() {
+    if (!this.preferences().autoHideTitleBar) return this.tools.css;
+    // Leave room for the revealed bar without shifting the heading on scroll.
+    const clearance = (this.toolbar.offsetHeight + 12) / this.tools.settings.size;
+    return this.tools.css + `\n@media (hover: hover) and (pointer: fine) {
+      h1.title_head { margin-top: max(1.2em, ${clearance}px); }
+    }`;
+  }
+
   applyReading() {
     this.reader.style.backgroundColor = this.tools.theme.page ?? 'var(--background)';
     this.contents.style.color = this.tools.theme.text ?? 'var(--text)';
     this.preview.style.colorScheme = this.tools.colorScheme;
     const style = this.preview.contentDocument?.getElementById('readknit-reading');
     if (style) {
-      style.textContent = this.tools.css;
+      style.textContent = this.readingCss;
     }
   }
 
@@ -386,6 +402,57 @@ export class BookView {
     this.refreshHeader();
   }
 
+  followTitleBarScroll(frame) {
+    const view = frame.contentWindow;
+    const header = this.header;
+    let previous = view.scrollY;
+    let distance = 0;
+    let manualUntil = 0;
+    const reveal = (show) => {
+      header.classList.toggle('scroll-reveal', show);
+      header.classList.toggle('scroll-hide', !show && !header.classList.contains('reveal'));
+      distance = 0;
+    };
+    // A gesture at a scroll boundary may never fire scrollend. Expire that input
+    // so a later jump from speech or navigation cannot inherit it.
+    const begin = (up) => {
+      if (!header.classList.contains('auto-hide')) return;
+      if (up && view.scrollY <= 0) {
+        manualUntil = 0;
+        reveal(true);
+        return;
+      }
+      manualUntil = performance.now() + 200;
+    };
+    view.addEventListener('wheel', (event) => {
+      if (event.deltaY && !event.ctrlKey) begin(event.deltaY < 0);
+    }, { passive: true });
+    view.addEventListener('keydown', (event) => {
+      if (event.defaultPrevented) return;
+      if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) begin(true);
+      if (['ArrowDown', 'PageDown', 'End'].includes(event.key)) begin(false);
+      if (event.key === ' ') begin(event.shiftKey);
+    });
+    view.addEventListener('pointerdown', (event) => {
+      if (event.clientX >= frame.contentDocument.documentElement.clientWidth) begin();
+    });
+    view.addEventListener('scrollend', () => { manualUntil = 0; });
+    view.addEventListener('scroll', () => {
+      const y = Math.max(0, view.scrollY);
+      const delta = y - previous;
+      previous = y;
+      if (performance.now() > manualUntil || !header.classList.contains('auto-hide')) {
+        distance = 0;
+        return;
+      }
+      manualUntil = performance.now() + 200;
+      if (delta * distance < 0) distance = 0;
+      distance += delta;
+      if (y > 0 && Math.abs(distance) < SCROLL_THRESHOLD) return;
+      reveal(y === 0 || distance < 0);
+    });
+  }
+
   peekTitleBar(event, frame) {
     const header = this.header;
     if (event.buttons || event.pointerType === 'touch' || !header.classList.contains('auto-hide')) return;
@@ -394,6 +461,7 @@ export class BookView {
     if (y < height && frame) y += frame.getBoundingClientRect().top;
     // Let users click a notice without sliding it out from under the pointer.
     if (!frame && y > 6 && event.target.closest('.status-lines')) return;
+    if (y < height) header.classList.remove('scroll-hide');
     header.classList.toggle('reveal', y < height);
   }
 

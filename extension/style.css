@@ -217,7 +217,8 @@ button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(-
     translate: 0 calc(-1 * var(--bar-height));
     transition: translate var(--hide-time, 180ms) cubic-bezier(.4, 0, .6, 1) 800ms;
   }
-  .book-header.auto-hide:is(.reveal, :has(:focus-visible, .rename-field, :popover-open)) {
+  .book-header.auto-hide.scroll-hide { transition-delay: 0s; }
+  .book-header.auto-hide:is(.reveal, .scroll-reveal, :has(:focus-visible, .rename-field, :popover-open)) {
     translate: 0; transition: translate var(--show-time, 220ms) cubic-bezier(.2, .8, .2, 1);
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
   }
