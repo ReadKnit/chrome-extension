@@ -3301,6 +3301,12 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
 
   let { settings, share, said } = await mcpSettings(page);
   const commands = settings.locator('code.command');
+  const picker = settings.locator('.mcp-picker');
+  const master = settings.getByLabel('Select all books', { exact: true });
+  assert.equal(await settings.getByRole('radio').count(), 0);
+  assert.equal(await picker.count(), 0);
+  assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(),
+    ['list_documents', 'get_document', 'read_section', 'search']);
   assert.deepEqual(await commands.allTextContents(), ['cargo install rknit', `rknit share --extension ${id}`]);
   await share.check();
   await said.filter({ hasText: 'Could not connect' }).waitFor();
@@ -3308,6 +3314,9 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   execFileSync(rknitBuilt(), ['share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts')]);
   await share.check();
   await settings.getByText('Enabled', { exact: true }).waitFor();
+  await picker.waitFor();
+  assert.equal(await master.isChecked(), true);
+  assert.equal(await picker.locator('.book-row input:checked').count(), own.length);
   const command = await commands.nth(2).textContent();
   assert.match(command, /^rknit mcp --chrome [0-9a-f]{32}$/);
   const mcp = await assistant(command.split(' ').at(-1));
@@ -3357,7 +3366,8 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
     await saveBookOrder(ids, ids, 'Research');
   }, groupIds);
   ({ settings, share } = await mcpSettings(page));
-  await settings.getByLabel('Selected books').check();
+  await master.uncheck();
+  assert.deepEqual(JSON.parse(await mcp.call('list_documents')), []);
   const group = settings.getByLabel('Select all Research');
   await group.check();
   const selectedIds = async () => JSON.parse(await mcp.call('list_documents')).map(({ id }) => id);
@@ -3372,9 +3382,18 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   ({ settings, share } = await mcpSettings(page));
   assert.equal(await drawingBox.isChecked(), false);
+  await share.uncheck();
+  await settings.getByText('Disabled', { exact: true }).waitFor();
+  assert.equal(await picker.count(), 0);
+  await assert.rejects(mcp.call('list_documents'));
+  await share.check();
+  await picker.waitFor();
+  assert.equal(await drawingBox.isChecked(), false);
+  assert.deepEqual(await selectedIds(), [styled.id]);
   await drawingBox.check();
   assert.equal(await group.isChecked(), true);
-  await settings.getByLabel('Entire library').check();
+  await master.uncheck();
+  await master.check();
   assert.deepEqual(await selectedIds(), visible.map(({ id }) => id));
   await share.uncheck();
   await settings.getByText('Disabled', { exact: true }).waitFor();

@@ -225,7 +225,7 @@ async function mcpPane() {
   const platform = { mac: 'macOS', linux: 'Linux' }[os];
   if (!platform) return h('section.settings-pane', h('h2', {}, 'MCP'),
     h('p.meta', {}, 'MCP sharing is supported on macOS and Linux.'));
-  const status = h('p.library-status', { role: 'status' });
+  const status = h('p.error.library-status', { role: 'alert', hidden: true });
   const assistant = h('div');
   const label = h('span', { 'aria-live': 'polite' }, 'Disabled');
   const scope = h('div');
@@ -233,46 +233,58 @@ async function mcpPane() {
     type: 'checkbox', 'aria-label': 'Share the library with ReadKnit on this computer',
     onchange: () => refresh(toggle.checked),
   });
+
   async function refresh(enabled) {
     toggle.disabled = true;
-    scope.inert = true;
+    status.hidden = true;
+    fill(scope);
+    fill(assistant);
+    let connected = false;
     try {
       const state = await configureMcp(enabled);
-      toggle.checked = state.enabled;
-      status.hidden = true;
-      fill(assistant, state.enabled ? [
-        h('p.meta', {}, 'Run this command in your MCP client while Chrome is open.'),
-        h('code.command', {}, 'rknit mcp --chrome ' + state.profile),
-      ] : []);
+      connected = state.enabled;
+      if (!connected) {
+        fill(assistant, h('p.meta', 'Then enable sharing above to review your books and see the command for your assistant.'));
+        return;
+      }
+      fill(assistant,
+        h('h3', 'Connect your assistant once'),
+        h('p.meta', 'Add this as a local MCP server in your assistant’s settings. If it asks for separate fields, use rknit as the command and the remaining words as arguments.'),
+        h('code.command', 'rknit mcp --chrome ' + state.profile),
+        h('p.meta', 'Your assistant starts the server when needed. Keep Chrome open and sharing enabled whenever you use it.'));
+      const [{ books }, preferences, { mcpSharing = { selected: false } }] =
+        await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get('mcpSharing')]);
+      fill(scope, mcpPicker(books, preferences, mcpSharing, toggle));
     } catch (error) {
-      toggle.checked = false;
-      fill(assistant);
       status.hidden = false;
-      status.textContent = 'Could not connect to ReadKnit. ' + error.message;
+      status.textContent = (connected ? 'Sharing is on, but the book list could not load. ' : 'Could not connect to ReadKnit. ') + error.message;
     } finally {
-      label.textContent = toggle.checked ? 'Enabled' : 'Disabled';
-      scope.inert = false;
+      toggle.checked = connected;
+      label.textContent = connected ? 'Enabled' : 'Disabled';
       toggle.disabled = false;
     }
   }
   await refresh();
-  try {
-    const [{ books }, preferences, { mcpSharing = { selected: false, ids: [], collections: [] } }] =
-      await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get('mcpSharing')]);
-    fill(scope, mcpPicker(books, preferences, mcpSharing, toggle));
-  } catch (error) {
-    toggle.disabled = !toggle.checked;
-    fill(scope, h('p.error', 'Could not load sharing settings. ' + error.message));
-  }
+  const example = (tool, prompt) => h('li', h('code', tool), h('p.meta', '“' + prompt + '”'));
   return h('section.settings-pane',
-    h('h2', {}, 'MCP'),
-    h('h3', {}, 'Share Library on ' + platform),
-    h('p.meta', {}, 'Books stay in Chrome. Local MCP clients can list, search and read shared books, including pages saved while signed in. Changes take effect immediately.'),
-    h('div.watch-row', h('label.toggle', {}, toggle, label)),
-    scope, status,
-    h('p.meta', {}, 'Install or update rknit, then register this extension.'),
-    h('code.command', {}, 'cargo install rknit'),
-    h('code.command', {}, 'rknit share --extension ' + chrome.runtime.id), assistant);
+    h('h2', 'MCP'),
+    h('h3', 'Share Library on ' + platform),
+    h('p.meta', 'Local MCP clients can list, search and read checked books, including pages saved while signed in. All books are selected the first time. ReadKnit remembers your selection when you disable sharing. Changes apply immediately.'),
+    h('div.watch-row', h('label.toggle', toggle, label)),
+    status, scope,
+    h('h3', 'Set up Chrome once'),
+    h('p.meta', 'Before enabling sharing, run these commands in Terminal. The first installs rknit and can be run again to update it.'),
+    h('code.command', 'cargo install rknit'),
+    h('p.meta', 'Register the extension with Chrome. Repeat this only if the extension ID or the location of rknit changes.'),
+    h('code.command', 'rknit share --extension ' + chrome.runtime.id),
+    assistant,
+    h('h3', 'Try asking your assistant'),
+    h('p.meta', 'Once connected, ask in plain language. Your assistant uses these read-only tools.'),
+    h('ul.mcp-examples',
+      example('list_documents', 'Which books can you see in my ReadKnit library?'),
+      example('get_document', 'Show me the table of contents of the most recently saved book.'),
+      example('read_section', 'Summarize the first section of that book in three bullet points.'),
+      example('search', 'Search my books for ‘climate change’ and list the matching chapters.')));
 }
 
 const KINDS = { media: 'Media', json: 'JSON data', text: 'Text' };

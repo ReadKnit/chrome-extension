@@ -5,23 +5,20 @@ import { sharedIds, selectionFor } from './mcp-sharing.js';
 
 export function mcpPicker(books, preferences, saved, toggle) {
   const groups = groupBooks(books, preferences);
-  const checked = sharedIds(saved, preferences.books);
-  const empty = new Set(saved.collections);
+  // Only the library checkbox grants access to future top-level books.
+  let entire = !saved.selected;
+  const checked = entire ? new Set(books.map(({ id }) => id)) : sharedIds(saved, preferences.books);
+  const empty = new Set(entire ? groups.keys() : saved.collections);
   const rows = new Map();
   const headers = new Map();
   const list = h('div.book-list');
   const total = h('span', { 'aria-live': 'polite' });
   const error = h('p.error', { hidden: true, role: 'alert' });
   const hint = h('p.meta');
-  const all = h('input', { type: 'radio', name: 'mcp-scope', checked: !saved.selected });
-  const selected = h('input', { type: 'radio', name: 'mcp-scope', checked: saved.selected });
   const master = h('input', { type: 'checkbox', 'aria-label': 'Select all books' });
   const picker = h('div.mcp-picker',
     h('div.mcp-total', h('strong', 'Library'), h('label', total, master)), list);
-  const controls = h('fieldset.mcp-scope',
-    h('legend', 'Books to share'),
-    h('div.watch-row', h('label', all, 'Entire library'), h('label', selected, 'Selected books')),
-    hint, picker, error);
+  const controls = h('fieldset.mcp-scope', { 'aria-label': 'Books to share' }, picker, hint, error);
 
   function choose(items, value) {
     for (const { id } of items) {
@@ -38,9 +35,8 @@ export function mcpPicker(books, preferences, saved, toggle) {
   }
 
   function render() {
-    picker.hidden = all.checked;
-    hint.textContent = all.checked ? 'Includes all current and future books.'
-      : 'Fully selected collections include future additions. In partially selected collections, new books stay private.';
+    hint.textContent = entire ? 'Sharing all current and future books. Uncheck a book or collection to limit access.'
+      : 'Only fully checked collections include future additions. Other new books stay private.';
     for (const [id, { row, box }] of rows) {
       box.checked = checked.has(id);
       row.classList.toggle('picked', box.checked);
@@ -50,13 +46,18 @@ export function mcpPicker(books, preferences, saved, toggle) {
       if (items.length) sync(box, items);
       else box.checked = empty.has(name);
     }
-    master.disabled = !books.length;
-    total.textContent = sync(master, books) + ' of ' + books.length + ' selected';
+    const n = books.filter(({ id }) => checked.has(id)).length;
+    const collections = [...headers.values()];
+    master.checked = entire || (books.length + collections.length > 0 && n === books.length && collections.every((box) => box.checked));
+    master.indeterminate = !master.checked && (n > 0 || collections.some((box) => box.checked));
+    total.textContent = n + ' of ' + books.length + ' selected';
   }
 
   master.onchange = () => {
-    choose(books, master.checked);
-    if (!master.checked) empty.clear();
+    entire = master.checked;
+    choose(books, entire);
+    empty.clear();
+    if (entire) for (const name of headers.keys()) empty.add(name);
   };
   let anchor;
   for (const [name, items] of groups) {
@@ -106,12 +107,13 @@ export function mcpPicker(books, preferences, saved, toggle) {
   }
   if (!books.length && !headers.size) fill(list, h('p.hint', 'Your library is empty.'));
 
-  controls.onchange = async () => {
+  controls.onchange = async (event) => {
+    if (event.target !== master) entire = false;
     render();
     controls.disabled = toggle.disabled = true;
     error.hidden = true;
     try {
-      const next = selected.checked ? selectionFor(groups, checked, empty) : { ...saved, selected: false };
+      const next = entire ? { selected: false, ids: [], collections: [] } : selectionFor(groups, checked, empty);
       await chrome.storage.local.set({ mcpSharing: next });
       saved = next;
     } catch (reason) {

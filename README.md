@@ -96,10 +96,12 @@ All export plugins run in isolated JavaScript sandboxes without network or Chrom
 
 Books always stay in Chrome. On macOS and Linux, you can let local MCP clients list, search and read shared books, including pages saved while signed in. The extension sends only requested results. It never moves books or shares the database file.
 
-1. Open **Settings → MCP**. Install or update [rknit](https://github.com/ReadKnit/rknit) and run the registration command shown for this extension.
-2. Choose **Entire library** to share all current and future books, or **Selected books** to choose from the library. Checking a collection shares all its books, including future additions. Uncheck any book to share only the remaining checked books. Checking the last unchecked book restores automatic sharing for that collection. Top-level books are selected individually.
-3. Enable sharing. Copy the displayed `rknit mcp --chrome PROFILE` command into your assistant’s MCP configuration.
-4. Keep Chrome running. Selection changes apply immediately. To stop new reads, turn the switch off. Previously returned results remain with the client.
+1. **Once on this computer**, open **Settings → MCP** and run the two Terminal commands shown there. The first installs [rknit](https://github.com/ReadKnit/rknit). Run it again to update. The second registers the extension with Chrome. Repeat registration if the extension ID or the path to `rknit` changes.
+2. **Enable sharing** and review the checked books. All books are shared the first time. Use the Library checkbox for all current and future books, or choose individual books and collections. Fully checked collections include future additions. Uncheck any member to keep new additions private.
+3. **Once per assistant**, add the displayed `rknit mcp --chrome PROFILE` command as a local MCP server. If your client separates the command and arguments, use `rknit` with arguments `mcp`, `--chrome` and your profile ID.
+4. **Whenever you use the assistant**, keep Chrome running and sharing enabled. The assistant starts the server as needed. Changes apply immediately. Disabling sharing stops new reads and remembers your selection. Previously returned results remain with the client.
+
+Try asking “Which books can you see in my ReadKnit library?” (`list_documents`), then “Show me the newest book’s table of contents” (`get_document`) and “Summarize its first section” (`read_section`). To look across books, ask “Which chapters mention climate change?” (`search`).
 
 If an earlier version moved books to a local SQLite file, they remain there. Stop older MCP servers and replace their file-based configuration to use the browser library.
 
