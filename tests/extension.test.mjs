@@ -1484,6 +1484,8 @@ test('renaming and deleting a book updates the library persistently across reloa
 
 let methodBookId;
 
+const iconColor = (row) => row.locator('.book-icon').evaluate((icon) => getComputedStyle(icon).color);
+
 test('compact library rows reveal long titles behind hover actions without resizing', async () => {
   const book = await openBookWithId(crawled);
   const row = book.locator('#sidebar .book-row.selected');
@@ -1495,7 +1497,9 @@ test('compact library rows reveal long titles behind hover actions without resiz
   await text.evaluate((label) => { label.textContent = 'A very long title '.repeat(5); });
   const bounds = await title.boundingBox();
   assert.ok((await row.boundingBox()).height <= 32);
-  assert.equal((await row.locator('img').boundingBox()).height, bounds.height);
+  const icon = await row.locator('.book-icon svg').boundingBox();
+  assert.equal(icon.width, 16);
+  assert.equal(icon.height, 16);
   assert.ok((await text.boundingBox()).width > bounds.width);
   const settled = () => row.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
   await settled();
@@ -1536,11 +1540,24 @@ test('library sorts books across sites and persists footer sort order', async ()
   await other.waitFor();
   methodBookId = await other.getAttribute('data-book');
   assert.equal(await rows.count(), await sidebar.locator('.book-row').count());
-  assert.ok(await other.locator('img.thumb').evaluate((image) => image.complete && image.naturalWidth > 0));
+  assert.notEqual(await iconColor(other), await iconColor(sidebar.locator('.book-row.selected')));
   assert.match(await other.locator('.book-title').textContent(), /Method Syntax/);
   assert.equal(await other.getAttribute('aria-description'), '1 page');
   assert.equal(await sidebar.locator('.book-row.selected').getAttribute('aria-description'), '5 pages');
   await screenshot(book, 'library-sites');
+  await book.mouse.move(0, 0);
+  const previewIcons = async (colorScheme) => {
+    await book.emulateMedia({ colorScheme });
+    if (process.env.READKNIT_SCREENSHOTS) {
+      const clip = await sidebar.locator('.book-list').boundingBox();
+      clip.height = (await rows.nth(1).boundingBox()).y - clip.y + 34;
+      await book.screenshot({ clip, animations: 'disabled',
+        path: join(process.env.READKNIT_SCREENSHOTS, `library-icons-${colorScheme}.png`) });
+    }
+    return iconColor(other);
+  };
+  assert.notEqual(await previewIcons('light'), await previewIcons('dark'));
+  await book.emulateMedia({ colorScheme: null });
 
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
   const date = sidebar.getByRole('button', { name: /Sort by date added/ });
@@ -1586,6 +1603,7 @@ test('library sorts books across sites and persists footer sort order', async ()
 test('double-clicking a book title in the sidebar or toolbar renames inline (Enter saves, Escape cancels)', async () => {
   const book = await openBookWithId(crawled);
   const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
+  const originalColor = await iconColor(row);
   const title = await row.locator('.book-title').textContent();
   await row.locator('.book-title').dblclick();
   const field = row.getByRole('textbox', { name: 'Title' });
@@ -1605,6 +1623,7 @@ test('double-clicking a book title in the sidebar or toolbar renames inline (Ent
   await barField.press('Enter');
   await row.locator('.book-title', { hasText: 'Method Syntax, Renamed Twice' }).waitFor();
   assert.equal(await name.textContent(), 'Method Syntax, Renamed Twice');
+  assert.equal(await iconColor(row), originalColor);
 });
 
 test('clearing the last checkbox releases hover while keyboard focus still reveals actions', async () => {
@@ -1749,6 +1768,8 @@ test('row and footer deletion confirm the target and preserve unselected books',
     return question;
   };
   const [first, second, third] = added;
+  const colors = await Promise.all(added.map(iconColor));
+  assert.equal(new Set(colors).size, 1);
   await second.hover();
   await second.getByRole('checkbox').click();
   await third.getByRole('checkbox').click();

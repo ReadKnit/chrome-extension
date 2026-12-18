@@ -1,6 +1,5 @@
 const WIDTH = 800;
 const HEIGHT = 1200;
-const SMALL = 144;
 
 const PLATES = ['#3447d4', '#4f6b45', '#a6532c', '#46505e', '#6b3f6e', '#8a6a1c', '#2f6f73', '#8a2f45'];
 const INK = '#fbf8f1';
@@ -8,12 +7,20 @@ const INK = '#fbf8f1';
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif';
 const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
-function plateOf(title, publisher) {
+function hashOf(text) {
   let hash = 0;
-  for (const character of `${title}\n${publisher}`) {
+  for (const character of text) {
     hash = (hash * 31 + character.codePointAt(0)) >>> 0;
   }
-  return PLATES[hash % PLATES.length];
+  return hash;
+}
+
+export function siteHue(site) {
+  return hashOf(site) % 360;
+}
+
+function plateOf(title, publisher) {
+  return PLATES[hashOf(`${title}\n${publisher}`) % PLATES.length];
 }
 
 function lines(context, text, width) {
@@ -85,17 +92,6 @@ function draw(context, title, publisher, plate) {
   context.fillText(publisher, middle, frame.bottom - 64, textWidth);
 }
 
-function drawSmall(context, title, plate) {
-  const height = SMALL * 1.5;
-  const spine = drawPlate(context, SMALL, height, plate);
-  context.fillStyle = INK;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.font = `600 ${SMALL * 0.56}px ${SERIF}`;
-  const [letter = ''] = title.trim();
-  context.fillText(letter.toUpperCase(), (SMALL + spine) / 2, height * 0.5);
-}
-
 function canvasOf(width, height) {
   return Object.assign(document.createElement('canvas'), { width, height });
 }
@@ -105,10 +101,4 @@ export async function coverPng(title, publisher) {
   draw(canvas.getContext('2d'), title, publisher, plateOf(title, publisher));
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   return new Uint8Array(await blob.arrayBuffer());
-}
-
-export function coverUrl(title, publisher) {
-  const canvas = canvasOf(SMALL, SMALL * 1.5);
-  drawSmall(canvas.getContext('2d'), title, plateOf(title, publisher));
-  return canvas.toDataURL('image/png');
 }

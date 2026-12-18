@@ -1,6 +1,6 @@
 import { h, fill, count } from './dom.js';
 import { readingTips } from './guides.js';
-import { coverUrl } from './cover.js';
+import { siteHue } from './cover.js';
 import { engine, onEngineChange } from './messages.js';
 import { BookView, statusLine } from './book-view.js';
 import { ExportForm, NO_PLUGIN, chooseExport } from './export-form.js';
@@ -33,6 +33,7 @@ const addressOf = (place) => {
 
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
+  book: svg('<path d="M2.5 13V3.5a2 2 0 0 1 2-2h9v10H4a1.5 1.5 0 0 0 0 3h9.5M13 11.5v3M5.5 1.5v10"/>'),
   exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
   deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
   trash: svg('<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1l.7-9M6.5 7v4M9.5 7v4"/>'),
@@ -79,7 +80,6 @@ class LibraryPage {
     this.preferences = { books: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
     this.route = null;
     this.screen = null;
-    this.covers = new Map();
     this.folded = localStorage.getItem(FOLDED) === 'true';
     this.sort = readSort() ?? { added: 'desc', title: 'off' };
     this.step = history.state?.step ?? 0;
@@ -123,14 +123,6 @@ class LibraryPage {
     this.folded = folded;
     localStorage.setItem(FOLDED, String(folded));
     this.refreshSidebar();
-  }
-
-  cover(book) {
-    const key = `${book.title}\n${book.publisher}`;
-    if (!this.covers.has(key)) {
-      this.covers.set(key, coverUrl(book.title, book.publisher));
-    }
-    return this.covers.get(key);
   }
 
   async reload() {
@@ -616,6 +608,9 @@ class LibraryPage {
     const newPages = newPagesOf(book, this.preferences);
     const selected = this.route === book.id;
     const picked = this.picked.has(book.id);
+    const site = siteOf(book);
+    const icon = h('span.book-icon', { innerHTML: ICONS.book, title: site });
+    if (site) icon.style.setProperty('--site-hue', siteHue(site));
     const row = h('div.book-row', {
       className: `book-row${selected ? ' selected' : ''}${picked ? ' picked' : ''}`,
       tabIndex: 0,
@@ -628,9 +623,9 @@ class LibraryPage {
       onkeydown: (event) => event.target === row && this.rowKey(event, book),
       oncontextmenu: (event) => this.openMenu(event, book),
     },
-    h('img.thumb', { src: this.cover(book), alt: '' }),
+    icon,
     newPages.length && !fetch ? h('button.new-pages', {
-      title: `${count(newPages.length, 'new page')} found on ${siteOf(book)} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
+      title: `${count(newPages.length, 'new page')} found on ${site} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
       'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
       onclick: (event) => {
         event.stopPropagation();
@@ -671,7 +666,6 @@ class LibraryPage {
           },
         })),
       fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null));
-    row.querySelector('img.thumb').draggable = false;
     row.draggable = true;
     row.ondragstart = (event) => {
       if (this.renaming !== null) return event.preventDefault();
