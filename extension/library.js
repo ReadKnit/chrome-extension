@@ -90,7 +90,6 @@ class LibraryPage {
     this.order = [];
     this.exports = [];
     this.taskLines = h('div.status-lines.task-lines', { role: 'status' });
-    this.selectionBar = h('div.selection-bar', { hidden: true });
     document.addEventListener('keydown', (event) => this.selectionKey(event));
     this.notice = h('p.error.sidebar-notice', { hidden: true });
     this.searchField = h('input.search-field', {
@@ -101,8 +100,7 @@ class LibraryPage {
       onkeydown: (event) => event.key === 'Escape' && this.search(''),
     });
     this.bookList = h('div.book-list');
-    this.footBar = h('div.library-foot', { role: 'toolbar', 'aria-label': 'Sort' });
-    this.countLabel = h('span.meta');
+    this.footBar = h('div.library-foot', { role: 'toolbar', 'aria-label': 'Library actions' });
     this.toggleButton = toolButton({ name: 'Hide sidebar', icon: BAR_ICONS.sidebar, onclick: () => this.fold(!this.folded) });
     this.toggle = h('div.tool-group.library-toggle', this.toggleButton);
     this.sidebarSlot = h('div.toggle-slot');
@@ -113,7 +111,6 @@ class LibraryPage {
         h('button.foot-button', { title: 'Show reading tips', 'aria-label': 'Show reading tips', onclick: () => this.showTips(true) }, '?')),
       this.notice,
       this.bookList,
-      this.selectionBar,
       this.footBar));
     this.buildFoot();
   }
@@ -398,7 +395,7 @@ class LibraryPage {
   }
 
   selectionKey(event) {
-    if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) {
+    if (event.defaultPrevented || (event.target !== this.selectAll && event.target.closest?.('input, textarea, select, [contenteditable]')) || document.querySelector('dialog[open]')) {
       return;
     }
     if (event.key.toLowerCase() === 'a' && (event.metaKey || event.ctrlKey) && this.order.length && !this.query) {
@@ -454,17 +451,12 @@ class LibraryPage {
   }
 
   refreshSelection() {
-    const several = this.picked.size;
-    this.bookList.classList.toggle('picking', several > 0);
-    this.selectionBar.hidden = !several;
-    fill(this.selectionBar, several ? [
-      h('div.selection-actions',
-        h('span.selection-count', {}, `${count(several, 'book')} selected`),
-        h('span.spacer'),
-        several < this.order.length ? h('button.quiet.small', { type: 'button', onclick: () => this.pickAll() }, 'Select All') : null,
-        h('button.quiet.small', { type: 'button', onclick: () => this.pickNone() }, 'Clear')),
-      h('button.primary', { type: 'button', onclick: () => this.exportPicked() }, several === 1 ? 'Export…' : 'Export Selection…'),
-    ] : null);
+    const selected = this.picked.size;
+    this.bookList.classList.toggle('picking', selected > 0);
+    this.exportSelection.disabled = !selected;
+    this.selectAll.checked = selected > 0 && selected === this.order.length;
+    this.selectAll.indeterminate = selected > 0 && !this.selectAll.checked;
+    this.selectAll.title = this.selectAll.checked ? 'Clear selection (Esc)' : 'Select all books (⌘A / Ctrl+A)';
   }
 
   async delete(book) {
@@ -610,6 +602,14 @@ class LibraryPage {
       oncontextmenu: (event) => this.openMenu(event, book),
     },
     h('img.thumb', { src: this.cover(book), alt: '' }),
+    newPages.length && !fetch ? h('button.new-pages', {
+      title: `${count(newPages.length, 'new page')} found on ${siteOf(book)} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
+      'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
+      onclick: (event) => {
+        event.stopPropagation();
+        this.refetch(book);
+      },
+    }, `${newPages.length} new`) : null,
     h('span.book-text', {},
       h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) },
         h('span', {}, book.title)),
@@ -634,15 +634,7 @@ class LibraryPage {
             this.pick(book.id, { range: event.shiftKey });
           },
         })),
-      fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null),
-    newPages.length && !fetch ? h('button.new-pages', {
-      title: `${count(newPages.length, 'new page')} found on ${siteOf(book)} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
-      'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
-      onclick: (event) => {
-        event.stopPropagation();
-        this.refetch(book);
-      },
-    }, `${newPages.length} new`) : null);
+      fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null));
     row.querySelector('img.thumb').draggable = false;
     row.draggable = true;
     row.ondragstart = (event) => {
@@ -706,7 +698,6 @@ class LibraryPage {
       return;
     }
     const { books, errorMessage } = this.state;
-    this.countLabel.textContent = count(books.length, 'book');
     this.footBar.hidden = !books.length || Boolean(this.query.trim());
     const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
     this.order = [];
@@ -751,13 +742,19 @@ class LibraryPage {
       });
     };
     this.syncSort();
+    this.exportSelection = h('button', {
+      title: 'Export selected books…',
+      'aria-label': 'Export selected books',
+      innerHTML: BAR_ICONS.export,
+      onclick: () => this.exportPicked(),
+    });
+    this.selectAll = h('input', {
+      type: 'checkbox',
+      'aria-label': 'Select all books',
+      onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
+    });
     fill(this.footBar, buttons, h('span.spacer'),
-      h('button.foot-button', {
-        title: 'Select all books for batch export (⌘A / Ctrl+A)',
-        'aria-label': 'Select All Books',
-        onclick: () => this.pickAll(),
-      }, 'Select all'),
-      this.countLabel);
+      h('span.book-actions', this.exportSelection, this.selectAll));
   }
 }
 
