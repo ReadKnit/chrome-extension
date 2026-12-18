@@ -4,9 +4,9 @@ import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -219,6 +219,12 @@ before(async () => {
   server = await serve();
   base = `http://127.0.0.1:${server.address().port}`;
   profile = mkdtempSync(join(tmpdir(), 'readknit-profile-'));
+  const downloads = join(profile, 'playwright-artifacts');
+  mkdirSync(downloads);
+  mkdirSync(join(profile, 'Default'));
+  writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({
+    download: { default_directory: downloads, prompt_for_download: false },
+  }));
   context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless: true,
@@ -226,9 +232,7 @@ before(async () => {
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP other.test 127.0.0.1, MAP api.github.com ~NOTFOUND'],
   });
   const cdp = await context.newCDPSession(context.pages()[0]);
-  await cdp.send('Browser.setDownloadBehavior', {
-    behavior: 'allow', downloadPath: join(profile, 'playwright-artifacts'),
-  });
+  await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
 });
 
 after(async () => {
@@ -1138,7 +1142,8 @@ async function downloadsSince(book, started, named) {
       assert.match(item.filename, /\.zip$/i);
       assert.equal(item.mime, 'application/zip');
     }
-    assert.match(item.filename, /playwright-artifacts/, `saved outside the test: ${item.filename}`);
+    assert.equal(item.filename, join(profile, 'playwright-artifacts', path));
+    assert.ok(existsSync(item.filename), item.filename);
   }
   return { path, items };
 }
@@ -1942,12 +1947,12 @@ async function exportedOf(book, ...formats) {
       await sheet.getByRole('checkbox', { name: format, exact: true }).check();
     }
   }
-  const { path, items } = await exportedFrom(sheet, /Saved to Downloads: /);
+  const { items } = await exportedFrom(sheet, /Saved to Downloads: /);
   const line = book.locator('.task-lines p.ok', { hasText: 'Saved to Downloads: ' });
   await line.getByRole('button', { name: 'Dismiss' }).click();
   await line.waitFor({ state: 'detached' });
   assert.equal(items.length, 1);
-  return { name: path, files: filesSaved(items[0].filename) };
+  return { name: basename(items[0].filename), files: filesSaved(items[0].filename) };
 }
 
 async function iconsOf(settings, name) {
@@ -2011,7 +2016,7 @@ test('built-in plugins export all ten formats with CSS/cover/chunk options, bund
   const written = {};
   for (const [id, name] of Object.entries(EXPORTER_PLUGINS)) {
     written[id] = await exportedOf(book, name);
-    assert.ok(written[id].name.includes(`What Is a Tally- - The Tally Handbook${ENDINGS[id]}`), `${name} is saved as ${written[id].name}`);
+    assert.equal(written[id].name, `What Is a Tally- - The Tally Handbook${ENDINGS[id]}`, name);
     assert.ok(written[id].files.size > 0, name);
   }
   assert.equal(written.epub.files.get('Styles/book_stylesheet.css').toString(), 'p { line-height: 1.7; }');

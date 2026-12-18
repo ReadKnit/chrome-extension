@@ -269,11 +269,14 @@ async function deleteFiles(kept = []) {
 const DOWNLOAD_TYPES = new Map([
   ['zip', 'application/zip'],
   ['epub', 'application/epub+zip'],
+  ['json', 'application/json'],
+  ['html', 'text/html'],
+  ['txt', 'text/plain'],
 ]);
 
 async function save(bytes, filename) {
   const extension = filename.split('.').pop().toLowerCase();
-  const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? '' });
+  const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   try {
     const answer = await chrome.runtime.sendMessage({ to: 'background', command: 'download', url, filename });
