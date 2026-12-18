@@ -465,22 +465,25 @@ export class BookView {
     this.contents.onpointerenter = (event) => {
       if (event.pointerType === 'touch') return;
       clearTimeout(recenterTimer);
+      cancelAnimationFrame(this.recenterFrame);
       this.browsingRail = true;
     };
     this.contents.onpointerleave = () => {
       if (!this.browsingRail) return;
       recenterTimer = setTimeout(() => {
         this.browsingRail = false;
-        if (!this.contents.classList.contains('expanded')) this.centerChapter();
+        if (!this.contents.classList.contains('expanded')) this.centerChapter({ animate: true });
       }, 500);
     };
     const resize = new ResizeObserver(() => this.centerChapter());
     resize.observe(this.reader);
     this.listening.signal.addEventListener('abort', () => {
       clearTimeout(recenterTimer);
+      cancelAnimationFrame(this.recenterFrame);
       resize.disconnect();
     });
     this.chapterRows.onkeydown = (event) => {
+      cancelAnimationFrame(this.recenterFrame);
       if (event.altKey || event.metaKey || event.ctrlKey) return;
       const rows = this.chapterRows.children;
       const next = {
@@ -506,11 +509,28 @@ export class BookView {
     this.chapterHint.style.top = `${center - this.contents.getBoundingClientRect().top}px`;
   }
 
-  centerChapter() {
-    const selected = this.chapterRows.querySelector('.selected');
+  centerChapter({ animate = false } = {}) {
+    cancelAnimationFrame(this.recenterFrame);
+    const rows = this.chapterRows;
+    const selected = rows.querySelector('.selected');
     if (!selected || !selected.offsetHeight) return;
-    const visible = Math.floor(this.chapterRows.clientHeight / selected.offsetHeight);
-    this.chapterRows.scrollTop = selected.offsetTop - Math.floor(visible / 2) * selected.offsetHeight;
+    const visible = Math.floor(rows.clientHeight / selected.offsetHeight);
+    const centered = selected.offsetTop - Math.floor(visible / 2) * selected.offsetHeight;
+    const target = Math.max(0, Math.min(centered, rows.scrollHeight - rows.clientHeight));
+    const from = rows.scrollTop;
+    if (from === target) return;
+    if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      rows.scrollTop = target;
+      return;
+    }
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, Math.max(0, now - start) / 300);
+      const eased = t * t * (3 - 2 * t);
+      rows.scrollTop = from + (target - from) * eased;
+      if (t < 1) this.recenterFrame = requestAnimationFrame(tick);
+    };
+    this.recenterFrame = requestAnimationFrame(tick);
   }
 
   setRailExpanded(expanded) {

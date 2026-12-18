@@ -1248,13 +1248,29 @@ test('chapter rail holds the clicked row, scrolls independently and recenters af
   await book.waitForTimeout(600);
   assert.equal(await top(), 24);
   await book.mouse.move(900, 120);
+  await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop < 24);
+  await book.mouse.move(before.x + 10, before.y + 6);
+  const paused = await top();
+  await book.waitForTimeout(350);
+  assert.ok(paused > 12 && paused < 24);
+  assert.equal(await top(), paused);
+  await stack.evaluate((list) => {
+    list.scrollTop = 24;
+    list.positions = [];
+    list.addEventListener('scroll', () => list.positions.push(list.scrollTop));
+  });
+  await book.mouse.move(900, 120);
   await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop === 12);
+  assert.ok(await stack.evaluate((list) => list.positions.some((y) => y > 12 && y < 24)));
+  await book.emulateMedia({ reducedMotion: 'reduce' });
   await openChapters(book);
   await rows.nth(3).click();
   assert.equal(await rows.nth(3).getAttribute('aria-current'), 'page');
   assert.equal(await top(), 12);
+  await stack.evaluate((list) => { list.positions = []; });
   await book.mouse.move(900, 120);
   await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop === 24);
+  assert.ok(await stack.evaluate((list) => list.positions.every((y) => y === 12 || y === 24)));
   await book.setViewportSize(viewport);
 });
 
