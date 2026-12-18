@@ -105,10 +105,9 @@ export class Speech {
     this.refresh();
   }
 
-  async start(document, chapter, from) {
+  async start(document, chapter) {
     this.open = true;
     this.load(document, chapter);
-    if (from) this.seek(from);
     this.refresh();
     this.changed();
     // Asking Chrome for system voices can stall other browser requests.
@@ -118,33 +117,35 @@ export class Speech {
     if (this.open && this.turn === turn) this.play();
   }
 
-  shown(document, chapter) {
+  enableParagraphPlayback(document) {
+    this.hover = new AbortController();
+    const { signal } = this.hover;
     // Use a single hover button per chapter, even for long books.
     const jump = h('button.readknit-play', {
       type: 'button', 'aria-label': 'Read from here', title: 'Read from here', innerHTML: ICONS.play,
       onclick: (event) => {
         event.preventDefault();
         event.stopPropagation();
-        const from = jump.parentElement;
-        if (!this.open) {
-          this.start(document, chapter, from);
-        } else {
-          this.seek(from);
-          this.play();
-        }
+        this.seek(jump.parentElement);
+        this.play();
       },
     });
+    const clear = () => {
+      jump.parentElement?.classList.remove('readknit-target');
+      jump.remove();
+    };
+    signal.addEventListener('abort', clear, { once: true });
     document.addEventListener('mouseover', (event) => {
       const target = event.target.closest(BLOCKS);
       if (!target || target === jump.parentElement || !readable(target) || !/[\p{L}\p{N}]/u.test(target.innerText)) return;
       target.classList.add('readknit-target');
       jump.classList.toggle('inside', target.getBoundingClientRect().left < 30);
       target.append(jump);
-      target.addEventListener('mouseleave', () => {
-        jump.remove();
-        target.classList.remove('readknit-target');
-      }, { once: true });
-    });
+      target.addEventListener('mouseleave', clear, { once: true, signal });
+    }, { signal });
+  }
+
+  shown(document, chapter) {
     if (!this.open) {
       return;
     }
@@ -167,10 +168,12 @@ export class Speech {
   }
 
   load(document, chapter) {
+    this.hover?.abort();
     this.unmark();
     this.document = document;
     this.chapter = chapter;
     this.blocks = blocksOf(document);
+    if (this.blocks.length) this.enableParagraphPlayback(document);
     this.block = Math.max(0, this.blocks.findIndex(({ element }) => element.getBoundingClientRect().bottom > 0));
     this.sentence = 0;
     this.note = '';
@@ -205,6 +208,7 @@ export class Speech {
     this.continuing = false;
     this.silence();
     this.unmark();
+    this.hover?.abort();
     this.open = false;
     this.menu.hidePopover();
     this.status.hidden = true;

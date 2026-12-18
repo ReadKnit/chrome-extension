@@ -1160,6 +1160,9 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   const said = () => page.evaluate(() => window.spoken.at(-1));
   const marked = async () => (await preview.locator('.readknit-speaking').textContent()).replace(/\s+/g, ' ').trim();
   const speak = page.locator('.book-toolbar').getByRole('button', { name: 'Speak' });
+  const hoverControls = preview.locator('.readknit-target, .readknit-play');
+  await heading.hover();
+  assert.equal(await hoverControls.count(), 0);
   assert.equal(await page.evaluate(() => window.voiceRequests), 0);
   const title = page.locator('.book-name');
   const left = (await title.boundingBox()).x;
@@ -1240,6 +1243,10 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   const titleBox = await title.boundingBox();
   const nextHeading = preview.locator('h1').last();
   await nextHeading.hover();
+  assert.equal(await hoverControls.count(), 0);
+  await speak.click();
+  await bar.getByRole('button', { name: 'Pause' }).click();
+  await nextHeading.hover();
   await nextHeading.getByRole('button', { name: 'Read from here' }).click();
   await stop.waitFor();
   assert.equal(await page.evaluate(() => window.isSaying()), true);
@@ -1249,7 +1256,11 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   await page.setViewportSize({ width: 680, height: 500 });
   assert.ok(await page.locator('.book-toolbar').evaluate((el) => el.scrollWidth <= el.clientWidth));
   await screenshot(page, 'speak-narrow');
-  await stop.click();
+  await nextHeading.hover();
+  await nextHeading.getByRole('button', { name: 'Read from here' }).waitFor();
+  // Stop without moving the pointer away from the hovered paragraph.
+  await stop.press('Enter');
+  assert.equal(await hoverControls.count(), 0);
   await page.evaluate(() => localStorage.removeItem('speech'));
   await page.close();
 });
