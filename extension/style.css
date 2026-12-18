@@ -246,7 +246,9 @@ nav.contents {
   padding: 4px 0 8px; pointer-events: none;
   /* Reserve the toggle, padding and outer gaps, then fit whole title rows. */
   --title-step: 24px;
-  --list-height: max(var(--title-step), round(down, 100cqh - 52px, var(--title-step)));
+  --toggle-height: 32px;
+  --popover-gap: clamp(8px, 5cqh, 32px);
+  --list-height: max(var(--title-step), round(down, 100cqh - var(--toggle-height) - 12px - 2 * var(--popover-gap), var(--title-step)));
   --density: 0.5;
   --unfold: cubic-bezier(.2, .78, .22, 1);
 }
@@ -261,16 +263,18 @@ nav.contents.expanded::before { opacity: 1; transform: none; pointer-events: aut
   position: relative; flex: none; justify-content: start; gap: 0; padding: 0 10px; min-height: 0;
   border: none; background: none; color: inherit; text-align: left;
 }
-button.chapter-arrow { width: 33px; height: 32px; padding: 0; justify-content: center; pointer-events: auto; }
+button.chapters-button, button.chapter-arrow {
+  width: 33px; height: var(--toggle-height); pointer-events: auto; transition: opacity .15s;
+}
+button.chapter-arrow { padding: 0; justify-content: center; }
 button.chapter-arrow svg { rotate: 90deg; }
 button.chapter-arrow:hover:not(:disabled) { color: var(--accent); }
-button.chapter-arrow:active:not(:disabled) { opacity: .65; }
+button.chapter-arrow:active:not(:disabled) { opacity: .65; transition: none; }
 .contents.expanded .chapter-arrow { display: none; }
-button.chapters-button {
-  width: 33px; height: 32px; padding-left: 7px; pointer-events: auto; opacity: 0;
-  transition: opacity .15s; font-size: 12px; font-weight: 600;
+button.chapters-button { padding-left: 7px; font-size: 12px; font-weight: 600; }
+@media (hover: hover) and (pointer: fine) {
+  .contents:not(:hover, :has(:focus-visible), .expanded) > button:not(:has(.guide-label)) { opacity: 0; }
 }
-.contents:is(:hover, :focus-within, .expanded) .chapters-button { opacity: 1; }
 .chapters-button:has(.guide-label) { opacity: 1; width: fit-content; gap: 6px; background: var(--raised); color: var(--text); }
 .contents.expanded .guide-label, .contents:not(.expanded) .chapters-button .rail-title { display: none; }
 .chapter-rows { position: relative; max-height: calc(var(--list-height) * var(--density)); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
@@ -295,6 +299,8 @@ button.chapter:is(:hover, :focus-visible):not(.selected)::before { opacity: .65;
   transition: opacity .13s, transform .22s var(--unfold), clip-path .2s var(--unfold);
 }
 .contents.expanded {
+  inset-block: var(--popover-gap);
+  max-height: calc(100% - 2 * var(--popover-gap));
   --density: 1;
   .chapters-button, .chapter-rows { width: 100%; color: var(--text); }
   .chapter-rows { scrollbar-width: thin; pointer-events: auto; }
@@ -313,14 +319,13 @@ button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
   overflow-wrap: anywhere; box-shadow: var(--shadow); font-weight: 500;
 }
 @media (hover: none), (pointer: coarse) {
-  nav.contents { --title-step: 44px; --density: 1; bottom: 44px; }
-  button.chapters-button, button.chapter-arrow { opacity: 1; height: 44px; }
+  nav.contents { --title-step: 44px; --toggle-height: 44px; --density: 1; bottom: 44px; }
 }
 @container (height < 180px) {
   button.chapter-arrow { height: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  nav.contents::before, button.chapters-button, button.chapter::before, .contents .rail-title { transition: none !important; }
+  nav.contents::before, button.chapters-button, button.chapter-arrow, button.chapter::before, .contents .rail-title { transition: none !important; }
 }
 
 .reading-tools { display: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 24px; padding: 8px 12px; border-top: 1px solid var(--line); }

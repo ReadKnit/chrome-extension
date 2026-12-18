@@ -1195,6 +1195,7 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
 
 test('compact and expanded chapter rails fit the same chapters as the window resizes', async () => {
   const book = await openBookWithId(crawled);
+  await book.emulateMedia({ colorScheme: 'dark' });
   const stack = book.locator('.chapter-rows');
   // Extend the fixture on both sides of the active chapter.
   await stack.evaluate((list) => {
@@ -1221,6 +1222,15 @@ test('compact and expanded chapter rails fit the same chapters as the window res
     await openChapters(book);
     const expanded = await range();
     assert.deepEqual(expanded, { ...compact, step: compact.step * 2 });
+    const stage = await book.locator('.reader-stage').boundingBox();
+    const panel = await book.locator('nav.contents').boundingBox();
+    const gap = panel.y - stage.y;
+    assert.ok(gap >= 20);
+    assert.ok(Math.abs(stage.height - panel.height - 2 * gap) < 1);
+    if (height === 480 && process.env.READKNIT_SCREENSHOTS) {
+      await book.locator('nav.contents').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+      await screenshot(book, 'long-chapter-list');
+    }
     await book.keyboard.press('Escape');
     assert.deepEqual(await range(), compact);
   }
@@ -1319,6 +1329,10 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.equal(await rows.first().getAttribute('aria-current'), 'page');
   assert.equal(await book.locator('.chapter-foot').count(), 0);
   const hint = contents.locator('.chapter-hint');
+  await book.mouse.move(0, 0);
+  const arrows = contents.locator('.chapter-arrow');
+  const opacity = () => arrows.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).opacity));
+  assert.deepEqual(await opacity(), ['0', '0']);
   await rows.nth(2).hover();
   await hint.waitFor();
   assert.equal(await hint.textContent(), titles[2]);
@@ -1328,6 +1342,8 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
     return { width: parseFloat(style.width), opacity: style.opacity };
   }));
   assert.equal(marks[0].opacity, '1');
+  await arrows.last().evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  assert.deepEqual(await opacity(), ['0.45', '1']);
   assert.ok(marks[0].width < marks[1].width && marks[1].width < marks[2].width);
   const before = await rows.nth(2).boundingBox();
   await button.click();
@@ -1335,7 +1351,8 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.equal(await button.getAttribute('aria-expanded'), 'true');
   await book.waitForFunction(() => getComputedStyle(document.querySelector('.chapter .rail-title')).opacity === '1');
   const after = await rows.nth(2).boundingBox();
-  assert.equal(after.y + after.height / 2, before.y + before.height / 2);
+  const panel = await contents.boundingBox();
+  assert.equal(panel.y + panel.height / 2, before.y + before.height / 2);
   assert.ok(after.width > before.width);
   await screenshot(book, 'chapters');
   await book.setViewportSize({ width: 680, height: 210 });
@@ -1364,6 +1381,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   for (const link of await contents.locator('.chapter-arrow').all()) {
     const idle = await appearance(link);
     await link.hover();
+    await link.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
     const hover = await appearance(link);
     assert.notEqual(hover.color, idle.color);
     assert.equal(hover.backgroundColor, 'rgba(0, 0, 0, 0)');
