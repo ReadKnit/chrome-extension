@@ -1,4 +1,13 @@
-export const DEBUG_BUILD = !('update_url' in await (await fetch('/manifest.json')).json());
+// Offscreen documents may lack getManifest. Keep safeguards enabled until verified.
+export let DEBUG_BUILD = false;
+if (chrome.runtime.getManifest) {
+  DEBUG_BUILD = !('update_url' in chrome.runtime.getManifest());
+} else {
+  fetch('/manifest.json').then((response) => response.json()).then((manifest) => {
+    DEBUG_BUILD = !('update_url' in manifest);
+  }).catch(() => {});
+}
+
 
 const KEPT = 'debugCourtesy';
 const ALL = { robots: true, refusals: true };

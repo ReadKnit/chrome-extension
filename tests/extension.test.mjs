@@ -361,6 +361,78 @@ async function openBook(title) {
   return page;
 }
 
+test('Library starts even if reading the manifest file stalls', async (t) => {
+  const page = await context.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = (url, ...args) => url === '/manifest.json' ? new Promise(() => {}) : original(url, ...args);
+  });
+  await page.goto(`chrome-extension://${id}/library.html`, { waitUntil: 'commit' });
+  await page.locator('body.ready').waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Debugging' }).waitFor({ timeout: 3000 });
+});
+
+function stallBackground() {
+  const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+  chrome.runtime.sendMessage = (message) => message.to === 'background' ? new Promise(() => {}) : send(message);
+}
+
+test('a missing background reply does not block Settings or access to a running engine', async (t) => {
+  const page = await libraryPage();
+  t.after(() => page.close());
+  await page.locator('body.ready').waitFor();
+  await page.evaluate(stallBackground);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('dialog.settings-sheet').waitFor({ timeout: 3000 });
+  await page.addInitScript(stallBackground);
+  await page.reload();
+  await page.locator('body.ready').waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+
+  const tab = await tabShowing(`${base}/book/news.html?stalled`);
+  const popup = await context.newPage();
+  t.after(() => Promise.all([popup.close(), tab.close()]));
+  const tabId = await page.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, tab.url());
+  await popup.addInitScript(stallBackground);
+  await popup.goto(`chrome-extension://${id}/popup.html?tab=${tabId}`);
+  await popup.locator('.popup-body .page-line').waitFor({ timeout: 3000 });
+});
+
+test('two library tabs can start a single engine without a background reply', async (t) => {
+  const first = await libraryPage();
+  await first.locator('body.ready').waitFor();
+  await first.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'stopEngine' }));
+  await first.close();
+  const tabs = await Promise.all([context.newPage(), context.newPage()]);
+  t.after(() => Promise.all(tabs.map((tab) => tab.close())));
+  await Promise.all(tabs.map(async (tab) => {
+    await tab.addInitScript(stallBackground);
+    await tab.goto(`chrome-extension://${id}/library.html`);
+    await tab.locator('body.ready').waitFor({ timeout: 8000 });
+    assert.equal(await tab.getByRole('alert').count(), 0);
+    assert.equal(await tab.evaluate(async () =>
+      (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length), 1);
+  }));
+});
+
+test('a stalled library read keeps the sidebar accessible and reports the failed request', async (t) => {
+  const page = await context.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (message) => message.command === 'state' ? new Promise(() => {}) : send(message);
+  });
+  await page.goto(`chrome-extension://${id}/library.html`);
+  await page.getByText('Loading library…').waitFor();
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  await page.getByRole('button', { name: 'Show sidebar' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'No reply from the engine (state)' }).waitFor();
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+});
+
 test('empty library explains how to create a book and opens Settings across tabs', async () => {
   const page = await libraryPage();
   await page.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
@@ -381,6 +453,7 @@ test('MCP setup follows the host platform and keeps browser-only users out of na
     const { settings, share } = await mcpSettings(page);
     if (platform) {
       await settings.getByRole('heading', { name: `Share Library on ${platform}` }).waitFor();
+      await settings.locator('.library-status').filter({ hasText: 'Access is off.' }).waitFor();
       assert.equal(await share.isEnabled(), true);
     } else {
       await settings.getByText(/supported on macOS and Linux/).waitFor();

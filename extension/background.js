@@ -4,54 +4,11 @@ import {
 import { isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
 import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-repository.js';
+import { startEngine } from './start-engine.js';
 
-const ENGINE = 'engine.html';
 const WATCH = 'watch';
 const CHECK_PLUGINS = 'check-plugins';
 const PLUGINS_CHECKED_EVERY = 24 * 60;
-let starting = null;
-
-const FRAMES_RULE = {
-  id: 1,
-  priority: 1,
-  action: {
-    type: 'modifyHeaders',
-    responseHeaders: [
-      { header: 'x-frame-options', operation: 'remove' },
-      { header: 'content-security-policy', operation: 'remove' },
-      { header: 'cross-origin-embedder-policy', operation: 'set', value: 'credentialless' },
-      { header: 'cross-origin-resource-policy', operation: 'set', value: 'cross-origin' },
-    ],
-  },
-  condition: { resourceTypes: ['sub_frame'], initiatorDomains: [chrome.runtime.id], tabIds: [chrome.tabs.TAB_ID_NONE] },
-};
-
-async function waitForEngine() {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const answer = await chrome.runtime.sendMessage({ to: 'engine', command: 'ready' }).catch(() => null);
-    if (answer?.value === true) return;
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-  throw new Error('The library engine did not finish starting. Reopen ReadKnit to try again.');
-}
-
-async function startEngine() {
-  if (!starting) {
-    const running = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
-    if (running.length) {
-      return;
-    }
-  }
-  starting ??= chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [FRAMES_RULE.id], addRules: [FRAMES_RULE] })
-    .then(() => chrome.offscreen.createDocument({
-      url: ENGINE,
-      reasons: ['WORKERS', 'DOM_SCRAPING'],
-      justification: 'Runs the ReadKnit book engine in Web Workers and renders dynamic pages in hidden frames while no extension page is open.',
-    })).then(waitForEngine).finally(() => {
-    starting = null;
-  });
-  await starting;
-}
 
 const configureMcp = mcpBridge(engine);
 configureMcp().catch(() => {});
@@ -238,9 +195,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message.command) {
     case 'mcp':
       work = configureMcp(message.enabled);
-      break;
-    case 'startEngine':
-      work = startEngine().then(() => ({ ok: true }));
       break;
     case 'stopEngine':
       work = chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })

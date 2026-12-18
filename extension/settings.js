@@ -6,7 +6,7 @@ import {
   resetWatching, setBookPreferences, setSourcePreferences, siteCssOf, siteOf, siteOfAddress,
 } from './preferences.js';
 import { detailsOf, sourceOf } from './books.js';
-import { engine } from './messages.js';
+import { engine, request } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
 import { PLUGINS_REPOSITORY, PLUGINS_UPDATE, providedPlugins } from './plugin-repository.js';
 
@@ -212,7 +212,8 @@ function advanced() {
 
 
 async function configureMcp(enabled) {
-  const response = await chrome.runtime.sendMessage({ to: 'background', command: 'mcp', enabled });
+  const message = { to: 'background', command: 'mcp', enabled };
+  const response = enabled === undefined ? await request(message) : await chrome.runtime.sendMessage(message);
   if (response?.error || !response) throw new Error(response?.error || 'MCP is unavailable.');
   return response;
 }
@@ -246,7 +247,8 @@ async function mcpPane() {
       toggle.disabled = false;
     }
   }
-  await refresh();
+  status.textContent = 'Checking access…';
+  refresh();
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
     h('h3', {}, 'Share Library on ' + platform),

@@ -134,13 +134,14 @@ class LibraryPage {
   }
 
   async reload() {
-    const hadBooks = Boolean(this.state?.books.length);
+    const hadBooks = Boolean(this.state.books.length);
+    const previousError = this.state.errorMessage;
     this.state = await engine('state');
     this.refreshSidebar();
     this.refreshTasks();
     this.screen?.update(this.state);
     if (this.route === null
-      ? this.drawn && hadBooks !== Boolean(this.state.books.length)
+      ? this.drawn && (hadBooks !== Boolean(this.state.books.length) || previousError !== this.state.errorMessage)
       : !this.state.books.some((book) => book.id === this.route)) {
       this.open(null);
     }
@@ -579,7 +580,7 @@ class LibraryPage {
       h('div.empty-bar', this.barSlot, h('div.tool-group', settings)),
       this.taskLines,
       h('h1', {}, 'Library'),
-      h('p.meta', {}, this.state.books.length
+      this.state.errorMessage ? h('p.error', { role: 'alert' }, this.state.errorMessage) : h('p.meta', {}, this.state.books.length
         ? 'Select a book from the sidebar to read, edit, refetch, or export it.'
         : 'Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.')));
     this.refreshSidebar();
@@ -763,8 +764,17 @@ onEngineChange(() => page.reload());
 onPreferencesChange((preferences) => page.preferencesChanged(preferences));
 window.addEventListener('popstate', (event) => page.went(event.state));
 history.scrollRestoration = 'manual';
-page.preferences = await readPreferences();
-await page.reload().catch((error) => page.say(`Couldn't load library: ${error.message}`));
+fill(view, h('section.settings',
+  h('div.empty-bar', page.barSlot),
+  h('p.meta', { role: 'status' }, 'Loading library…')));
+page.refreshSidebar();
+fill(page.bookList);
+try {
+  page.preferences = await readPreferences();
+  await page.reload();
+} catch (error) {
+  page.state.errorMessage = `Couldn't load library: ${error.message}`;
+}
 let place = history.state;
 if (!place) {
   const asked = new URLSearchParams(location.search);
