@@ -54,7 +54,7 @@ export function readingTips(screen, row, replay = false) {
 
   if (!screen.toolbar.querySelector('.guide-label')) {
     for (const [button, label] of [
-      [screen.refetchButton, 'Refetch'], [screen.speakButton, 'Listen'],
+      [screen.speakButton, 'Listen'],
       [screen.toolsButton, 'Font & color'], [screen.settingsButton, 'Settings'],
     ]) button.append(h('span.guide-label', {}, label));
     screen.chaptersButton.append(h('span.guide-label', {}, 'Chapters'));

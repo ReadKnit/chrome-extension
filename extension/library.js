@@ -533,10 +533,10 @@ class LibraryPage {
     return [
       { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' },
       {
-        label: 'Refetch',
+        label: 'Refetch from Source',
         act: () => this.refetch(book),
         disabled: !source || refetching,
-        title: source ? `Refetch this book from ${source.address} to pick up new pages` : 'This book has no saved source URL',
+        title: source ? `Fetch this book again from ${source.address}. Keep the current title and author and skip excluded pages.` : 'This book has no saved source URL',
       },
       ...actions,
       SEPARATOR,

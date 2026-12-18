@@ -1,5 +1,5 @@
 import { h, fill, count } from './dom.js';
-import { missingText, searchWords, sourceOf } from './books.js';
+import { missingText, searchWords } from './books.js';
 import { engine, engineApart } from './messages.js';
 import { enhanceChapter } from './reader.js';
 import { ReadingTools } from './reading-tools.js';
@@ -414,12 +414,10 @@ export class BookView {
       name: 'Speak', icon: ICONS.speak, 'aria-pressed': 'false', title: 'Speak: read this chapter aloud from your current position',
       onclick: () => (this.speech.open ? this.speech.stop() : this.speech.start(this.preview.contentDocument, this.selected)),
     });
-    this.refetchButton = toolButton({ name: 'Refetch', icon: ICONS.refetch, onclick: () => this.ask('refetch', {}, 'Couldn\'t refetch book') });
     this.nameLabel = h('div.book-name', { ondblclick: () => this.rename(this.nameLabel) });
     this.toolbarStart = h('div.toolbar-start',
       this.toggle,
-      group(this.backButton, this.forwardButton),
-      group(this.refetchButton));
+      group(this.backButton, this.forwardButton));
     this.toolbarEnd = h('div.toolbar-end',
       group(this.speakButton, this.toolsButton),
       group(this.settingsButton));
@@ -589,7 +587,6 @@ export class BookView {
       return;
     }
     const refetch = this.refetch;
-    const source = sourceOf(summary);
     const lines = [];
     if (this.message) {
       lines.push(statusLine(this.messageIsError ? 'error' : 'ok', [this.message], { dismiss: () => this.show('') }));
@@ -634,10 +631,6 @@ export class BookView {
     }
     fill(this.statusLines, lines);
 
-    this.refetchButton.disabled = !source || Boolean(refetch?.isWorking);
-    this.refetchButton.title = source
-      ? `Refetch: update this book from ${source.address}. New pages are added while unchecked pages stay excluded and your title and author are kept.`
-      : 'This book has no saved source URL. Create a new copy from New Book to update it.';
     this.nameLabel.textContent = summary.title;
     this.nameLabel.title = `${summary.author ? `${summary.title} — ${summary.author}` : summary.title}\nDouble-click to rename`;
     this.backButton.disabled = !this.steps.canGoBack;

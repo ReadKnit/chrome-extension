@@ -954,13 +954,18 @@ test('temporarily unavailable image is recorded as missing and recovered via Ret
   await tab.close();
 });
 
+async function refetchBook(book) {
+  await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Refetch from Source' }).click();
+}
+
 test('Refetch re-crawls a TOC book in place while keeping excluded pages out', async () => {
   const book = await openBookWithId(crawled);
   await chaptersOf(book).nth(4).waitFor({ state: 'attached' });
   const chapters = await chaptersOf(book).allTextContents();
   const books = await book.locator('#sidebar .book-row').count();
   requests.clear();
-  await book.getByRole('button', { name: 'Refetch', exact: true }).click();
+  await refetchBook(book);
   await book.getByText(`Refetching: scanning ${base}/book/toc.html?crawl for pages…`).waitFor();
   await book.getByText(/Refetching: \d of 5 pages/).waitFor({ timeout: 30_000 });
   await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
@@ -974,7 +979,7 @@ test('Refetch updates an explicit link-list book in place', async () => {
   await chaptersOf(book).nth(2).waitFor({ state: 'attached' });
   const books = await book.locator('#sidebar .book-row').count();
   requests.clear();
-  await book.getByRole('button', { name: 'Refetch', exact: true }).click();
+  await refetchBook(book);
   await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
   assert.deepEqual(chaptersAsked(), CRAWLED_PAGES.slice(0, 2));
   assert.equal(await chaptersOf(book).count(), 3);
@@ -985,7 +990,7 @@ test('failed Refetch reports the HTTP error and leaves the existing book intact'
   const book = await openBookWithId(picked);
   await chaptersOf(book).nth(1).waitFor({ state: 'attached' });
   unavailable.set('/book/toc.html', 503);
-  await book.getByRole('button', { name: 'Refetch', exact: true }).click();
+  await refetchBook(book);
   await book.getByText(/Couldn't refetch book: .* 503 .*toc\.html/).waitFor({ timeout: 30_000 });
   unavailable.clear();
   assert.equal(await chaptersOf(book).count(), 3);
@@ -1255,9 +1260,9 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   const sidebar = book.locator('#sidebar');
   const labels = (groups) => groups.evaluateAll((all) => all.map((group) => [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))));
   assert.equal(await bar.locator('.book-name').textContent(), await book.locator('#sidebar .book-row.selected').getAttribute('title'));
-  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward'], ['Refetch']]);
+  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward']]);
   assert.deepEqual(await labels(bar.locator('.toolbar-end > .tool-group')), [['Speak', 'Reading Tools'], ['Settings']]);
-  for (const name of ['Speak', 'Reading Tools', 'Refetch', 'Settings']) {
+  for (const name of ['Speak', 'Reading Tools', 'Settings']) {
     const button = bar.getByRole('button', { name, exact: true });
     assert.doesNotMatch(await button.textContent(), /\S/, `${name} shows an icon alone`);
     assert.ok((await button.getAttribute('title')).startsWith(name), `${name} is named on hover`);
@@ -1269,7 +1274,7 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
 
   await sidebar.locator('.brand').getByRole('button', { name: 'Hide sidebar' }).click();
   await sidebar.waitFor({ state: 'hidden' });
-  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Show sidebar'], ['Back', 'Forward'], ['Refetch']]);
+  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Show sidebar'], ['Back', 'Forward']]);
   await screenshot(book, 'library-folded');
   await book.reload();
   await chaptersOf(book).first().waitFor({ state: 'attached' });
@@ -1277,7 +1282,7 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   await bar.getByRole('button', { name: 'Show sidebar' }).click();
   await sidebar.locator('.book-row').first().waitFor();
   await sidebar.locator('.brand').getByRole('button', { name: 'Hide sidebar' }).waitFor();
-  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward'], ['Refetch']]);
+  assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward']]);
 });
 
 test('compact and expanded chapter rails fit the same chapters as the window resizes', async () => {
@@ -2114,7 +2119,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const book = await openBookWithId(crawled);
   const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
   const menu = book.getByRole('menu', { name: 'Book' });
-  const items = ['Go to Source', 'Refetch', 'Export…', 'Move to…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
+  const items = ['Go to Source', 'Refetch from Source', 'Export…', 'Move to…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
   await book.keyboard.press('Escape');
@@ -3232,7 +3237,7 @@ test('reordering chapters via drag/keyboard and inserting links persists custom 
   assert.deepEqual([kept.source.toc, kept.source.includes_address, kept.source.arranged.map((page) => page.url)], ['navigation', true, pages]);
   assert.deepEqual(kept.fresh, []);
 
-  await book.getByRole('button', { name: 'Refetch', exact: true }).click();
+  await refetchBook(book);
   await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
   const again = await book.evaluate(async () => {
     const id = Number(new URLSearchParams(location.search).get('book'));
