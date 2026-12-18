@@ -1540,8 +1540,9 @@ test('library sorts books across sites and persists footer sort order', async ()
   await screenshot(book, 'library-sites');
 
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-  const date = sidebar.getByRole('button', { name: /Sort by date added/ });
-  const title = sidebar.getByRole('button', { name: /Sort by title/ });
+  const sort = sidebar.getByRole('group', { name: 'Sort books' });
+  const date = sort.getByRole('button', { name: /Sort by date added/ });
+  const title = sort.getByRole('button', { name: /Sort by title/ });
   const selectAll = sidebar.getByRole('checkbox', { name: 'Select all books', exact: true });
   assert.ok((await date.boundingBox()).x < (await title.boundingBox()).x);
   assert.ok((await title.boundingBox()).x < (await selectAll.boundingBox()).x);
@@ -1623,13 +1624,15 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   const several = await rows.count();
   assert.ok(several >= 2, 'the library has books to select');
   const foot = sidebar.locator('.library-foot');
-  const group = foot.getByRole('group', { name: 'Book selection' });
-  const toggle = group.getByRole('checkbox', { name: 'Select all books' });
-  const exportBooks = group.getByRole('button', { name: 'Export selected books' });
+  const toggle = foot.getByRole('checkbox', { name: 'Select all books' });
+  const exportBooks = foot.getByRole('button', { name: /^Export/ });
   const picked = sidebar.locator('.book-row.picked');
   const list = sidebar.locator('.book-list');
   const before = await list.boundingBox();
-  assert.equal(await foot.textContent(), 'Export');
+  await book.emulateMedia({ colorScheme: 'dark' });
+  assert.equal(await exportBooks.textContent(), 'Export');
+  const exportBounds = await exportBooks.boundingBox();
+  await screenshot(foot, 'footer-empty');
   assert.ok(await exportBooks.isDisabled());
   assert.ok(!(await toggle.isChecked()));
   await rows.first().hover();
@@ -1640,6 +1643,8 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal(await picked.count(), 1);
   assert.ok(await toggle.evaluate((input) => input.indeterminate));
   assert.ok(await exportBooks.isEnabled());
+  assert.equal(await exportBooks.textContent(), 'Export 1');
+  await screenshot(foot, 'footer-partial');
   assert.deepEqual(await list.boundingBox(), before);
   assert.equal((await toggle.boundingBox()).x, (await rowCheck.boundingBox()).x);
   await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
@@ -1650,9 +1655,14 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   await toggle.click();
   assert.equal(await picked.count(), several);
   assert.ok(await toggle.isChecked());
+  assert.equal(await exportBooks.textContent(), 'Export all');
+  assert.deepEqual(await exportBooks.boundingBox(), exportBounds);
+  await screenshot(foot, 'footer-all');
+  await book.emulateMedia({ colorScheme: null });
   assert.ok(!(await toggle.evaluate((input) => input.indeterminate)));
   await toggle.click();
   assert.equal(await picked.count(), 0);
+  assert.equal(await exportBooks.textContent(), 'Export');
   await book.keyboard.press('ControlOrMeta+a');
   assert.equal(await picked.count(), several);
   await book.keyboard.press('Escape');

@@ -455,6 +455,7 @@ class LibraryPage {
     this.bookList.classList.toggle('picking', selected > 0);
     this.exportSelection.disabled = !selected;
     this.selectAll.checked = selected > 0 && selected === this.order.length;
+    this.exportLabel.textContent = this.selectAll.checked ? 'Export all' : selected ? `Export ${selected}` : 'Export';
     this.selectAll.indeterminate = selected > 0 && !this.selectAll.checked;
     this.selectAll.title = this.selectAll.checked ? 'Clear selection (Esc)' : 'Select all books (⌘A / Ctrl+A)';
   }
@@ -742,19 +743,19 @@ class LibraryPage {
       });
     };
     this.syncSort();
-    this.exportSelection = h('button.tool', {
+    this.exportLabel = h('span');
+    this.exportSelection = h('button.primary', {
       title: 'Export selected books…',
-      'aria-label': 'Export selected books',
       onclick: () => this.exportPicked(),
-    }, h('span.tool-icon', { innerHTML: BAR_ICONS.export }), 'Export');
+    }, h('span.tool-icon', { innerHTML: BAR_ICONS.export }), this.exportLabel);
     this.selectAll = h('input', {
       type: 'checkbox',
       'aria-label': 'Select all books',
       onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
     });
-    fill(this.footBar, buttons, h('span.spacer'),
-      h('span.tool-group', { role: 'group', 'aria-label': 'Book selection' },
-        this.exportSelection, h('label', this.selectAll)));
+    fill(this.footBar,
+      h('span.tool-group', { role: 'group', 'aria-label': 'Sort books' }, buttons),
+      h('span.spacer'), this.exportSelection, h('label', this.selectAll));
   }
 }
 
