@@ -1598,6 +1598,24 @@ test('double-clicking a book title in the sidebar or toolbar renames inline (Ent
   assert.equal(await name.textContent(), 'Method Syntax, Renamed Twice');
 });
 
+test('clearing the last checkbox releases hover while keyboard focus still reveals actions', async () => {
+  const book = await openBookWithId(crawled);
+  const rows = book.locator('#sidebar .book-row');
+  const first = rows.first();
+  await first.hover();
+  for (const index of [0, 1, 1, 0]) {
+    await rows.nth(index).getByRole('checkbox').click();
+  }
+  await book.mouse.move(0, 0);
+  await book.locator('#sidebar .selection-bar').waitFor({ state: 'hidden' });
+  const actions = first.locator('.book-actions');
+  assert.equal(await actions.evaluate((el) => getComputedStyle(el).pointerEvents), 'none');
+  assert.equal(await first.locator('.book-title span').evaluate((el) => getComputedStyle(el).transform), 'none');
+  await book.keyboard.press('Tab');
+  assert.ok(await first.locator('button.thumb-export').evaluate((el) => el.matches(':focus-visible')));
+  assert.equal(await actions.evaluate((el) => getComputedStyle(el).pointerEvents), 'auto');
+});
+
 test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports them together into one .zip', async () => {
   const book = await openBookWithId(crawled);
   const sidebar = book.locator('#sidebar');

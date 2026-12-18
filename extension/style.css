@@ -169,8 +169,8 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .book-actions input { width: 14px; height: 14px; cursor: pointer; }
 .book-list.picking .book-text { --actions: 24px; }
 .book-list.picking button.thumb-export, .book-text:has(.rename-field) .book-actions { display: none; }
-.book-row:is(:hover, :focus-within) .book-text, .book-list.picking .book-text { --fade: var(--actions); }
-.book-row:is(:hover, :focus-within) .book-actions, .book-list.picking .book-actions { opacity: 1; pointer-events: auto; }
+.book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-text, .book-list.picking .book-text { --fade: var(--actions); }
+.book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-actions, .book-list.picking .book-actions { opacity: 1; pointer-events: auto; }
 .selection-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; border-top: 1px solid var(--line); background: var(--selected); font-size: 12px; }
 .selection-bar[hidden] { display: none; }
 .selection-actions { display: flex; align-items: center; gap: 2px; }
@@ -501,7 +501,7 @@ button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
 @media (prefers-reduced-motion: no-preference) {
   .book-row { transition: background-color 140ms ease, opacity 120ms ease; }
   .book-actions { transition: opacity 120ms ease; }
-  .book-row:is(:hover, :focus-within) .book-title > span {
+  .book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-title > span {
     /* Compare the title viewport with the full text, leaving room for the controls and fade. */
     transform: translateX(min(0px, 100cqw - 100% - var(--actions) - 16px));
     transition: transform 1.5s ease-in-out 250ms;
