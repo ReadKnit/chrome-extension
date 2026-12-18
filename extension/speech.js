@@ -1,19 +1,37 @@
 import { h, fill } from './dom.js';
 import { ICONS, toolButton } from './icons.js';
+import { moveMenuFocus } from './menu.js';
 
 const KEY = 'speech';
 const RATES = { least: 0.5, most: 2, step: 0.1 };
 const BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, dt, dd, figcaption, th, td';
 const SKIPPED = '.source_host, .credits, pre, script, style';
 
-export const SPEAKING_CSS = '.readknit-speaking { background: rgb(10 100 216 / 0.14); border-radius: 3px; box-shadow: 0 0 0 4px rgb(10 100 216 / 0.14); }';
+export const SPEAKING_CSS = `.readknit-speaking { background: rgb(10 100 216 / 0.14); border-radius: 3px; box-shadow: 0 0 0 4px rgb(10 100 216 / 0.14); }
+.readknit-target { position: relative; }
+.readknit-target:not(.readknit-speaking) { background: color-mix(in srgb, currentColor 5%, transparent); border-radius: 4px; }
+button.readknit-play {
+  all: initial; position: absolute; z-index: 1; top: 0; right: 100%; cursor: pointer;
+  display: flex; justify-content: center; align-items: center; width: 30px; height: 26px;
+}
+button.readknit-play svg {
+  box-sizing: border-box; width: 23px; height: 23px; padding: 4px; border-radius: 50%;
+  color: light-dark(#3447d4, #b7c0ff); background: light-dark(white, #28282e); box-shadow: 0 1px 5px #0003;
+}
+button.readknit-play:is(:hover, :focus-visible) svg { outline: 1px solid currentColor; }
+button.readknit-play.inside { right: 0; }
+`;
+
+function readable(element) {
+  return !element.closest(SKIPPED) && !element.querySelector(BLOCKS);
+}
 
 function blocksOf(document) {
   if (!document?.body) {
     return [];
   }
   return [...document.body.querySelectorAll(BLOCKS)]
-    .filter((element) => !element.closest(SKIPPED) && !element.querySelector(BLOCKS))
+    .filter(readable)
     .map((element) => ({ element, text: element.innerText.replace(/\s+/g, ' ').trim() }))
     .filter(({ text }) => /[\p{L}\p{N}]/u.test(text));
 }
@@ -53,20 +71,21 @@ export class Speech {
     this.continuing = false;
     this.turn = 0;
     this.note = '';
-    this.chromeVoices = [];
-    this.element = h('div.speech-bar', { role: 'toolbar', 'aria-label': 'Speech', hidden: true });
+    this.chromeVoices = null;
+    this.buildControls();
     this.voicesChanged = () => this.loadVoices();
   }
 
   async loadVoices() {
     this.chromeVoices = await chrome.tts.getVoices();
+    this.fillVoices();
     this.refresh();
   }
 
   get voices() {
     const lang = this.lang.toLowerCase().split('-')[0];
     const speaks = (voice) => Number(Boolean(lang) && Boolean(voice.lang?.toLowerCase().startsWith(lang)));
-    return this.chromeVoices
+    return (this.chromeVoices ?? [])
       .filter((voice) => !voice.remote && voice.voiceName)
       .sort((a, b) => speaks(b) - speaks(a) || quality(b) - quality(a));
   }
@@ -79,16 +98,18 @@ export class Speech {
   set(name, value) {
     this.settings[name] = value;
     localStorage.setItem(KEY, JSON.stringify(this.settings));
+    if (name === 'voice') this.fillVoices();
     if (this.playing) {
       this.speak();
     }
     this.refresh();
   }
 
-  async start(document, chapter) {
+  async start(document, chapter, from) {
     this.open = true;
-    this.element.hidden = false;
     this.load(document, chapter);
+    if (from) this.seek(from);
+    this.refresh();
     this.changed();
     // Asking Chrome for system voices can stall other browser requests.
     chrome.tts.onVoicesChanged.addListener(this.voicesChanged);
@@ -98,6 +119,32 @@ export class Speech {
   }
 
   shown(document, chapter) {
+    // Use a single hover button per chapter, even for long books.
+    const jump = h('button.readknit-play', {
+      type: 'button', 'aria-label': 'Read from here', title: 'Read from here', innerHTML: ICONS.play,
+      onclick: (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const from = jump.parentElement;
+        if (!this.open) {
+          this.start(document, chapter, from);
+        } else {
+          this.seek(from);
+          this.play();
+        }
+      },
+    });
+    document.addEventListener('mouseover', (event) => {
+      const target = event.target.closest(BLOCKS);
+      if (!target || target === jump.parentElement || !readable(target) || !/[\p{L}\p{N}]/u.test(target.innerText)) return;
+      target.classList.add('readknit-target');
+      jump.classList.toggle('inside', target.getBoundingClientRect().left < 30);
+      target.append(jump);
+      target.addEventListener('mouseleave', () => {
+        jump.remove();
+        target.classList.remove('readknit-target');
+      }, { once: true });
+    });
     if (!this.open) {
       return;
     }
@@ -159,19 +206,16 @@ export class Speech {
     this.silence();
     this.unmark();
     this.open = false;
-    this.element.hidden = true;
+    this.menu.hidePopover();
+    this.status.hidden = true;
     this.changed();
   }
 
-  skip(by) {
-    this.block = Math.min(Math.max(0, this.block + by), Math.max(0, this.blocks.length - 1));
+  seek(element) {
+    const index = this.blocks.findIndex((block) => block.element === element);
+    if (index < 0) return;
+    this.block = index;
     this.sentence = 0;
-    if (this.playing) {
-      this.speak();
-    } else {
-      this.mark();
-    }
-    this.refresh();
   }
 
   silence() {
@@ -241,34 +285,57 @@ export class Speech {
     this.document?.querySelectorAll('.readknit-speaking').forEach((element) => element.classList.remove('readknit-speaking'));
   }
 
-  refresh() {
+  buildControls() {
+    const rated = (by) => this.set('rate', Math.round(Math.min(RATES.most, Math.max(RATES.least, this.settings.rate + by)) * 10) / 10);
+    this.slower = toolButton({ name: 'Slower', icon: ICONS.minus, onclick: () => rated(-RATES.step) });
+    this.faster = toolButton({ name: 'Faster', icon: ICONS.plus, onclick: () => rated(RATES.step) });
+    this.reset = h('button.tool.size-value', { type: 'button', title: 'Reset speed to 1×', onclick: () => this.set('rate', 1) });
+    this.list = h('div.voice-list');
+    this.menu = h('div.context-menu.voice-menu', {
+      popover: 'auto', role: 'group', 'aria-label': 'Voice and speed', onkeydown: moveMenuFocus,
+      ontoggle: (event) => {
+        if (event.newState === 'open') this.list.querySelector('[aria-pressed="true"]')?.focus();
+      },
+    },
+      h('div.speed-row', 'Speed', h('div.tool-group', this.slower, this.reset, this.faster)), h('hr'), this.list);
+    this.voiceButton = h('button.tool.voice-button', { type: 'button', popoverTargetElement: this.menu });
+    this.playButton = toolButton({ name: 'Read aloud', icon: ICONS.play, onclick: () => this.playing ? this.pause() : this.play() });
+    this.element = h('div.speech-controls', { role: 'group', 'aria-label': 'Speech' }, this.voiceButton, this.playButton);
+    this.status = h('div.status-lines', { role: 'status', hidden: true });
+  }
+
+  fillVoices() {
     const voices = this.voices;
+    const selected = this.voice?.voiceName;
+    const hint = HAS_NATURAL_VOICES && !voices.some(isNatural)
+      ? h('p.meta', 'Chrome natural voices: open any page in Reading mode once to enable') : null;
+    fill(this.list, voices.map(({ voiceName, lang }) => h('button', {
+      type: 'button', 'aria-pressed': String(selected === voiceName),
+      onclick: () => {
+        this.set('voice', voiceName);
+        this.menu.hidePopover();
+        this.voiceButton.focus();
+      },
+    }, h('span.tool-icon', { innerHTML: ICONS.check }), voiceName, h('span.meta', lang ?? ''))), hint);
+  }
+
+  refresh() {
     const voice = this.voice;
     const { rate } = this.settings;
-    const rated = (by) => this.set('rate', Math.round(Math.min(RATES.most, Math.max(RATES.least, rate + by)) * 10) / 10);
-    const at = this.blocks.length ? `${Math.min(this.block + 1, this.blocks.length)} of ${this.blocks.length}` : '';
-    fill(this.element,
-      h('div.tool-group',
-        toolButton({ name: 'Previous paragraph', icon: ICONS.previous, disabled: !voice || this.block <= 0, onclick: () => this.skip(-1) }),
-        this.playing
-          ? toolButton({ name: 'Pause', icon: ICONS.pause, onclick: () => this.pause() })
-          : toolButton({ name: 'Read aloud', icon: ICONS.play, disabled: !voice || !this.blocks.length, onclick: () => this.play() }),
-        toolButton({ name: 'Next paragraph', icon: ICONS.next, disabled: !voice || this.block >= this.blocks.length - 1, onclick: () => this.skip(1) })),
-      h('select.voice-select', {
-        'aria-label': 'Voice',
-        title: 'Local voices available on this computer',
-        disabled: !voices.length,
-        onchange: (event) => this.set('voice', event.target.value),
-      }, voices.length
-        ? voices.map((each) => h('option', { value: each.voiceName, selected: each === voice }, `${each.voiceName} (${each.lang})`))
-        : h('option', {}, 'No local voices available'),
-      HAS_NATURAL_VOICES && !voices.some(isNatural) ? h('optgroup', { label: 'Chrome natural voices: open any page in Reading mode once to enable' }) : null),
-      h('div.tool-group.size',
-        toolButton({ name: 'Slower', icon: ICONS.minus, disabled: rate <= RATES.least, onclick: () => rated(-RATES.step) }),
-        h('button.tool.size-value', { type: 'button', title: 'Reset playback speed to 1×', 'aria-label': `Speed ${rate}×, click to reset to 1×`, onclick: () => this.set('rate', 1) }, `${rate.toFixed(1)}×`),
-        toolButton({ name: 'Faster', icon: ICONS.plus, disabled: rate >= RATES.most, onclick: () => rated(RATES.step) })),
-      h('span.bar-note', { title: !this.note && voices.length && at ? 'Current paragraph in this chapter' : null },
-        this.note || (voices.length ? at : 'No local voices available in Chrome')),
-      h('div.tool-group.bar-close', toolButton({ name: 'Stop speaking', icon: ICONS.close, onclick: () => this.stop() })));
+    const speed = rate.toFixed(1) + '×';
+    this.slower.disabled = rate <= RATES.least;
+    this.faster.disabled = rate >= RATES.most;
+    this.reset.textContent = speed;
+    this.reset.setAttribute('aria-label', `Speed ${speed}, click to reset to 1×`);
+    this.voiceButton.title = `Voice and speed: ${voice?.voiceName ?? 'No voice'}, ${speed}`;
+    this.voiceButton.setAttribute('aria-label', this.voiceButton.title);
+    const name = voice?.voiceName.replace(/ \(Natural\)$/, '') ?? 'Voice';
+    fill(this.voiceButton, h('span.voice-name', name), h('span.meta', speed), h('span.tool-icon', { innerHTML: ICONS.chevron }));
+    this.playButton.disabled = !voice || !this.blocks.length;
+    this.playButton.title = this.playing ? 'Pause' : 'Read aloud';
+    this.playButton.setAttribute('aria-label', this.playButton.title);
+    this.playButton.querySelector('.tool-icon').innerHTML = this.playing ? ICONS.pause : ICONS.play;
+    this.status.textContent = this.note || (voice || !this.chromeVoices ? '' : 'No local voices available in Chrome');
+    this.status.hidden = !this.open || !this.status.textContent;
   }
 }

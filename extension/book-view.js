@@ -92,7 +92,7 @@ export class BookView {
     this.speech = new Speech({
       lang: state.books.find((book) => book.id === id)?.lang_code,
       next: () => this.speakNext(),
-      changed: () => this.refreshHeader(),
+      changed: () => this.updateSpeakButton(),
     });
     this.message = '';
     this.messageIsError = false;
@@ -281,6 +281,7 @@ export class BookView {
     let chosen = false;
     document.addEventListener('mousedown', () => {
       this.tools.element.hidePopover();
+      this.speech.menu.hidePopover();
       chosen = !document.getSelection().isCollapsed;
       menu.close();
       this.closeContents();
@@ -365,8 +366,8 @@ export class BookView {
     this.buildRail();
     this.applyReading();
     this.element = h('section.book',
-      h('header.book-header', this.toolbar, this.tools.element, this.tasks, this.statusLines),
-      h('div.book-body', h('div.preview-area', this.reader, this.speech.element)));
+      h('header.book-header', this.toolbar, this.tools.element, this.speech.menu, this.speech.status, this.tasks, this.statusLines),
+      h('div.book-body', h('div.preview-area', this.reader)));
     const { signal } = this.listening;
     window.addEventListener('pagehide', () => this.releaseImages(), { signal });
     document.addEventListener('mousedown', (event) => {
@@ -391,7 +392,7 @@ export class BookView {
       popoverTargetElement: this.tools.element,
     });
     this.speakButton = toolButton({
-      name: 'Speak', icon: ICONS.speak, title: 'Speak: read this chapter aloud from your current position',
+      name: 'Speak', icon: ICONS.speak, 'aria-pressed': 'false', title: 'Speak: read this chapter aloud from your current position',
       onclick: () => (this.speech.open ? this.speech.stop() : this.speech.start(this.preview.contentDocument, this.selected)),
     });
     this.refetchButton = toolButton({ name: 'Refetch', icon: ICONS.refetch, onclick: () => this.ask('refetch', {}, 'Couldn\'t refetch book') });
@@ -620,7 +621,16 @@ export class BookView {
     this.nameLabel.title = `${summary.author ? `${summary.title} — ${summary.author}` : summary.title}\nDouble-click to rename`;
     this.backButton.disabled = !this.steps.canGoBack;
     this.forwardButton.disabled = !this.steps.canGoForward;
-    this.speakButton.setAttribute('aria-pressed', String(this.speech.open));
+  }
+
+  updateSpeakButton() {
+    const active = this.speech.open;
+    if (active) this.speakButton.before(this.speech.element);
+    else this.speech.element.remove();
+    this.speakButton.setAttribute('aria-pressed', String(active));
+    this.speakButton.setAttribute('aria-label', active ? 'Stop speaking' : 'Speak');
+    this.speakButton.title = active ? 'Stop speaking' : 'Speak: read this chapter aloud from your current position';
+    this.speakButton.querySelector('.tool-icon').innerHTML = active ? ICONS.stop : ICONS.speak;
   }
 
   flatChapters() {

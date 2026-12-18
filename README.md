@@ -49,7 +49,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 - **Read code** with syntax highlighting for supported language tags. Use the controls above a listing to wrap long lines or copy the original code.
 - **Read equations** offline. The preview displays MathML and typesets common TeX delimiters in prose, including `$…$`, `$$…$$`, `\(…\)` and `\[…\]`.
 - **Sort tables** by selecting a column heading. Select it twice for descending order and a third time to restore the original order. Sorting is available for regular tables with one header row and affects only the current preview.
-- **Listen** to a chapter with **Speak**, which uses voices on your device.
+- **Listen** with **Speak**, or hover over a paragraph and click **Read from here**. Click the voice name or speed in the toolbar to choose a local voice or adjust the speed.
 - **Schedule checks** for new pages. Choose which ones to add to your existing book.
 
 Hover over a book and click **…** to export, move, or delete it. Choose **Move to…** to pick an existing collection or create one. Each book belongs to at most one collection. Choose **Top level** to take it out. Empty collections stay in the sidebar so you can drag books back into them. To remove an empty collection, click **…** and choose **Remove Collection**.

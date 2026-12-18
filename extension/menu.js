@@ -2,9 +2,19 @@ import { h, fill } from './dom.js';
 
 export const SEPARATOR = 'separator';
 
+export function moveMenuFocus(event) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  const items = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+  if (!items.length) return;
+  event.preventDefault();
+  const at = items.indexOf(document.activeElement);
+  items[(at + step + items.length) % items.length].focus();
+}
+
 class Menu {
   constructor() {
-    this.element = h('div.context-menu', { role: 'menu', hidden: true, onkeydown: (event) => this.keydown(event) });
+    this.element = h('div.context-menu', { role: 'menu', hidden: true, onkeydown: moveMenuFocus });
     document.body.append(this.element);
     document.addEventListener('mousedown', (event) => !this.element.contains(event.target) && this.close());
     document.addEventListener('keydown', (event) => event.key === 'Escape' && this.close());
@@ -45,16 +55,6 @@ class Menu {
 
   items() {
     return [...this.element.querySelectorAll('button:not(:disabled)')];
-  }
-
-  keydown(event) {
-    const items = this.items();
-    const at = items.indexOf(document.activeElement);
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (step && items.length) {
-      event.preventDefault();
-      items[(at + step + items.length) % items.length].focus();
-    }
   }
 }
 

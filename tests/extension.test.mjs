@@ -1111,7 +1111,7 @@ function fakeVoices() {
   Object.defineProperty(navigator, 'userAgentData', { value: { brands: [{ brand: 'Google Chrome', version: '143' }] }, configurable: true });
 }
 
-test('Speak reads chapters sentence-by-sentence with local voices, prioritizes Chrome natural voices, supports pause/skip/speed, and advances chapters', async () => {
+test('Speak reads chapters sentence-by-sentence with local voices, prioritizes Chrome natural voices, supports pause/paragraph playback/speed, and advances chapters', async () => {
   const page = await context.newPage();
   watched(page, 'speaking page');
   await page.setViewportSize({ width: 1280, height: 500 });
@@ -1125,13 +1125,29 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   const marked = async () => (await preview.locator('.readknit-speaking').textContent()).replace(/\s+/g, ' ').trim();
   const speak = page.locator('.book-toolbar').getByRole('button', { name: 'Speak' });
   assert.equal(await page.evaluate(() => window.voiceRequests), 0);
+  const title = page.locator('.book-name');
+  const left = (await title.boundingBox()).x;
+  const frame = page.locator('iframe.preview');
+  const before = await frame.boundingBox();
   await speak.click();
-  const bar = page.getByRole('toolbar', { name: 'Speech' });
+  const bar = page.getByRole('group', { name: 'Speech', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop speaking' });
   await bar.waitFor();
-  assert.equal(await speak.getAttribute('aria-pressed'), 'true');
-  const voice = bar.getByRole('combobox', { name: 'Voice' });
-  assert.deepEqual(await voice.locator('option').allTextContents(), ['Samantha (en-US)', 'Daniel (en-GB)']);
-  assert.equal(await voice.locator('optgroup').getAttribute('label'), 'Chrome natural voices: open any page in Reading mode once to enable');
+  assert.equal((await title.boundingBox()).x, left);
+  assert.deepEqual(await frame.boundingBox(), before);
+  const voice = bar.getByRole('button', { name: /^Voice and speed/ });
+  const menu = page.getByRole('group', { name: 'Voice and speed' });
+  await voice.click();
+  const choices = menu.locator('.voice-list button');
+  assert.equal(await choices.count(), 2);
+  await choices.first().filter({ hasText: 'Samantha' }).waitFor();
+  await choices.last().filter({ hasText: 'Daniel' }).waitFor();
+  await menu.locator('.voice-list button:focus').waitFor();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await choices.last().evaluate((el) => el === document.activeElement), true);
+  await menu.getByText(/Chrome natural voices: open any page/).waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
   assert.deepEqual(await said(), { text: 'Moving a Tally', voice: 'Samantha', rate: 1 });
   assert.equal(await marked(), 'Moving a Tally');
   await screenshot(page, 'speaking');
@@ -1145,16 +1161,22 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   assert.equal(await page.evaluate(() => window.isSaying()), false);
   await bar.getByRole('button', { name: 'Read aloud' }).click();
   assert.match((await said()).text, /^The first variable can no longer be used/);
-  await bar.getByRole('button', { name: 'Next paragraph' }).click();
+  const target = preview.locator('p').filter({ hasText: /^If you need two independent tallies/ }).first();
+  await target.hover();
+  await screenshot(page, 'speak-hover');
+  await target.getByRole('button', { name: 'Read from here' }).click();
   assert.match(await marked(), /^If you need two independent tallies/);
   assert.match((await said()).text, /^If you need two independent tallies/);
-  await bar.getByRole('button', { name: 'Faster' }).click();
+  await voice.click();
+  await menu.getByRole('button', { name: 'Faster' }).click();
   assert.equal((await said()).rate, 1.1);
-  await bar.getByRole('button', { name: /^Speed 1.1×/ }).waitFor();
+  await menu.getByRole('button', { name: /^Speed 1.1×/ }).waitFor();
   assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('speech'))).rate, 1.1);
   await page.evaluate(() => window.naturalVoicesOn());
-  await voice.locator('option').first().filter({ hasText: 'Google US English 1 (Natural)' }).waitFor({ state: 'attached' });
-  assert.equal(await voice.locator('optgroup').count(), 0);
+  await menu.locator('.voice-list button').first().filter({ hasText: 'Google US English 1 (Natural)' }).waitFor({ state: 'attached' });
+  assert.equal(await menu.getByText(/Chrome natural voices: open any page/).count(), 0);
+  await screenshot(page, 'voice-menu');
+  await voice.click();
   await page.evaluate(() => window.finishSaying());
   assert.equal((await said()).voice, 'Google US English 1 (Natural)');
 
@@ -1168,11 +1190,30 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   assert.equal((await said()).text, await marked());
   assert.equal(await marked(), (await preview.locator('h1').last().textContent()).replace(/\s+/g, ' ').trim());
 
-  await bar.getByRole('button', { name: 'Stop speaking' }).click();
+  await voice.click();
+  await menu.getByRole('button', { name: /Daniel/ }).click();
+  assert.equal((await said()).voice, 'Daniel');
+  await menu.waitFor({ state: 'hidden' });
+  await stop.click();
   await bar.waitFor({ state: 'hidden' });
   assert.equal(await speak.getAttribute('aria-pressed'), 'false');
   assert.equal(await preview.locator('.readknit-speaking').count(), 0);
   assert.equal(await page.evaluate(() => window.isSaying()), false);
+  await page.setViewportSize({ width: 820, height: 500 });
+  await title.evaluate((el) => { el.textContent = 'A long book title '.repeat(8); });
+  const titleBox = await title.boundingBox();
+  const nextHeading = preview.locator('h1').last();
+  await nextHeading.hover();
+  await nextHeading.getByRole('button', { name: 'Read from here' }).click();
+  await stop.waitFor();
+  assert.equal(await page.evaluate(() => window.isSaying()), true);
+  assert.deepEqual(await title.boundingBox(), titleBox);
+  assert.ok((await voice.boundingBox()).x < titleBox.x + titleBox.width);
+  await screenshot(page, 'speak-overlap');
+  await page.setViewportSize({ width: 680, height: 500 });
+  assert.ok(await page.locator('.book-toolbar').evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await screenshot(page, 'speak-narrow');
+  await stop.click();
   await page.evaluate(() => localStorage.removeItem('speech'));
   await page.close();
 });
