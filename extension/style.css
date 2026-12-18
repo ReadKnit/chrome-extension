@@ -493,7 +493,8 @@ button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
 .library-search .foot-button { min-height: 28px; }
 .library-foot[hidden] { display: none; }
 .library-foot .foot-button { white-space: nowrap; font-size: 12px; color: var(--accent); }
-.library-foot .book-sort { min-width: 52px; color: var(--secondary); }
+.library-foot .book-sort { width: 40px; color: var(--secondary); }
+.library-foot .book-sort svg + svg { width: 12px; }
 .library-foot .book-sort[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
 .library-foot .meta { white-space: nowrap; border-left: 1px solid var(--line); margin-left: 2px; padding-left: 8px; }
 .book-row { margin-block: 2px; align-items: center; position: relative; }

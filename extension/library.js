@@ -38,9 +38,14 @@ const ICONS = {
 };
 
 const NEXT = { off: 'asc', asc: 'desc', desc: 'off' };
+const ARROWS = {
+  off: '',
+  asc: svg('<path d="M8 14V2m-5 5 5-5 5 5"/>'),
+  desc: svg('<path d="M8 2v12m-5-5 5 5 5-5"/>'),
+};
 const SORTS = {
-  added: { label: 'Date', off: 'off', asc: 'oldest first', desc: 'newest first' },
-  title: { label: 'Title', off: 'off', asc: 'A–Z', desc: 'Z–A' },
+  added: { icon: BAR_ICONS.day, off: 'off', asc: 'oldest first', desc: 'newest first' },
+  title: { icon: BAR_ICONS.text, off: 'off', asc: 'A–Z', desc: 'Z–A' },
 };
 
 function readSort() {
@@ -677,7 +682,7 @@ class LibraryPage {
       this.order = books.map(({ id }) => id);
       return books.map((book) => this.bookRow(book));
     }
-    const sorted = [...this.state.books].sort(compareBooks(added, title));
+    const sorted = [...this.state.books].sort(compareBooks(this.sort));
     const sites = new Map();
     for (const book of sorted) {
       const site = siteOf(book) ?? '';
@@ -734,28 +739,29 @@ class LibraryPage {
 
   buildFoot() {
     const buttons = Object.keys(SORTS).map((key) => h('button.foot-button.book-sort', {
-      onclick: () => this.setSort({ ...this.sort, [key]: NEXT[this.sort[key]] }),
+      onclick: () => this.setSort({ ...this.sort, [key]: NEXT[this.sort[key]], primary: key }),
     }));
     this.syncSort = () => {
       Object.entries(SORTS).forEach(([key, labels], index) => {
         const button = buttons[index];
         const direction = this.sort[key];
-        const arrow = { off: '↕', asc: '↑', desc: '↓' }[direction];
-        button.textContent = labels.label + ' ' + arrow;
+        button.innerHTML = labels.icon + ARROWS[direction];
+        const combined = this.sort.added !== 'off' && this.sort.title !== 'off';
+        const priority = key === (this.sort.primary ?? 'title') ? 'Primary sort' : 'Breaks ties';
         const name = 'Sort by ' + (key === 'added' ? 'date added' : 'title') + ', ' + labels[direction];
         button.setAttribute('aria-label', name);
         button.setAttribute('aria-pressed', String(direction !== 'off'));
-        button.title = name + '. Click for ' + labels[NEXT[direction]] + '.';
+        button.title = name + (combined ? '. ' + priority : '') + '. Click for ' + labels[NEXT[direction]] + '.';
       });
     };
     this.syncSort();
-    fill(this.footBar,
+    fill(this.footBar, buttons, h('span.spacer'),
       h('button.foot-button', {
         title: 'Select all books for batch export (⌘A / Ctrl+A)',
         'aria-label': 'Select All Books',
         onclick: () => this.pickAll(),
       }, 'Select all'),
-      this.countLabel, h('span.spacer'), buttons);
+      this.countLabel);
   }
 }
 

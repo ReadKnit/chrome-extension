@@ -69,15 +69,17 @@ export function detailsOf(summary) {
   return { title, author, publisher, description, lang_code };
 }
 
-export function compareBooks(added, title) {
+export function compareBooks({ added, title, primary }) {
   const dateSign = added === 'asc' ? 1 : -1;
   const titleSign = title === 'asc' ? 1 : -1;
   const titles = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-  const day = (book) => new Date(book.created_at * 1000).setHours(0, 0, 0, 0);
+  const byDate = (a, b) => dateSign * (a.created_at - b.created_at);
+  const byTitle = (a, b) => titleSign * titles.compare(a.title, b.title);
   return (a, b) => {
-    const recent = a.created_at - b.created_at || a.id - b.id;
-    if (title === 'off') return dateSign * recent;
-    const byDay = added === 'off' ? 0 : dateSign * (day(a) - day(b));
-    return byDay || titleSign * titles.compare(a.title, b.title) || dateSign * recent;
+    if (title === 'off') return byDate(a, b) || dateSign * (a.id - b.id);
+    if (added !== 'off' && primary === 'added') {
+      return byDate(a, b) || byTitle(a, b) || dateSign * (a.id - b.id);
+    }
+    return byTitle(a, b) || byDate(a, b) || dateSign * (a.id - b.id);
   };
 }

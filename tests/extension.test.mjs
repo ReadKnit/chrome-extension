@@ -1403,6 +1403,13 @@ test('library groups books by site with covers and metadata and persists footer 
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
   const date = sidebar.getByRole('button', { name: /Sort by date added/ });
   const title = sidebar.getByRole('button', { name: /Sort by title/ });
+  const selectAll = sidebar.getByRole('button', { name: 'Select All Books' });
+  assert.ok((await date.boundingBox()).x < (await title.boundingBox()).x);
+  assert.ok((await title.boundingBox()).x < (await selectAll.boundingBox()).x);
+  for (const button of [date, title]) {
+    assert.equal(await button.textContent(), '');
+    assert.ok(await button.locator('svg').first().isVisible());
+  }
   const titles = () => local.locator('.book-title').allTextContents();
   const newest = await titles();
   await title.click();
@@ -1418,6 +1425,8 @@ test('library groups books by site with covers and metadata and persists footer 
   await date.click();
   assert.deepEqual(await titles(), descending);
   await date.click();
+  assert.match(await date.getAttribute('title'), /Primary sort/);
+  assert.deepEqual(await titles(), [...newest].reverse());
   await title.click();
   assert.deepEqual(await titles(), [...newest].reverse());
   await date.click();
