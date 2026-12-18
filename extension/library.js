@@ -33,6 +33,8 @@ const addressOf = (place) => {
 
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
+  exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
+  deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
   trash: svg('<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1l.7-9M6.5 7v4M9.5 7v4"/>'),
   clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
   alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
@@ -458,7 +460,9 @@ class LibraryPage {
     this.exportSelection.disabled = !selected || this.deleting;
     this.deleteSelection.disabled = !selected || this.deleting;
     this.selectAll.checked = selected > 0 && selected === this.order.length;
-    this.exportLabel.textContent = this.selectAll.checked ? 'Export all' : selected ? `Export ${selected}` : 'Export';
+    this.selectionActions.hidden = !selected;
+    this.exportSelection.title = `Export ${count(selected, 'selected book')}…`;
+    this.deleteSelection.title = `Delete ${count(selected, 'selected book')}…`;
     this.selectAll.indeterminate = selected > 0 && !this.selectAll.checked;
     this.selectAll.title = this.selectAll.checked ? 'Clear selection (Esc)' : 'Select all books (⌘A / Ctrl+A)';
   }
@@ -774,24 +778,24 @@ class LibraryPage {
       });
     };
     this.syncSort();
-    this.exportLabel = h('span');
-    this.exportSelection = h('button.foot-button.export-selection', {
-      title: 'Export selected books…',
+    this.exportSelection = h('button.foot-button', {
+      'aria-label': 'Export selected books',
+      innerHTML: ICONS.exportSelection,
       onclick: () => this.export(this.pickedBooks()),
-    }, h('span.tool-icon', { innerHTML: BAR_ICONS.export }), this.exportLabel);
+    });
     this.deleteSelection = h('button.foot-button.book-delete', {
-      title: 'Delete selected books…',
       'aria-label': 'Delete selected books',
-      innerHTML: ICONS.trash,
+      innerHTML: ICONS.deleteSelection,
       onclick: () => this.deleteBooks(this.pickedBooks()),
     });
+    this.selectionActions = h('span.selection-actions', this.exportSelection, this.deleteSelection);
     this.selectAll = h('input', {
       type: 'checkbox',
       'aria-label': 'Select all books',
       onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
     });
     fill(this.footBar, buttons, h('span.spacer'),
-      this.exportSelection, this.deleteSelection, h('label', this.selectAll));
+      this.selectionActions, h('label', this.selectAll));
   }
 }
 

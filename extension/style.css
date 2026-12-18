@@ -169,14 +169,15 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .book-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .book-actions svg { width: 16px; height: 16px; }
 .book-actions input { grid-column: 3; width: 14px; height: 14px; cursor: pointer; }
-.book-list.picking .book-text { --actions: 24px; }
-.book-list.picking .book-actions button, .book-text:has(.rename-field) .book-actions { display: none; }
-.book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-text, .book-list.picking .book-text { --fade: var(--actions); }
+.book-text:has(.rename-field) .book-actions { display: none; }
+.book-list.picking .book-text { --fade: 24px; }
+.book-list.picking .book-row:not(:hover, :focus-visible, :has(:focus-visible)) .book-actions button { opacity: 0; pointer-events: none; }
+.book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-text { --fade: var(--actions); }
 .book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-actions, .book-list.picking .book-actions { opacity: 1; pointer-events: auto; }
 input.rename-field { width: 100%; padding: 1px 5px; font-weight: 600; }
 button.new-pages { flex: none; align-self: center; min-height: 20px; padding: 0 8px; border: none; border-radius: 999px; background: var(--accent-solid); color: var(--accent-text); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 button.new-pages:hover:not(:disabled) { filter: brightness(1.1); }
-.library-foot { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 16px 0 8px; overflow: hidden; border-top: 1px solid var(--line); }
+.library-foot { flex: none; display: flex; align-items: center; height: 44px; padding: 0 16px 0 8px; overflow: hidden; border-top: 1px solid var(--line); }
 button.foot-button { gap: 1px; min-height: 30px; min-width: 30px; padding: 0 5px; border: none; border-radius: 7px; background: none; color: var(--secondary); }
 button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .foot-icon { display: inline-flex; }
@@ -488,11 +489,13 @@ button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
 .library-foot[hidden] { display: none; }
 .library-foot .foot-button { white-space: nowrap; font-size: 12px; color: var(--accent); }
 .library-foot .book-sort { width: 40px; color: var(--secondary); }
+.library-foot .book-sort + .book-sort { margin-left: 2px; }
 .library-foot .book-sort svg + svg { width: 12px; }
 .library-foot .book-sort[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
-.library-foot .export-selection { gap: 5px; padding: 0 8px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.library-foot .export-selection:disabled, .library-foot .book-delete { color: var(--secondary); }
-.library-foot .book-delete { min-width: 24px; padding: 0; }
+.selection-actions:not([hidden]) { display: flex; }
+.selection-actions .foot-button { width: 28px; min-width: 0; padding: 0; }
+.selection-actions svg { width: 18px; height: 18px; }
+.library-foot .book-delete { color: var(--secondary); }
 #sidebar button.book-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 .library-foot label { display: grid; place-items: center; width: 24px; height: 30px; cursor: pointer; }
 .library-foot input { width: 14px; height: 14px; cursor: pointer; }
