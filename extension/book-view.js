@@ -334,7 +334,7 @@ export class BookView {
   }
 
   select(display_order) {
-    this.closeContents();
+    if (this.contents.classList.contains('expanded')) this.closeContents();
     this.navigate(display_order);
   }
 
@@ -355,12 +355,12 @@ export class BookView {
 
   build() {
     this.statusLines = h('div.status-lines', { role: 'status' });
-    this.buildRail();
     this.buildToolbar();
     this.buildFoot();
     // Create the browsing context only once, when the chapter HTML is ready.
     this.preview = h('div', { style: { flex: '1' } });
-    this.reader = h('div.reader-stage', this.contents, this.preview);
+    this.reader = h('div.reader-stage', this.preview);
+    this.buildRail();
     this.applyReading();
     this.element = h('section.book',
       h('header.book-header', this.toolbar, this.tools.element, this.tasks, this.statusLines),
@@ -435,7 +435,7 @@ export class BookView {
       current.classList.add('selected');
       current.setAttribute('aria-current', 'page');
       current.tabIndex = 0;
-      this.centerChapter();
+      if (!this.browsingRail) this.centerChapter();
     }
     const beside = [[this.previous, rows[at - 1]?.chapter, 'Previous chapter'], [this.next, rows[at + 1]?.chapter, 'Next chapter']];
     for (const [{ button, label }, chapter, name] of beside) {
@@ -453,19 +453,33 @@ export class BookView {
       type: 'button', 'aria-label': 'Chapters', 'aria-expanded': 'false', 'aria-controls': this.chapterRows.id,
       onclick: () => {
         if (this.contents.classList.contains('expanded')) return this.closeContents();
-        this.chapterHint.hidden = true;
-        this.contents.classList.add('expanded');
-        this.chaptersButton.setAttribute('aria-expanded', 'true');
+        this.setRailExpanded(true);
         this.chapterRows.querySelector('.selected')?.focus({ preventScroll: true });
-        this.centerChapter();
       },
     }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Chapters'));
     this.chapterHint = h('div.chapter-hint', { hidden: true, 'aria-hidden': 'true' });
     this.contents = h('nav.contents', { 'aria-label': 'Chapters', hidden: true },
       this.chaptersButton, this.chapterRows, this.chapterHint);
+    this.reader.prepend(this.contents);
+    let recenterTimer;
+    this.contents.onpointerenter = (event) => {
+      if (event.pointerType === 'touch') return;
+      clearTimeout(recenterTimer);
+      this.browsingRail = true;
+    };
+    this.contents.onpointerleave = () => {
+      if (!this.browsingRail) return;
+      recenterTimer = setTimeout(() => {
+        this.browsingRail = false;
+        if (!this.contents.classList.contains('expanded')) this.centerChapter();
+      }, 500);
+    };
     const resize = new ResizeObserver(() => this.centerChapter());
-    resize.observe(this.contents);
-    this.listening.signal.addEventListener('abort', () => resize.disconnect());
+    resize.observe(this.reader);
+    this.listening.signal.addEventListener('abort', () => {
+      clearTimeout(recenterTimer);
+      resize.disconnect();
+    });
     this.chapterRows.onkeydown = (event) => {
       if (event.altKey || event.metaKey || event.ctrlKey) return;
       const rows = this.chapterRows.children;
@@ -499,13 +513,24 @@ export class BookView {
     this.chapterRows.scrollTop = selected.offsetTop - Math.floor(visible / 2) * selected.offsetHeight;
   }
 
-  closeContents() {
+  setRailExpanded(expanded) {
+    // Keep the same first chapter even though the spacing changes.
+    const rows = this.chapterRows;
+    const step = rows.firstElementChild?.offsetHeight;
+    const first = step ? rows.scrollTop / step : 0;
     this.chapterHint.hidden = true;
+    this.contents.classList.toggle('expanded', expanded);
+    this.chaptersButton.setAttribute('aria-expanded', String(expanded));
+    if (this.browsingRail && step) rows.scrollTop = first * rows.firstElementChild.offsetHeight;
+    else this.centerChapter();
+  }
+
+  closeContents() {
     if (this.contents.classList.contains('expanded')) {
-      this.contents.classList.remove('expanded');
-      this.centerChapter();
-      this.chaptersButton.setAttribute('aria-expanded', 'false');
+      this.setRailExpanded(false);
       if (this.contents.contains(document.activeElement)) this.chaptersButton.focus({ preventScroll: true });
+    } else {
+      this.chapterHint.hidden = true;
     }
   }
 

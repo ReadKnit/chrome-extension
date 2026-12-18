@@ -1226,6 +1226,38 @@ test('compact and expanded chapter rails fit the same chapters as the window res
   }
 });
 
+test('chapter rail holds the clicked row, scrolls independently and recenters after the pointer leaves', async () => {
+  const book = await openBookWithId(crawled);
+  const viewport = book.viewportSize();
+  await book.setViewportSize({ width: 1080, height: 230 });
+  const rows = chaptersOf(book);
+  const stack = book.locator('.chapter-rows');
+  const top = () => stack.evaluate((list) => list.scrollTop);
+  const target = rows.nth(2);
+  const before = await target.boundingBox();
+  await target.click();
+  await book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: await target.textContent() }).waitFor();
+  assert.equal(await target.getAttribute('aria-current'), 'page');
+  assert.equal((await target.boundingBox()).y, before.y);
+  await book.mouse.wheel(0, 24);
+  await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop >= 24);
+  assert.equal(await book.frameLocator('iframe.preview').locator('body').evaluate(() => window.scrollY), 0);
+  await book.mouse.move(900, 120);
+  assert.equal(await top(), 24);
+  await target.hover();
+  await book.waitForTimeout(600);
+  assert.equal(await top(), 24);
+  await book.mouse.move(900, 120);
+  await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop === 12);
+  await openChapters(book);
+  await rows.nth(3).click();
+  assert.equal(await rows.nth(3).getAttribute('aria-current'), 'page');
+  assert.equal(await top(), 12);
+  await book.mouse.move(900, 120);
+  await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop === 24);
+  await book.setViewportSize(viewport);
+});
+
 test('chapter rail previews and unfolds titles, navigates and closes while the footer tracks scroll progress', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
