@@ -3226,7 +3226,9 @@ test('custom book order and collections survive changes to sort and reloads', as
     await page.getByRole('menuitem', { name: 'Move to…' }).click();
   };
   const heading = page.locator('.collection', { hasText: 'Reading' });
-  const uncollected = page.locator('.collection', { hasText: 'Uncollected' });
+  const topLevel = page.locator('.top-level-drop');
+  const toggle = heading.getByRole('button', { name: 'Reading' });
+  const color = heading.getByLabel('Color for Reading');
   const submit = page.getByRole('button', { name: 'Move', exact: true });
   await move(first);
   await page.getByLabel('Collection name').fill('  Reading  ');
@@ -3236,9 +3238,35 @@ test('custom book order and collections survive changes to sort and reloads', as
   await page.getByRole('combobox', { name: 'Collection' }).selectOption('Reading');
   await submit.click();
   await page.locator('.collection + .book-row + .book-row[data-book="' + second + '"]').waitFor();
-  await row(first).dragTo(uncollected);
+  assert.equal(await page.locator('.collection').count(), 1);
+  await color.fill('#cb352a');
+  await toggle.click();
+  await heading.locator('[aria-expanded=false]').waitFor();
+  await row(first).waitFor({ state: 'detached' });
+  await page.reload();
+  await heading.locator('[aria-expanded=false]').waitFor();
+  assert.equal(await color.inputValue(), '#cb352a');
+  assert.equal(await row(second).count(), 0);
+  await toggle.press('Enter');
+  await row(first).waitFor();
+  // Start dragging before looking for the temporary top-level target.
+  await row(first).hover();
+  const start = await row(first).boundingBox();
+  await page.mouse.down();
+  await page.mouse.move(start.x + 24, start.y + 10, { steps: 5 });
+  await topLevel.waitFor();
+  const opacity = await row(first).evaluate((el) => Number(getComputedStyle(el).opacity));
+  assert.ok(opacity > 0 && opacity < 1);
+  const target = await topLevel.boundingBox();
+  await page.mouse.move(target.x + 40, target.y + 12, { steps: 8 });
+  await page.mouse.up();
   await page.locator('.collection + .book-row[data-book="' + second + '"]').waitFor();
+  await toggle.click();
+  await heading.locator('[aria-expanded=false]').waitFor();
+  await row(first).evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
   await row(first).dragTo(heading);
+  await heading.locator('.collection-count', { hasText: '2' }).waitFor();
+  await toggle.click();
   await page.locator('.collection + .book-row + .book-row[data-book="' + first + '"]').waitFor();
   await row(first).dragTo(row(second), { targetPosition: { x: 100, y: 4 } });
   await page.locator('.collection + .book-row[data-book="' + first + '"]').waitFor();
@@ -3248,7 +3276,7 @@ test('custom book order and collections survive changes to sort and reloads', as
   await page.reload();
   await heading.waitFor();
   assert.deepEqual(await rows.evaluateAll((all) => all.slice(0, 2).map((el) => el.dataset.book)), [first, second]);
-  await uncollected.waitFor();
+  assert.equal(await topLevel.isVisible(), false);
 
   await move(second);
   await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'New collection…' });

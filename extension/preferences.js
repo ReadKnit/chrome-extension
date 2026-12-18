@@ -1,6 +1,7 @@
 import { sourceOf } from './books.js';
 
 const BOOKS = 'bookPreferences';
+const COLLECTIONS = 'collectionPreferences';
 const SOURCES = 'sourcePreferences';
 const WATCHED = 'watched';
 
@@ -28,7 +29,7 @@ export const sitesOf = (books) => [...new Set(books.map(siteOf).filter(Boolean))
 const covers = (setting, site) => site === setting || site.endsWith(`.${setting}`);
 
 export async function readPreferences() {
-  const stored = await chrome.storage.local.get([BOOKS, SOURCES, WATCHED, 'libraryShared', 'otherLibraryBookPreferences']);
+  const stored = await chrome.storage.local.get([BOOKS, COLLECTIONS, SOURCES, WATCHED, 'libraryShared', 'otherLibraryBookPreferences']);
   if (stored.libraryShared) {
     stored[BOOKS] = stored.otherLibraryBookPreferences ?? {};
     stored[WATCHED] = {};
@@ -36,6 +37,7 @@ export async function readPreferences() {
   }
   return {
     books: stored[BOOKS] ?? {},
+    collections: stored[COLLECTIONS] ?? {},
     sources: { ...DEFAULT_SOURCES, ...stored[SOURCES] },
     watched: stored[WATCHED] ?? {},
   };
@@ -43,14 +45,32 @@ export async function readPreferences() {
 
 export function onPreferencesChange(changed) {
   chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area === 'local' && [BOOKS, SOURCES, WATCHED].some((key) => key in changes)) {
+    if (area === 'local' && [BOOKS, COLLECTIONS, SOURCES, WATCHED].some((key) => key in changes)) {
       changed(await readPreferences());
     }
   });
 }
 
+export async function setCollectionPreferences(name, patch) {
+  const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
+  await chrome.storage.local.set({
+    [COLLECTIONS]: { ...collections, [name]: { ...collections[name], ...patch } },
+  });
+}
+
+async function saveBooks(books, previous) {
+  const updates = { [BOOKS]: books };
+  if (previous && !Object.values(books).some((book) => book.collection === previous)) {
+    const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
+    delete collections[previous];
+    updates[COLLECTIONS] = collections;
+  }
+  await chrome.storage.local.set(updates);
+}
+
 export async function setBookPreferences(id, patch) {
   const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  const previous = books[id]?.collection;
   const book = Object.fromEntries(Object.entries({ ...books[id], ...patch })
     .filter(([, value]) => value !== null && value !== undefined && value !== ''));
   if (Object.keys(book).length) {
@@ -58,7 +78,7 @@ export async function setBookPreferences(id, patch) {
   } else {
     delete books[id];
   }
-  await chrome.storage.local.set({ [BOOKS]: books });
+  await saveBooks(books, previous);
 }
 
 export async function forgetBook(id) {
@@ -67,10 +87,11 @@ export async function forgetBook(id) {
 
 export async function saveBookOrder(ids, moved, collection) {
   const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  const previous = books[moved]?.collection;
   ids.forEach((id, rank) => { (books[id] ??= {}).rank = rank; });
   if (collection) books[moved].collection = collection;
   else delete books[moved].collection;
-  await chrome.storage.local.set({ [BOOKS]: books });
+  await saveBooks(books, previous);
   return books;
 }
 
@@ -98,7 +119,7 @@ export async function resetWatching() {
 }
 
 export async function forgetBooks() {
-  await chrome.storage.local.remove([BOOKS, WATCHED]);
+  await chrome.storage.local.remove([BOOKS, COLLECTIONS, WATCHED]);
 }
 
 export function siteCssOf(site, sources) {

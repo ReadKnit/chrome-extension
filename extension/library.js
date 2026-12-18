@@ -13,7 +13,7 @@ import { compareBooks, detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
-  cssOf, forgetBook, saveBookOrder, newPagesOf, onPreferencesChange, readPreferences, siteOf, sitesOf,
+  cssOf, forgetBook, saveBookOrder, setCollectionPreferences, newPagesOf, onPreferencesChange, readPreferences, siteOf, sitesOf,
 } from './preferences.js';
 
 const FOLDED = 'libraryFolded';
@@ -77,7 +77,7 @@ function reservedBy(books) {
 class LibraryPage {
   constructor() {
     this.state = { books: [], errorMessage: '', refetches: {} };
-    this.preferences = { books: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
+    this.preferences = { books: {}, collections: {}, sources: { watchHours: 0, muted: [], css: {} }, watched: {} };
     this.route = null;
     this.screen = null;
     this.folded = localStorage.getItem(FOLDED) === 'true';
@@ -463,6 +463,7 @@ class LibraryPage {
     this.bookList.classList.toggle('picking', selected > 0);
     this.exportSelection.disabled = !selected || this.deleting;
     this.deleteSelection.disabled = !selected || this.deleting;
+    this.selectAll.disabled = !this.order.length;
     this.selectAll.checked = selected > 0 && selected === this.order.length;
     this.selectionActions.hidden = !selected;
     this.exportSelection.title = `Export ${count(selected, 'selected book')}…`;
@@ -680,10 +681,12 @@ class LibraryPage {
     row.ondragstart = (event) => {
       if (this.renaming !== null) return event.preventDefault();
       this.dragging = book.id;
+      row.classList.add('dragging');
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', book.title);
     };
     row.ondragend = () => {
+      row.classList.remove('dragging');
       this.dragging = null;
       this.refreshSidebar();
     };
@@ -773,6 +776,23 @@ class LibraryPage {
     }
   }
 
+  collectionHeader(name, size, { collapsed = false, color = '#7784ce' } = {}) {
+    const save = (patch) => setCollectionPreferences(name, patch).catch((error) => this.say(error.message));
+    const toggle = h('button.collection-toggle', {
+      'aria-expanded': String(!collapsed),
+      'aria-label': name,
+      onclick: () => save({ collapsed: !collapsed }),
+    }, h('span', { innerHTML: BAR_ICONS.chevron }), h('span.collection-name', {}, name),
+    h('span.collection-count', {}, String(size)));
+    const swatch = h('input.collection-color', {
+      type: 'color', value: color,
+      title: 'Choose collection color',
+      'aria-label': `Color for ${name}`,
+      onchange: () => save({ color: swatch.value }),
+    });
+    return this.dropTarget(h('div.collection', { title: name }, toggle, swatch), name);
+  }
+
   bookRows() {
     const { added, title } = this.sort;
     const rank = ({ id }) => this.preferences.books[id]?.rank ?? Infinity;
@@ -783,15 +803,20 @@ class LibraryPage {
     for (const book of this.state.books) groups.get(this.collectionOf(book.id)).push(book);
     const rows = [];
     for (const [name, books] of groups) {
-      if (groups.size > 1) {
-        const label = name || 'Uncollected';
-        rows.push(this.dropTarget(h('h3.collection', { title: label },
-          h('span', {}, label), h('span', {}, String(books.length))), name));
+      if (name) {
+        const settings = this.preferences.collections[name];
+        rows.push(this.collectionHeader(name, books.length, settings));
+        if (settings?.collapsed) continue;
       }
       for (const book of books.sort(compare)) {
         this.order.push(book.id);
-        rows.push(this.bookRow(book));
+        const row = this.bookRow(book);
+        if (name) row.classList.add('in-collection');
+        rows.push(row);
       }
+    }
+    if (groups.size > 1) {
+      rows.push(this.dropTarget(h('div.top-level-drop', {}, 'Move to top level'), ''));
     }
     return rows;
   }
@@ -818,10 +843,16 @@ class LibraryPage {
     }
     const { books, errorMessage } = this.state;
     this.footBar.hidden = !books.length || Boolean(this.query.trim());
+    const focused = document.activeElement;
+    const collection = focused.closest('.collection')?.title;
     const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
     this.order = [];
     fill(this.bookList, this.query.trim() ? this.searchResults()
       : books.length ? this.bookRows() : h('p.hint', {}, errorMessage || 'Books you fetch will appear here.'));
+    if (collection) {
+      const header = [...this.bookList.querySelectorAll('.collection')].find((item) => item.title === collection);
+      header?.querySelector(focused.tagName)?.focus({ preventScroll: true });
+    }
     this.showTips();
     const visible = new Set(this.order);
     this.picked = new Set([...this.picked].filter((id) => visible.has(id)));
