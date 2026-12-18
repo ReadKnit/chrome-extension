@@ -1,7 +1,7 @@
 import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
 import { addressesOf, sourceJson } from './books.js';
-import { coverPng } from './cover.js';
+import { coverPng, faviconPng } from './cover.js';
 import { exportFolder, normalizeExportConfig } from './exports.js';
 import { describedBy, renderingOf } from './plugin-host.js';
 import { checkManifest, optionsOf, tokenizersOf } from './plugin-manifest.js';
@@ -119,6 +119,12 @@ class BookFetch {
     return this.reading.call(method, [argument], { loader: this.store.loader(), observer: (message) => this.observe(message) });
   }
 
+  async keep(document) {
+    const request = await this.saveRequest;
+    if (this.cancelling) throw new Error(CANCELLED);
+    return this.store.keep(document, this.bookId === null ? request : { replacing: this.bookId, source: request.source });
+  }
+
   keepSoFar(document) {
     this.soFar = document;
     this.storing ??= (async () => {
@@ -126,7 +132,7 @@ class BookFetch {
         const latest = this.soFar;
         this.soFar = null;
         try {
-          this.bookId = await this.store.keep(latest, this.bookId === null ? this.request : { replacing: this.bookId, source: this.request.source });
+          this.bookId = await this.keep(latest);
           this.readSoFar += 1;
           await this.store.reload();
         } catch {
@@ -173,16 +179,18 @@ class BookFetch {
     this.changed();
   }
 
-  async start(sitemap, source) {
+  async start(sitemap, source, faviconUrl) {
     if (sitemap.length === 0) {
       return;
     }
     const request = { urls: sitemap, source: sourceJson(source), follow_internal_links: source.follow_internal_links };
-    this.request = request;
     await this.run(async () => {
+      this.saveRequest = faviconPng(source.address, faviconUrl).then((favicon) => ({
+        ...request, source: sourceJson({ ...source, favicon }),
+      }));
       const document = await this.read('readPages', request);
       await this.storing;
-      return this.store.keep(document, this.bookId === null ? request : { replacing: this.bookId, source: request.source });
+      return this.keep(document);
     });
     if (this.state === 'done') {
       this.store.tellFetched(this.bookId);
@@ -192,7 +200,12 @@ class BookFetch {
   async refetch(bookId) {
     await this.run(async () => {
       const source = this.store.book(bookId)?.source ?? 'null';
-      return this.store.keep(await this.read('readPagesAgain', source), { replacing: bookId, source });
+      const origin = JSON.parse(source);
+      const icon = origin?.address && !origin.favicon ? faviconPng(origin.address) : null;
+      const document = await this.read('readPagesAgain', source);
+      const favicon = await icon;
+      if (this.cancelling) throw new Error(CANCELLED);
+      return this.store.keep(document, { replacing: bookId, source: favicon ? sourceJson({ ...origin, favicon }) : source });
     });
   }
 

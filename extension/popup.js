@@ -26,9 +26,14 @@ async function pageInTab() {
   try {
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => ({ url: location.href, title: document.title, html: document.documentElement.outerHTML }),
+      func: () => ({
+        url: location.href, title: document.title, html: document.documentElement.outerHTML,
+        faviconUrl: document.querySelector('link[rel~="icon" i]')?.href,
+      }),
     });
-    return /^https?:/.test(result.url) ? result : null;
+    if (!/^https?:/.test(result.url)) return null;
+    if (tab.url === result.url && tab.favIconUrl) result.faviconUrl = tab.favIconUrl;
+    return result;
   } catch {
     return null;
   }

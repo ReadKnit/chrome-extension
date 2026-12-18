@@ -276,7 +276,7 @@ export class NewBook {
     }
     const [first] = pages;
     const name = first.title || (first.url === this.page.url && this.page.title) || new URL(first.url).host;
-    this.store.newFetch(name).start(pages, this.source);
+    this.store.newFetch(name).start(pages, this.source, this.page.faviconUrl);
   }
 
   snapshot() {

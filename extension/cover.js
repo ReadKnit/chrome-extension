@@ -96,6 +96,44 @@ function canvasOf(width, height) {
   return Object.assign(document.createElement('canvas'), { width, height });
 }
 
+// Store a small static PNG, never the site's original image or markup.
+export async function faviconPng(address, iconUrl) {
+  try {
+    const url = new URL(iconUrl || '/favicon.ico', address);
+    if (!['https:', 'http:', 'data:'].includes(url.protocol)) return null;
+    const signal = AbortSignal.timeout(3000);
+    const response = await fetch(url, { credentials: 'omit', signal });
+    if (!response.ok || !response.body) return null;
+    const parts = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 512 * 1024) return null;
+      parts.push(chunk);
+    }
+    const image = new Image(32, 32);
+    const blob = new Blob(parts, { type: response.headers.get('content-type') || '' });
+    const src = URL.createObjectURL(blob);
+    try {
+      await new Promise((resolve, reject) => {
+        signal.throwIfAborted();
+        signal.addEventListener('abort', reject, { once: true });
+        image.onload = resolve;
+        image.onerror = reject;
+        image.src = src;
+      });
+      const canvas = canvasOf(32, 32);
+      canvas.getContext('2d').drawImage(image, 0, 0, 32, 32);
+      return canvas.toDataURL('image/png');
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+  } catch {
+    // A missing or unreadable icon must not prevent saving the book.
+    return null;
+  }
+}
+
 export async function coverPng(title, publisher) {
   const canvas = canvasOf(WIDTH, HEIGHT);
   draw(canvas.getContext('2d'), title, publisher, plateOf(title, publisher));

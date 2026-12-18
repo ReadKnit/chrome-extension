@@ -149,7 +149,7 @@ function serve() {
       answer(200, MEDIA_TYPES.html, PICTURES_PAGE);
       return;
     }
-    if (address.hostname === 'other.test' && path === '/favicon.ico') {
+    if (address.hostname === 'other.test' && path === '/site-icon.png') {
       answer(200, 'image/png', readFileSync(join(extension, 'icons/icon32.png')));
       return;
     }
@@ -191,6 +191,10 @@ function serve() {
         .replace('</channel>', `${feedEntries.map(({ title, path: entry }) => `<item><title>${title}</title><link>{origin}${entry}</link></item>`).join('')}</channel>`)
         .replaceAll('{origin}', address.origin)
       : readFileSync(found.file);
+    if (address.hostname === 'other.test' && path.endsWith('.html')) {
+      answer(200, MEDIA_TYPES.html, body.toString().replace(/<head>/i, '<head><link rel="icon" href="/site-icon.png">'));
+      return;
+    }
     answer(200, MEDIA_TYPES[path.split('.').pop()] ?? 'application/octet-stream', body);
   });
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
@@ -1600,10 +1604,21 @@ test('library sorts books across sites and persists footer sort order', async ()
   await title.click();
   const descending = [...newest].sort(byTitle).reverse();
   assert.deepEqual(await titles(), descending);
-  const iconRequests = timesAsked('/favicon.ico');
+  const saved = await book.evaluate(async (id) => {
+    const { value } = await chrome.runtime.sendMessage({ to: 'engine', command: 'state' });
+    return JSON.parse(value.books.find((entry) => entry.id === id).source).favicon;
+  }, Number(methodBookId));
+  assert.match(saved, /^data:image\/png;base64,/);
+  assert.equal(await favicon.getAttribute('src'), saved);
+  const iconRequests = timesAsked('/site-icon.png');
+  unavailable.set('/site-icon.png', 404);
+  const network = await context.newCDPSession(book);
+  await network.send('Network.clearBrowserCache');
+  await network.detach();
   await book.reload();
   await favicon.waitFor();
-  assert.equal(timesAsked('/favicon.ico'), iconRequests);
+  assert.equal(await favicon.getAttribute('src'), saved);
+  assert.equal(timesAsked('/site-icon.png'), iconRequests);
   assert.ok(await fallback.locator('.book-icon svg rect').isVisible());
   assert.equal(await date.getAttribute('aria-pressed'), 'true');
   assert.equal(await title.getAttribute('aria-label'), 'Sort by title, Z–A');
@@ -1619,6 +1634,21 @@ test('library sorts books across sites and persists footer sort order', async ()
   assert.deepEqual(await titles(), [...newest].reverse());
   await date.click();
   assert.deepEqual(await titles(), newest);
+});
+
+test('opening and selecting books keeps existing rows and favicon images in place', async () => {
+  const book = await openBookWithId(crawled);
+  const other = book.locator(`#sidebar .book-row[data-book="${methodBookId}"]`);
+  await other.locator('.book-icon img').waitFor();
+  const nodes = await book.evaluateHandle(() => [...document.querySelectorAll('#sidebar .book-row, #sidebar .book-icon > *')]);
+  await other.click();
+  assert.equal(await other.getAttribute('aria-current'), 'page');
+  await other.getByRole('checkbox').click();
+  assert.equal(await other.getAttribute('aria-selected'), 'true');
+  await book.keyboard.press('Escape');
+  assert.equal(await other.getAttribute('aria-selected'), null);
+  assert.ok(await nodes.evaluate((items) => items.every((item) => item.isConnected)));
+  await nodes.dispose();
 });
 
 test('double-clicking a book title in the sidebar or toolbar renames inline (Enter saves, Escape cancels)', async () => {

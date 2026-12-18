@@ -42,35 +42,6 @@ const ICONS = {
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
 };
 
-const favicons = new Map();
-
-function cachedFavicon(address) {
-  if (!favicons.has(address)) {
-    const url = new URL(chrome.runtime.getURL('_favicon/'));
-    url.searchParams.set('pageUrl', address);
-    url.searchParams.set('size', '32');
-    favicons.set(address, fetch(url).then(async (response) => {
-      if (!response.ok) return null;
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      return `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`;
-    }).catch(() => null));
-  }
-  return favicons.get(address);
-}
-
-async function showFavicon(icon, address) {
-  const page = URL.parse(address);
-  if (!page || !['http:', 'https:'].includes(page.protocol)) return;
-  // Chrome returns its default globe as a successful image for unknown pages.
-  const [missing, favicon] = await Promise.all([cachedFavicon('about:blank'), cachedFavicon(page.href)]);
-  if (!missing) return;
-  const src = favicon && favicon !== missing ? favicon : await cachedFavicon(page.origin + '/');
-  if (!src || src === missing || !icon.isConnected) return;
-  const image = h('img', { src, alt: '' });
-  image.draggable = false;
-  image.onload = () => icon.replaceChildren(image);
-}
-
 const NEXT = { off: 'asc', asc: 'desc', desc: 'off' };
 const ARROWS = {
   off: '',
@@ -206,7 +177,7 @@ class LibraryPage {
       this.open(place?.book ?? null, place);
     } else {
       this.screen?.go(place);
-      this.refreshSidebar();
+      if (this.query.trim()) this.refreshSidebar();
     }
   }
 
@@ -383,7 +354,7 @@ class LibraryPage {
       if (!single) {
         this.picked = new Set(saved.failed.map(({ id }) => id));
         this.pickedFrom = null;
-        this.refreshSidebar();
+        this.refreshSelection();
       }
     } catch (error) {
       Object.assign(task, { error: true, message: `Couldn't export: ${error.message}` });
@@ -406,13 +377,13 @@ class LibraryPage {
       }
       this.pickedFrom = id;
     }
-    this.refreshSidebar();
+    this.refreshSelection();
     this.rowOf(id)?.focus();
   }
 
   pickAll() {
     this.order.forEach((id) => this.picked.add(id));
-    this.refreshSidebar();
+    this.refreshSelection();
   }
 
   rowOf(id) {
@@ -434,7 +405,7 @@ class LibraryPage {
   pickNone() {
     this.picked.clear();
     this.pickedFrom = null;
-    this.refreshSidebar();
+    this.refreshSelection();
   }
 
   rowClicked(event, book) {
@@ -464,7 +435,7 @@ class LibraryPage {
       if (event.shiftKey) {
         this.picked.add(book.id).add(next);
         this.pickedFrom ??= book.id;
-        this.refreshSidebar();
+        this.refreshSelection();
       }
       this.rowOf(next)?.focus();
     }
@@ -476,6 +447,18 @@ class LibraryPage {
   }
 
   refreshSelection() {
+    for (const row of this.bookList.querySelectorAll('.book-row')) {
+      const id = Number(row.dataset.book);
+      const current = id === this.route;
+      const picked = this.picked.has(id);
+      row.classList.toggle('selected', current);
+      row.ariaCurrent = current ? 'page' : null;
+      row.classList.toggle('picked', picked);
+      row.ariaSelected = picked ? 'true' : null;
+      const checkbox = row.querySelector('input[type="checkbox"]');
+      checkbox.checked = picked;
+      checkbox.title = picked ? 'Remove from selection' : 'Select book for batch export';
+    }
     const selected = this.picked.size;
     this.bookList.classList.toggle('picking', selected > 0);
     this.exportSelection.disabled = !selected || this.deleting;
@@ -622,7 +605,7 @@ class LibraryPage {
       this.state.errorMessage ? h('p.error', { role: 'alert' }, this.state.errorMessage) : h('p.meta', {}, this.state.books.length
         ? 'Select a book from the sidebar to read, edit, refetch, or export it.'
         : 'Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.')));
-    this.refreshSidebar();
+    this.refreshSidebar({ navigating: true });
   }
 
   showTips(replay = false) {
@@ -635,20 +618,20 @@ class LibraryPage {
     const fetch = refetch?.isWorking ? refetch.fetch : null;
     const progress = refetch?.finding && !fetch?.cancelling ? 'Finding pages…' : fetch?.progressText;
     const newPages = newPagesOf(book, this.preferences);
-    const selected = this.route === book.id;
-    const picked = this.picked.has(book.id);
     const site = siteOf(book);
     const icon = h('span.book-icon', { innerHTML: ICONS.book, title: site });
     if (site) icon.style.setProperty('--site-hue', siteHue(site));
-    showFavicon(icon, sourceOf(book)?.address);
+    const favicon = sourceOf(book)?.favicon;
+    if (typeof favicon === 'string' && favicon.startsWith('data:image/png;base64,')) {
+      const image = h('img', { alt: '', onload: () => icon.replaceChildren(image) });
+      image.draggable = false;
+      image.src = favicon;
+    }
     const row = h('div.book-row', {
-      className: `book-row${selected ? ' selected' : ''}${picked ? ' picked' : ''}`,
       tabIndex: 0,
       title: book.title,
       'data-book': book.id,
       'aria-description': progress ?? count(book.section_count, 'page'),
-      'aria-current': selected ? 'page' : null,
-      'aria-selected': picked ? 'true' : null,
       onclick: (event) => this.rowClicked(event, book),
       onkeydown: (event) => event.target === row && this.rowKey(event, book),
       oncontextmenu: (event) => this.openMenu(event, book),
@@ -687,8 +670,6 @@ class LibraryPage {
         }),
         h('input', {
           type: 'checkbox',
-          checked: picked,
-          title: picked ? 'Remove from selection' : 'Select book for batch export',
           'aria-label': `Select ${book.title}`,
           onclick: (event) => {
             event.stopPropagation();
@@ -742,7 +723,7 @@ class LibraryPage {
     return books.map((book) => this.bookRow(book));
   }
 
-  refreshSidebar() {
+  refreshSidebar({ navigating = false } = {}) {
     document.body.classList.toggle('library-folded', this.folded);
     this.toggleButton.title = this.folded ? 'Show sidebar' : 'Hide sidebar';
     this.toggleButton.setAttribute('aria-label', this.toggleButton.title);
@@ -755,6 +736,11 @@ class LibraryPage {
       }
     }
     if (this.renaming !== null || this.dragging) {
+      return;
+    }
+    if (navigating && !this.query.trim() && this.order.length) {
+      this.refreshSelection();
+      this.showTips();
       return;
     }
     const { books, errorMessage } = this.state;
