@@ -1229,7 +1229,7 @@ test('compact and expanded chapter rails fit the same chapters as the window res
 test('chapter rail holds the clicked row, scrolls independently and recenters after the pointer leaves', async () => {
   const book = await openBookWithId(crawled);
   const viewport = book.viewportSize();
-  await book.setViewportSize({ width: 1080, height: 230 });
+  await book.setViewportSize({ width: 1080, height: 196 });
   const rows = chaptersOf(book);
   const stack = book.locator('.chapter-rows');
   const top = () => stack.evaluate((list) => list.scrollTop);
@@ -1274,7 +1274,40 @@ test('chapter rail holds the clicked row, scrolls independently and recenters af
   await book.setViewportSize(viewport);
 });
 
-test('chapter rail previews and unfolds titles, navigates and closes while the footer tracks scroll progress', async () => {
+test('rail arrows refresh their title without moving the pointer and stop at book boundaries', async () => {
+  const book = await openBookWithId(crawled);
+  const viewport = book.viewportSize();
+  await book.setViewportSize({ width: 1080, height: 196 });
+  const titles = await chaptersOf(book).allTextContents();
+  const rail = book.locator('nav.contents');
+  const previous = rail.getByRole('button', { name: 'Previous chapter' });
+  const next = rail.getByRole('button', { name: 'Next chapter' });
+  const hint = rail.locator('.chapter-hint');
+  const title = book.frameLocator('iframe.preview').locator('h1.title_head');
+  await title.waitFor();
+  assert.ok(await previous.isDisabled());
+  for (const [arrow, step] of [[next, 1], [previous, -1]]) {
+    await arrow.hover();
+    await hint.waitFor();
+    for (let i = step > 0 ? 1 : titles.length - 2; titles[i]; i += step) {
+      assert.equal(await hint.textContent(), titles[i]);
+      await book.mouse.down();
+      await book.mouse.up();
+      await title.filter({ hasText: titles[i] }).waitFor();
+      assert.ok(await rail.locator('.chapter.selected').evaluate((row) => {
+        const list = row.parentElement;
+        const top = row.offsetTop - list.scrollTop;
+        return top >= 0 && top + row.offsetHeight <= list.clientHeight;
+      }));
+      if (titles[i + step]) assert.equal(await hint.textContent(), titles[i + step]);
+    }
+    assert.ok(await arrow.isDisabled());
+    assert.ok(await hint.isHidden());
+  }
+  await book.setViewportSize(viewport);
+});
+
+test('chapter rail previews and unfolds titles, navigates and closes while the reader tracks scroll progress', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
@@ -1284,8 +1317,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the f
   const titles = await rows.allTextContents();
   assert.equal(titles.length, 5);
   assert.equal(await rows.first().getAttribute('aria-current'), 'page');
-  const foot = book.locator('.chapter-foot');
-  assert.equal(await foot.locator('.chapters-button').count(), 0);
+  assert.equal(await book.locator('.chapter-foot').count(), 0);
   const hint = contents.locator('.chapter-hint');
   await rows.nth(2).hover();
   await hint.waitFor();
@@ -1312,7 +1344,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the f
   assert.ok(await rows.last().evaluate((row) => row.matches(':focus')));
   assert.ok(await rows.evaluateAll((all) => all.every((row) => row.scrollHeight <= row.clientHeight)));
   await book.setViewportSize({ width: 1280, height: 800 });
-  assert.equal(await foot.getByRole('progressbar').getAttribute('aria-valuenow'), '0');
+  assert.equal(await book.getByRole('progressbar', { name: 'Chapter reading progress' }).getAttribute('aria-valuenow'), '0');
   await preview.locator('body').evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await book.waitForFunction(() => document.querySelector('.read-track').getAttribute('aria-valuenow') === '100');
   await preview.locator('body').evaluate(() => scrollTo(0, 0));
@@ -1329,7 +1361,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the f
     const { backgroundColor, borderWidth, color, opacity } = getComputedStyle(element);
     return { backgroundColor, borderWidth, color, opacity };
   });
-  for (const link of await foot.locator(':scope > button').all()) {
+  for (const link of await contents.locator('.chapter-arrow').all()) {
     const idle = await appearance(link);
     await link.hover();
     const hover = await appearance(link);
@@ -3659,7 +3691,7 @@ test('capture and reading tips stay beside usable controls and stay dismissed', 
   await book.keyboard.press('Escape');
   assert.equal(await tour.count(), 0);
   await book.reload();
-  await book.locator('.chapter-foot').waitFor();
+  await book.locator('nav.contents').waitFor();
   assert.equal(await tour.count(), 0);
   await book.close();
   await popup.close();

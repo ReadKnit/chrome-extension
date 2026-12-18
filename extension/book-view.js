@@ -356,15 +356,16 @@ export class BookView {
   build() {
     this.statusLines = h('div.status-lines', { role: 'status' });
     this.buildToolbar();
-    this.buildFoot();
+    this.readFill = h('div.read-fill');
+    this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'Chapter reading progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
     // Create the browsing context only once, when the chapter HTML is ready.
     this.preview = h('div', { style: { flex: '1' } });
-    this.reader = h('div.reader-stage', this.preview);
+    this.reader = h('div.reader-stage', this.preview, this.readTrack);
     this.buildRail();
     this.applyReading();
     this.element = h('section.book',
       h('header.book-header', this.toolbar, this.tools.element, this.tasks, this.statusLines),
-      h('div.book-body', h('div.preview-area', this.reader, this.speech.element, this.foot)));
+      h('div.book-body', h('div.preview-area', this.reader, this.speech.element)));
     const { signal } = this.listening;
     window.addEventListener('pagehide', () => this.releaseImages(), { signal });
     document.addEventListener('mousedown', (event) => {
@@ -405,25 +406,8 @@ export class BookView {
       this.toolbarStart, h('div.book-heading', this.nameLabel), this.toolbarEnd);
   }
 
-  buildFoot() {
-    const to = (icon, before) => {
-      const label = h('span');
-      const arrow = h('span.tool-icon', { innerHTML: icon });
-      return { label, button: h(before ? 'button' : 'button.after', { type: 'button', hidden: true }, before ? [arrow, label] : [label, arrow]) };
-    };
-    this.previous = to(ICONS.back, true);
-    this.next = to(ICONS.forward, false);
-    this.readFill = h('div.read-fill');
-    this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'Chapter reading progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
-    this.foot = h('nav.chapter-foot', { 'aria-label': 'Chapter navigation' },
-      this.readTrack,
-      this.previous.button,
-      this.next.button);
-  }
-
   refreshPlace(rows = this.flatChapters()) {
     const at = rows.findIndex(({ chapter }) => chapter.display_order === this.selected);
-    const shown = rows[at]?.chapter;
     const previous = this.chapterRows.querySelector('.selected');
     const current = this.chapterRows.children[at];
     if (previous) {
@@ -436,18 +420,28 @@ export class BookView {
       current.setAttribute('aria-current', 'page');
       current.tabIndex = 0;
       if (!this.browsingRail) this.centerChapter();
+      else if (this.contents.querySelector('.chapter-arrow:hover')) current.scrollIntoView({ block: 'nearest' });
     }
-    const beside = [[this.previous, rows[at - 1]?.chapter, 'Previous chapter'], [this.next, rows[at + 1]?.chapter, 'Next chapter']];
-    for (const [{ button, label }, chapter, name] of beside) {
-      const there = Boolean(shown && chapter);
-      button.hidden = !there;
-      label.textContent = there ? chapter.title : '';
-      button.title = there ? `${name}: ${chapter.title}` : '';
-      button.onclick = there ? () => this.navigate(chapter.display_order) : null;
+    for (const [button, offset] of [[this.previous, -1], [this.next, 1]]) {
+      const chapter = current && rows[at + offset]?.chapter;
+      button.disabled = !chapter;
+      button.ariaDescription = chapter?.title ?? null;
+      button.onclick = chapter ? () => this.navigate(chapter.display_order) : null;
     }
+    // A stationary pointer won't trigger another pointerenter after navigation.
+    this.refreshRailHint();
   }
 
   buildRail() {
+    const arrow = (name, icon) => h('button.chapter-arrow', {
+      type: 'button', 'aria-label': name, innerHTML: icon,
+      onpointerenter: (event) => this.showChapterHint(event.currentTarget),
+      onfocus: (event) => this.showChapterHint(event.currentTarget),
+      onpointerleave: () => { this.chapterHint.hidden = true; },
+      onblur: () => { this.chapterHint.hidden = true; },
+    });
+    this.previous = arrow('Previous chapter', ICONS.back);
+    this.next = arrow('Next chapter', ICONS.forward);
     this.chapterRows = h('div.chapter-rows', { id: `chapters-${this.id}` });
     this.chaptersButton = h('button.chapters-button', {
       type: 'button', 'aria-label': 'Chapters', 'aria-expanded': 'false', 'aria-controls': this.chapterRows.id,
@@ -459,7 +453,7 @@ export class BookView {
     }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Chapters'));
     this.chapterHint = h('div.chapter-hint', { hidden: true, 'aria-hidden': 'true' });
     this.contents = h('nav.contents', { 'aria-label': 'Chapters', hidden: true },
-      this.chaptersButton, this.chapterRows, this.chapterHint);
+      this.chaptersButton, this.previous, this.chapterRows, this.next, this.chapterHint);
     this.reader.prepend(this.contents);
     let recenterTimer;
     this.contents.onpointerenter = (event) => {
@@ -496,13 +490,18 @@ export class BookView {
       }
     };
     this.chapterRows.onpointerleave = this.chapterRows.onfocusout = () => { this.chapterHint.hidden = true; };
-    this.chapterRows.onscroll = () => this.showChapterHint(this.chapterRows.querySelector(':hover.chapter, .chapter:focus-visible'));
+    this.chapterRows.onscroll = () => this.refreshRailHint();
+  }
+
+  refreshRailHint() {
+    const button = this.contents.querySelector('button:hover') ?? this.contents.querySelector('button:focus-visible');
+    this.showChapterHint(button === this.chaptersButton ? null : button);
   }
 
   showChapterHint(row) {
-    this.chapterHint.hidden = !row || this.contents.classList.contains('expanded');
+    this.chapterHint.hidden = !row || row.disabled || this.contents.classList.contains('expanded');
     if (this.chapterHint.hidden) return;
-    this.chapterHint.textContent = row.textContent;
+    this.chapterHint.textContent = row.ariaDescription ?? row.textContent;
     const bounds = row.getBoundingClientRect();
     const edge = this.chapterHint.offsetHeight / 2 + 4;
     const center = Math.max(edge, Math.min(bounds.top + bounds.height / 2, window.innerHeight - edge));

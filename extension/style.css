@@ -257,10 +257,15 @@ nav.contents::before {
   transition: transform .3s var(--unfold), opacity .2s;
 }
 nav.contents.expanded::before { opacity: 1; transform: none; pointer-events: auto; }
-.chapters-button, button.chapter {
+.chapters-button, button.chapter-arrow, button.chapter {
   position: relative; flex: none; justify-content: start; gap: 0; padding: 0 10px; min-height: 0;
   border: none; background: none; color: inherit; text-align: left;
 }
+button.chapter-arrow { width: 33px; height: 32px; padding: 0; justify-content: center; pointer-events: auto; }
+button.chapter-arrow svg { rotate: 90deg; }
+button.chapter-arrow:hover:not(:disabled) { color: var(--accent); }
+button.chapter-arrow:active:not(:disabled) { opacity: .65; }
+.contents.expanded .chapter-arrow { display: none; }
 button.chapters-button {
   width: 33px; height: 32px; padding-left: 7px; pointer-events: auto; opacity: 0;
   transition: opacity .15s; font-size: 12px; font-weight: 600;
@@ -309,7 +314,10 @@ button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
 }
 @media (hover: none), (pointer: coarse) {
   nav.contents { --title-step: 44px; --density: 1; bottom: 44px; }
-  button.chapters-button { opacity: 1; height: 44px; }
+  button.chapters-button, button.chapter-arrow { opacity: 1; height: 44px; }
+}
+@container (height < 180px) {
+  button.chapter-arrow { height: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
   nav.contents::before, button.chapters-button, button.chapter::before, .contents .rail-title { transition: none !important; }
@@ -331,15 +339,7 @@ button.tool.size-value { min-width: 50px; padding: 0 6px; font-size: 12px; font-
 select.voice-select { height: 36px; max-width: 280px; padding: 0 8px; border-color: var(--line); border-radius: 10px; }
 .bar-note { color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 iframe.preview { flex: 1; min-width: 0; border: none; background: var(--background); }
-.chapter-foot { position: relative; flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 12px; height: 48px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--panel); }
-.chapter-foot > * { grid-row: 1; }
-.chapter-foot > button { grid-column: 1; min-width: 0; max-width: 100%; justify-self: start; font-size: 12.5px; background: none; border: none; }
-.chapter-foot > button:hover { color: var(--accent); }
-.chapter-foot > button:active { opacity: 0.65; }
-.chapter-foot > button.after { grid-column: 2; justify-self: end; }
-.chapter-foot > button[hidden] { display: none; }
-.chapter-foot > button > span:not(.tool-icon) { overflow: hidden; text-overflow: ellipsis; }
-.read-track { position: absolute; top: -1px; left: 0; right: 0; height: 2px; }
+.read-track { position: absolute; bottom: 0; left: 0; right: 0; height: 2px; pointer-events: none; }
 .read-fill { width: 0; height: 100%; background: var(--accent-solid); opacity: 0.7; }
 .context-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: var(--shadow); }
 .context-menu[hidden] { display: none; }
