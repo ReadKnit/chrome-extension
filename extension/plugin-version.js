@@ -1,3 +1,5 @@
+import manifest from './manifest.json' with { type: 'json' };
+
 export const VERSION = /^\d+\.\d+\.\d+$/;
 
 export function later(one, other) {
@@ -11,5 +13,5 @@ export function requiresNewerExtension(minimum, current) {
   if (typeof minimum !== 'string' || !VERSION.test(minimum)) {
     throw new Error('Invalid min-extension-version. Expected major.minor.patch');
   }
-  return later(minimum, current ?? chrome.runtime.getManifest().version);
+  return later(minimum, current ?? manifest.version);
 }

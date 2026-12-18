@@ -266,8 +266,14 @@ async function deleteFiles(kept = []) {
   }
 }
 
+const DOWNLOAD_TYPES = new Map([
+  ['zip', 'application/zip'],
+  ['epub', 'application/epub+zip'],
+]);
+
 async function save(bytes, filename) {
-  const blob = new Blob([bytes], { type: /\.zip$/i.test(filename) ? 'application/zip' : '' });
+  const extension = filename.split('.').pop().toLowerCase();
+  const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? '' });
   const url = URL.createObjectURL(blob);
   try {
     const answer = await chrome.runtime.sendMessage({ to: 'background', command: 'download', url, filename });
@@ -453,41 +459,37 @@ export class Store {
     return forgetUpdate();
   }
 
-  async exportOf(id, rawConfig, css, plugins) {
-    const book = this.book(id);
-    if (!book) {
-      throw new Error(`Book ${id} was not found in the library`);
+  async exportBooks(ids, rawConfig, css, plugins) {
+    if (!ids.length) {
+      throw new Error('Select at least one book');
     }
     const config = normalizeExportConfig(rawConfig ?? {}, undefined, plugins.map(({ metadata }) => metadata.id));
     const exporting = plugins.filter(({ metadata }) => config.formats.includes(metadata.id));
     if (!exporting.length) {
       throw new Error('Select at least one export format');
     }
-    const exported = await this.exportPlugins(id, book, css, exporting);
-    return { ...exported, formats: config.formats };
-  }
-
-  async exportBundle(id, rawConfig, css, plugins) {
-    const { bytes, filename, formats } = await this.exportOf(id, rawConfig, css, plugins);
-    return { download: await save(bytes, filename), path: filename, formats };
-  }
-
-  async exportBooks(ids, rawConfig, css, plugins) {
     const files = [];
     const failed = [];
     for (const id of ids) {
       try {
-        const { bytes, filename } = await this.exportOf(id, rawConfig, css[id] ?? '', plugins);
+        const book = this.book(id);
+        if (!book) {
+          throw new Error(`Book ${id} was not found in the library`);
+        }
+        const { bytes, filename } = await this.exportPlugins(id, book, css[id] ?? '', exporting);
         files.push([filename, bytes]);
       } catch (error) {
+        if (ids.length === 1) {
+          throw error;
+        }
         failed.push({ id, title: this.book(id)?.title ?? String(id), reason: error.message });
       }
     }
     if (!files.length) {
-      throw new Error(failed.length === 1 ? `“${failed[0].title}”: ${failed[0].reason}` : `None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
+      throw new Error(`None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
     }
-    const path = `ReadKnit ${files.length} books.zip`;
-    return { download: await save(zipOf(files), path), path, failed };
+    const [path, bytes] = ids.length === 1 ? files[0] : [`ReadKnit ${files.length} books.zip`, zipOf(files)];
+    return { download: await save(bytes, path), path, failed };
   }
 
   async forPlugins(book, css, plugins) {

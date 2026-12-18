@@ -1470,23 +1470,15 @@ test('batch-selecting books via cover click, Cmd/Shift-click, or Select All expo
   await sidebar.getByText('2 books selected').waitFor();
   const titles = await sidebar.locator('.book-row.picked').evaluateAll((all) => all.map((row) => row.title));
 
-  const started = new Date().toISOString();
   await sidebar.getByRole('button', { name: 'Export Selection…' }).click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.getByText('Export 2 Books').waitFor();
   await chooseOnly(sheet, 'EPUB (.epub)');
-  await sheet.locator('.sheet-actions button.primary').click();
-  const told = book.locator('.task-lines p.ok', { hasText: 'Saved to Downloads: ReadKnit 2 books.zip' });
-  await told.waitFor({ timeout: 60_000 });
+  const named = 'Saved to Downloads: ReadKnit 2 books.zip';
+  const { items } = await exportedFrom(sheet, named);
+  const told = book.locator('.task-lines p.ok', { hasText: named });
   assert.equal(await told.locator('.task-name').textContent(), '2 books');
-  const complete = await book.waitForFunction(async (after) => {
-    const found = await chrome.downloads.search({ startedAfter: after, state: 'complete' });
-    return found.length ? found : null;
-  }, started, { timeout: 10_000 });
-  const items = await complete.jsonValue();
   assert.equal(items.length, 1, 'one download for the selection');
-  assert.match(items[0].filename, /\.zip$/);
-  assert.equal(items[0].mime, 'application/zip');
   const files = unzipped(readFileSync(items[0].filename));
   assert.equal(files.size, titles.length);
   assert.ok([...files.keys()].every((name) => name.endsWith('.epub')), [...files.keys()].join(', '));
@@ -1494,6 +1486,14 @@ test('batch-selecting books via cover click, Cmd/Shift-click, or Select All expo
   assert.ok(await sidebar.locator('.selection-bar').isHidden());
   await told.getByRole('button', { name: 'Dismiss' }).click();
   await told.waitFor({ state: 'detached' });
+
+  await rows.nth(shown).locator('.thumb-box').click({ position: { x: 3, y: 3 } });
+  await sidebar.locator('.selection-bar').getByRole('button', { name: 'Export…' }).click();
+  await sheet.getByRole('button', { name: 'Export EPUB' }).waitFor();
+  const single = await exportedFrom(sheet, /Saved to Downloads: .*\.epub/);
+  assert.equal(single.items.length, 1);
+  assert.match(single.items[0].filename, /\.epub$/);
+  await sidebar.getByRole('button', { name: 'Clear' }).click();
 });
 
 test('book context menu matches on sidebar rows and previews, opens source, exports in background, and deletes books', async () => {

@@ -265,23 +265,6 @@ class LibraryPage {
     return task;
   }
 
-  async exporting(task, write, approximate = null) {
-    this.tell(task);
-    try {
-      const saved = await write();
-      Object.assign(task, { message: `Saved to Downloads: ${saved.path}`, download: saved.download, failed: saved.failed ?? [] });
-    } catch (error) {
-      Object.assign(task, {
-        error: true,
-        message: `Couldn't export: ${error.message}`,
-        action: approximate && error.code === NOT_DOWNLOADED ? { label: 'Export with Approximate', onclick: approximate } : null,
-      });
-    }
-    task.working = null;
-    this.refreshTasks();
-    return task;
-  }
-
   fetchLine(book, named) {
     const refetch = this.state.refetches[book.id];
     const fetch = refetch?.fetch;
@@ -328,17 +311,18 @@ class LibraryPage {
   }
 
 
-  async export(book) {
+  async export(books) {
+    const name = books.length === 1 ? books[0].title : count(books.length, 'book');
     let catalog;
     try {
       catalog = await ExportForm.catalog();
     } catch (error) {
-      this.tell({ name: book.title, error: true, message: `Couldn't load plugins: ${error.message}` });
+      this.tell({ name, error: true, message: `Couldn't load plugins: ${error.message}` });
       return;
     }
     if (!catalog.length) {
       const none = this.tell({
-        name: book.title,
+        name,
         error: true,
         message: NO_PLUGIN,
         action: {
@@ -351,28 +335,42 @@ class LibraryPage {
       });
       return;
     }
-    const config = await chooseExport({ reserved: reservedBy([book]) });
+    const config = await chooseExport({ books: books.length, reserved: reservedBy(books) });
     if (config) {
-      await this.exportBook(book, config, catalog);
+      await this.exportBooks(books, name, config, catalog);
     }
   }
 
-  async exportBook(book, config, catalog, approximately = false) {
-    await this.exporting(
-      { name: book.title, book: book.id, working: `Exporting ${describeExportSelection(config, catalog)}…` },
-      async () => {
-        const plugins = await enabledPlugins();
-        return engine('exportBundle', {
-          id: book.id,
-          config,
-          css: cssOf(book, this.preferences),
-          plugins: approximately ? plugins.map((plugin) => ({ ...plugin, options: countingApproximately(plugin.manifest, plugin.options) })) : plugins,
-        });
-      },
-      () => this.exportBook(book, config, catalog, true),
-    );
+  async exportBooks(books, name, config, catalog, approximately = false) {
+    const single = books.length === 1;
+    const task = this.tell({
+      name,
+      book: single ? books[0].id : null,
+      working: `Exporting ${describeExportSelection(config, catalog)}…`,
+    });
+    try {
+      const plugins = await enabledPlugins();
+      const saved = await engine('exportBooks', {
+        ids: books.map((book) => book.id),
+        config,
+        css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),
+        plugins: approximately ? plugins.map((plugin) => ({ ...plugin, options: countingApproximately(plugin.manifest, plugin.options) })) : plugins,
+      });
+      Object.assign(task, { message: `Saved to Downloads: ${saved.path}`, download: saved.download, failed: saved.failed });
+      if (!single) {
+        this.picked = new Set(saved.failed.map(({ id }) => id));
+        this.pickedFrom = null;
+        this.refreshSidebar();
+      }
+    } catch (error) {
+      Object.assign(task, { error: true, message: `Couldn't export: ${error.message}` });
+      if (error.code === NOT_DOWNLOADED) {
+        task.action = { label: 'Export with Approximate', onclick: () => this.exportBooks(books, name, config, catalog, true) };
+      }
+    }
+    task.working = null;
+    this.refreshTasks();
   }
-
 
   pick(id, { range = false } = {}) {
     const from = this.order.indexOf(this.pickedFrom ?? this.route);
@@ -451,28 +449,7 @@ class LibraryPage {
 
   async exportPicked() {
     const books = this.order.filter((id) => this.picked.has(id)).map((id) => this.state.books.find((book) => book.id === id));
-    if (books.length === 1) {
-      this.export(books[0]);
-      return;
-    }
-    const config = await chooseExport({ books: books.length, reserved: reservedBy(books) });
-    if (!config) {
-      return;
-    }
-    const task = await this.exporting(
-      { name: count(books.length, 'book'), working: `Exporting ${describeExportSelection(config, await ExportForm.catalog())}…` },
-      async () => engine('exportBooks', {
-        ids: books.map((book) => book.id),
-        config,
-        css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),
-        plugins: await enabledPlugins(),
-      }),
-    );
-    if (!task.error) {
-      this.picked = new Set(task.failed.map(({ id }) => id));
-      this.pickedFrom = null;
-    }
-    this.refreshSidebar();
+    await this.export(books);
   }
 
   refreshSelection() {
@@ -515,7 +492,7 @@ class LibraryPage {
         disabled: !source || refetching,
         title: source ? `Refetch this book from ${source.address} to pick up new pages` : 'This book has no saved source URL',
       },
-      { label: 'Export…', act: () => this.export(book), disabled: exporting },
+      { label: 'Export…', act: () => this.export([book]), disabled: exporting },
       SEPARATOR,
       { label: 'Details…', act: () => editBookDetails(book) },
       { label: 'Watch for New Pages…', act: () => editBookWatch(book) },
@@ -646,7 +623,7 @@ class LibraryPage {
       innerHTML: BAR_ICONS.export,
       onclick: (event) => {
         event.stopPropagation();
-        this.export(book);
+        this.export([book]);
       },
     })),
     h('span.book-text', {},

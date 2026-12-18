@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import manifest from '../extension/manifest.json' with { type: 'json' };
 import { checkPlugins, updatePlugins } from '../extension/plugin-repository.js';
 
 const revision = 'ab'.repeat(20);
@@ -7,8 +8,9 @@ const repository = { head: 'https://example.org/head', files: 'https://example.o
 const index = { version: '1.0.0', plugins: [], library: [], changes: [] };
 
 function serve(t, minimum) {
-  globalThis.chrome = { runtime: { getManifest: () => ({ version: '1.9.2' }) } };
-  t.after(() => { delete globalThis.chrome; });
+  const original = manifest.version;
+  manifest.version = '1.9.2';
+  t.after(() => { manifest.version = original; });
   return t.mock.method(globalThis, 'fetch', async (url) => {
     if (url === repository.head) return new Response(revision);
     if (url instanceof URL && url.pathname.endsWith('/plugins/index.json')) return Response.json(index);

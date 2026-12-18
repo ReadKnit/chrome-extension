@@ -50,7 +50,6 @@ const commands = {
   retryMissing: ({ id }) => store.retryMissing(id),
   newPages: ({ id, unasked }) => store.newPages(id, unasked),
   chapter: ({ id, order }) => store.engine.call('chapter', [id, order]),
-  exportBundle: ({ id, config, css, plugins }) => store.exportBundle(id, config ?? null, css ?? '', plugins ?? []),
   exportBooks: ({ ids, config, css, plugins }) => store.exportBooks(ids, config ?? null, css ?? {}, plugins ?? []),
   readPlugin: ({ source }) => store.plugin(source),
   checkPlugins: ({ repository }) => store.checkPlugins(repository),
