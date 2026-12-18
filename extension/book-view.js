@@ -379,6 +379,25 @@ export class BookView {
     this.refreshHeader();
   }
 
+  anchorPopover(button, panel) {
+    // A missing implicit CSS anchor puts a top-layer popover at the viewport origin.
+    const position = () => {
+      const { right, bottom } = button.getBoundingClientRect();
+      panel.style.top = `${bottom + 12}px`;
+      panel.style.setProperty('--button-right', `${window.innerWidth - right}px`);
+    };
+    const resize = new ResizeObserver(position);
+    panel.addEventListener('beforetoggle', (event) => {
+      resize.disconnect();
+      if (event.newState === 'open') {
+        position();
+        resize.observe(this.toolbar);
+        resize.observe(this.toolbarEnd);
+      }
+    });
+    this.listening.signal.addEventListener('abort', () => resize.disconnect());
+  }
+
   buildToolbar() {
     const group = (...buttons) => h('div.tool-group', ...buttons);
     this.backButton = toolButton({ name: 'Back', icon: ICONS.back, title: 'Back to previous location', onclick: () => history.back() });
@@ -406,6 +425,8 @@ export class BookView {
       group(this.settingsButton));
     this.toolbar = h('div.book-toolbar', { role: 'toolbar', 'aria-label': 'Book' },
       this.toolbarStart, h('div.book-heading', this.nameLabel), this.toolbarEnd);
+    this.anchorPopover(this.toolsButton, this.tools.element);
+    this.anchorPopover(this.speech.voiceButton, this.speech.menu);
   }
 
   refreshPlace(rows = this.flatChapters()) {

@@ -1007,6 +1007,37 @@ test('chapter preview adapts to dark color scheme with light text on a dark back
   await book.emulateMedia({ colorScheme: 'light' });
 });
 
+async function checkToolbarPopover(button, panel) {
+  await panel.waitFor();
+  const [popup, trigger] = await Promise.all([panel.boundingBox(), button.boundingBox()]);
+  const gap = popup.y - trigger.y - trigger.height;
+  assert.ok(gap >= 0 && gap <= 14, JSON.stringify({ popup, trigger }));
+  assert.ok(Math.abs(popup.x + popup.width - trigger.x - trigger.width) < 1, JSON.stringify({ popup, trigger }));
+}
+
+test('toolbar popovers follow their buttons without implicit CSS anchors', async () => {
+  const page = await context.newPage();
+  await page.addInitScript(fakeVoices);
+  await page.goto(`chrome-extension://${id}/library.html?book=${crawled}`);
+  await page.frameLocator('iframe.preview').locator('h3').first().waitFor();
+  await page.addStyleTag({ content: '.book-header [popover] { position-anchor: --unavailable; }' });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const tools = page.getByRole('group', { name: 'Reading tools' });
+  const menu = page.getByRole('group', { name: 'Voice and speed' });
+  const voice = page.getByRole('button', { name: /^Voice and speed/ });
+  await button('Speak').click();
+  for (const toggle of ['Hide sidebar', 'Show sidebar']) {
+    await button('Reading Tools').click();
+    await checkToolbarPopover(button('Reading Tools'), tools);
+    await voice.click();
+    await checkToolbarPopover(voice, menu);
+    await button(toggle).click();
+    await menu.waitFor({ state: 'hidden' });
+  }
+  await button('Stop speaking').click();
+  await page.close();
+});
+
 test('Reading Tools float below Aa, persist settings across reloads, and dismiss without moving the preview', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
