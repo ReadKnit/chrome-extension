@@ -3,7 +3,7 @@ import {
 } from './preferences.js';
 import { isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
-import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-repository.js';
+import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-storage.js';
 import { startEngine } from './start-engine.js';
 
 const WATCH = 'watch';

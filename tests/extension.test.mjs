@@ -361,6 +361,34 @@ async function openBook(title) {
   return page;
 }
 
+test('the background worker restarts and answers messages after it stops', { timeout: 15000 }, async (t) => {
+  const page = await libraryPage();
+  t.after(() => page.close());
+  await page.locator('body.ready').waitFor();
+  const cdp = await context.newCDPSession(page);
+  const script = `chrome-extension://${id}/background.js`;
+  const running = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  let stopping;
+  cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+    for (const version of versions) {
+      if (version.scriptURL !== script) continue;
+      if (version.runningStatus === 'running') running.resolve(version.versionId);
+      if (version.versionId === stopping && version.runningStatus === 'stopped') stopped.resolve();
+    }
+  });
+  await cdp.send('ServiceWorker.enable');
+  const probe = () => page.evaluate(() => Promise.race([
+    chrome.runtime.sendMessage({ to: 'background', command: 'mcp' }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('No background reply')), 5000)),
+  ]));
+  assert.equal((await probe()).enabled, false);
+  stopping = await running.promise;
+  await cdp.send('ServiceWorker.stopWorker', { versionId: stopping });
+  await stopped.promise;
+  assert.equal((await probe()).enabled, false);
+});
+
 test('Library starts even if reading the manifest file stalls', async (t) => {
   const page = await context.newPage();
   t.after(() => page.close());

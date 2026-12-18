@@ -8,7 +8,8 @@ import {
 import { detailsOf, sourceOf } from './books.js';
 import { engine, request } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
-import { PLUGINS_REPOSITORY, PLUGINS_UPDATE, providedPlugins } from './plugin-repository.js';
+import { PLUGINS_REPOSITORY, providedPlugins } from './plugin-repository.js';
+import { PLUGINS_UPDATE } from './plugin-storage.js';
 
 export const SETTINGS_TITLE = 'Settings: content updates, MCP library sharing, and export plugins';
 

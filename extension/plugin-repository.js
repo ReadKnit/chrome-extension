@@ -7,10 +7,6 @@ export const REPOSITORY = {
 
 export const PLUGINS_REPOSITORY = 'github.com/ReadKnit/js-plugins';
 
-export const PLUGINS_UPDATE = 'pluginsUpdate';
-
-export const PLUGINS_SOURCE = 'pluginsRepository';
-
 export const UPDATE = 'plugins-update';
 const CURRENT = 'current';
 const INDEX = 'index.json';
