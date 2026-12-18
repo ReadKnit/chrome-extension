@@ -5,6 +5,7 @@ export const TOP_LEVEL = 'Top level';
 const COLLECTIONS = 'collectionPreferences';
 const SOURCES = 'sourcePreferences';
 const WATCHED = 'watched';
+const AUTO_HIDE = 'autoHideTitleBar';
 
 export const PREFERENCE_KEYS = [BOOKS, SOURCES];
 
@@ -30,13 +31,14 @@ export const sitesOf = (books) => [...new Set(books.map(siteOf).filter(Boolean))
 const covers = (setting, site) => site === setting || site.endsWith(`.${setting}`);
 
 export async function readPreferences() {
-  const stored = await chrome.storage.local.get([BOOKS, COLLECTIONS, SOURCES, WATCHED, 'libraryShared', 'otherLibraryBookPreferences']);
+  const stored = await chrome.storage.local.get([BOOKS, COLLECTIONS, SOURCES, WATCHED, AUTO_HIDE, 'libraryShared', 'otherLibraryBookPreferences']);
   if (stored.libraryShared) {
     stored[BOOKS] = stored.otherLibraryBookPreferences ?? {};
     stored[WATCHED] = {};
     await chrome.storage.local.set({ [BOOKS]: stored[BOOKS], [WATCHED]: {}, libraryShared: false });
   }
   return {
+    autoHideTitleBar: stored[AUTO_HIDE] ?? true,
     books: stored[BOOKS] ?? {},
     collections: stored[COLLECTIONS] ?? {},
     sources: { ...DEFAULT_SOURCES, ...stored[SOURCES] },
@@ -46,7 +48,7 @@ export async function readPreferences() {
 
 export function onPreferencesChange(changed) {
   chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area === 'local' && [BOOKS, COLLECTIONS, SOURCES, WATCHED].some((key) => key in changes)) {
+    if (area === 'local' && [BOOKS, COLLECTIONS, SOURCES, WATCHED, AUTO_HIDE].some((key) => key in changes)) {
       changed(await readPreferences());
     }
   });
@@ -140,8 +142,8 @@ export async function saveBookOrder(ids, moved, collection) {
   return books;
 }
 
-export async function setSourcePreferences(sources) {
-  await chrome.storage.local.set({ [SOURCES]: { ...DEFAULT_SOURCES, ...sources } });
+export async function saveSettings(sources, autoHideTitleBar) {
+  await chrome.storage.local.set({ [SOURCES]: { ...DEFAULT_SOURCES, ...sources }, [AUTO_HIDE]: autoHideTitleBar });
 }
 
 export async function setWatched(id, record) {
@@ -154,12 +156,12 @@ export async function setWatched(id, record) {
   await chrome.storage.local.set({ [WATCHED]: watched });
 }
 
-export async function resetWatching() {
+export async function resetPreferences() {
   const { [BOOKS]: books = {}, [SOURCES]: sources = {} } = await chrome.storage.local.get([BOOKS, SOURCES]);
   const kept = Object.fromEntries(Object.entries(books).map(([id, { watchHours, ...rest }]) => [id, rest])
     .filter(([, record]) => Object.keys(record).length));
   await chrome.storage.local.set({
-    [BOOKS]: kept, [SOURCES]: { ...DEFAULT_SOURCES, css: sources.css ?? {} },
+    [AUTO_HIDE]: true, [BOOKS]: kept, [SOURCES]: { ...DEFAULT_SOURCES, css: sources.css ?? {} },
   });
 }
 

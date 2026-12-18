@@ -726,16 +726,20 @@ test('chapter anchor and cross-chapter links navigate within the preview and int
   assert.notEqual(book.url(), address);
   await screenshot(book, 'linked-chapter');
 
+  await revealTitleBar(book);
   await back.click();
   await selected.filter({ hasText: 'Counting and Borrowing' }).waitFor({ state: 'attached' });
   await book.waitForFunction((y) => document.querySelector('iframe.preview')?.contentWindow.scrollY === y, atTheRules);
+  await revealTitleBar(book);
   await back.click();
   await book.waitForFunction(() => document.querySelector('iframe.preview')?.contentWindow.scrollY === 0);
   assert.match(await selected.textContent(), /Counting and Borrowing$/);
   await book.goBack();
   await selected.filter({ hasNotText: 'Counting and Borrowing' }).waitFor({ state: 'attached' });
+  await revealTitleBar(book);
   await forward.click();
   await selected.filter({ hasText: 'Counting and Borrowing' }).waitFor({ state: 'attached' });
+  await revealTitleBar(book);
   await forward.click();
   await forward.click();
   await selected.filter({ hasText: 'What Is a Tally?' }).waitFor({ state: 'attached' });
@@ -768,6 +772,7 @@ test('library search finds matching chapters and highlights matches when opened'
   await search.press('Escape');
   await sidebar.locator('.book-row').first().waitFor();
   await sidebar.getByRole('button', { name: /Sort by date added/ }).waitFor();
+  await revealTitleBar(book);
   await book.getByRole('button', { name: 'Back', exact: true }).click();
   await book.locator('nav.contents button.chapter.selected', { hasText: first }).waitFor({ state: 'attached' });
 });
@@ -1012,6 +1017,62 @@ test('chapter preview adapts to dark color scheme with light text on a dark back
   await book.emulateMedia({ colorScheme: 'light' });
 });
 
+async function revealTitleBar(page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).waitFor({ state: 'attached' });
+  if (!await page.locator('.book-toolbar').count()) return;
+  await page.mouse.move(page.viewportSize().width - 80, 4);
+  await page.waitForFunction(() => document.querySelector('.book-toolbar')?.getBoundingClientRect().top === 0, null, { timeout: 4000 });
+}
+
+test('title bar slides over the reader, waits to hide, and remembers the Reading setting', async () => {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${id}/library.html?book=${crawled}`);
+  const frame = page.locator('iframe.preview');
+  await frame.waitFor();
+  const toolbar = page.locator('.book-toolbar');
+  const hidden = () => page.waitForFunction(() => document.querySelector('.book-toolbar').getBoundingClientRect().bottom <= 0, null, { timeout: 3500 });
+  await page.mouse.move(650, 330);
+  await hidden();
+  const before = await frame.boundingBox();
+  await revealTitleBar(page);
+  assert.deepEqual(await frame.boundingBox(), before);
+  await page.mouse.move(650, 330);
+  await page.waitForTimeout(250);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await hidden();
+  await revealTitleBar(page);
+  await page.getByRole('button', { name: 'Reading Tools' }).click();
+  await page.mouse.move(650, 330);
+  await page.waitForTimeout(1100);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await page.keyboard.press('Escape');
+  const setAutoHide = async (enabled) => {
+    await revealTitleBar(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.locator('dialog.settings-sheet');
+    await settings.getByRole('tab', { name: 'Reading', exact: true }).click();
+    const toggle = settings.getByRole('checkbox', { name: 'Automatically hide the title bar' });
+    assert.equal(await toggle.isChecked(), !enabled);
+    await toggle.setChecked(enabled);
+    await settings.getByRole('button', { name: 'Save', exact: true }).click();
+    await settings.waitFor({ state: 'detached' });
+  };
+  await setAutoHide(false);
+  await page.reload();
+  await frame.waitFor();
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  assert.ok((await frame.boundingBox()).y > before.y);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setAutoHide(true);
+  await page.mouse.move(650, 330);
+  await hidden();
+  await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: 'Reading Tools' }).focus();
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  assert.equal(await page.locator('.book-header').evaluate((el) => getComputedStyle(el).transitionDuration), '0s');
+  await page.close();
+});
+
 async function checkToolbarPopover(button, panel) {
   await panel.waitFor();
   const [popup, trigger] = await Promise.all([panel.boundingBox(), button.boundingBox()]);
@@ -1030,15 +1091,19 @@ test('toolbar popovers follow their buttons without implicit CSS anchors', async
   const tools = page.getByRole('group', { name: 'Reading tools' });
   const menu = page.getByRole('group', { name: 'Voice and speed' });
   const voice = page.getByRole('button', { name: /^Voice and speed/ });
+  await revealTitleBar(page);
   await button('Speak').click();
   for (const toggle of ['Hide sidebar', 'Show sidebar']) {
+    await revealTitleBar(page);
     await button('Reading Tools').click();
     await checkToolbarPopover(button('Reading Tools'), tools);
+    await revealTitleBar(page);
     await voice.click();
     await checkToolbarPopover(voice, menu);
     await button(toggle).click();
     await menu.waitFor({ state: 'hidden' });
   }
+  await revealTitleBar(page);
   await button('Stop speaking').click();
   await page.close();
 });
@@ -1050,6 +1115,7 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   const toolsButton = book.getByRole('button', { name: 'Reading Tools' });
   const frame = book.locator('iframe.preview');
   const before = await frame.boundingBox();
+  await revealTitleBar(book);
   await toolsButton.click();
   const tools = book.getByRole('group', { name: 'Reading tools' });
   await tools.waitFor();
@@ -1071,9 +1137,11 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   await screenshot(book, 'reading-tools');
   await book.keyboard.press('Escape');
   await tools.waitFor({ state: 'hidden' });
+  await revealTitleBar(book);
   await toolsButton.click();
   await preview.locator('h3', { hasText: 'Moving a Tally' }).click();
   await tools.waitFor({ state: 'hidden' });
+  await revealTitleBar(book);
   await toolsButton.click();
   await book.locator('.book-name').click();
   await tools.waitFor({ state: 'hidden' });
@@ -1093,6 +1161,7 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   await preview.locator('h1.title_head').waitFor();
   const kept = await read();
   assert.deepEqual({ page: kept.page, width: kept.width, zoom: kept.zoom }, shown);
+  await revealTitleBar(book);
   await toolsButton.click();
   await tools.waitFor();
   await tools.getByRole('button', { name: 'Zoom out' }).click();
@@ -1100,8 +1169,10 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   assert.equal((await read()).zoom, '1');
   await tools.getByRole('button', { name: 'Done' }).click();
   await tools.waitFor({ state: 'hidden' });
+  await revealTitleBar(book);
   await toolsButton.click();
   await tools.waitFor();
+  await revealTitleBar(book);
   await toolsButton.click();
   await tools.waitFor({ state: 'hidden' });
   await book.evaluate(() => localStorage.removeItem('readingTools'));
@@ -1168,6 +1239,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   const left = (await title.boundingBox()).x;
   const frame = page.locator('iframe.preview');
   const before = await frame.boundingBox();
+  await revealTitleBar(page);
   await speak.click();
   const bar = page.getByRole('group', { name: 'Speech', exact: true });
   const stop = page.getByRole('button', { name: 'Stop speaking' });
@@ -1176,6 +1248,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   assert.deepEqual(await frame.boundingBox(), before);
   const voice = bar.getByRole('button', { name: /^Voice and speed/ });
   const menu = page.getByRole('group', { name: 'Voice and speed' });
+  await revealTitleBar(page);
   await voice.click();
   const choices = menu.locator('.voice-list button');
   assert.equal(await choices.count(), 2);
@@ -1206,6 +1279,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   await target.getByRole('button', { name: 'Read from here' }).click();
   assert.match(await marked(), /^If you need two independent tallies/);
   assert.match((await said()).text, /^If you need two independent tallies/);
+  await revealTitleBar(page);
   await voice.click();
   await menu.getByRole('button', { name: 'Faster' }).click();
   assert.equal((await said()).rate, 1.1);
@@ -1215,6 +1289,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   await menu.locator('.voice-list button').first().filter({ hasText: 'Google US English 1 (Natural)' }).waitFor({ state: 'attached' });
   assert.equal(await menu.getByText(/Chrome natural voices: open any page/).count(), 0);
   await screenshot(page, 'voice-menu');
+  await revealTitleBar(page);
   await voice.click();
   await page.evaluate(() => window.finishSaying());
   assert.equal((await said()).voice, 'Google US English 1 (Natural)');
@@ -1229,6 +1304,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   assert.equal((await said()).text, await marked());
   assert.equal(await marked(), (await preview.locator('h1').last().textContent()).replace(/\s+/g, ' ').trim());
 
+  await revealTitleBar(page);
   await voice.click();
   await menu.getByRole('button', { name: /Daniel/ }).click();
   assert.equal((await said()).voice, 'Daniel');
@@ -1244,6 +1320,7 @@ test('Speak reads chapters sentence-by-sentence with local voices, prioritizes C
   const nextHeading = preview.locator('h1').last();
   await nextHeading.hover();
   assert.equal(await hoverControls.count(), 0);
+  await revealTitleBar(page);
   await speak.click();
   await bar.getByRole('button', { name: 'Pause' }).click();
   await nextHeading.hover();
@@ -1290,6 +1367,7 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   await book.reload();
   await chaptersOf(book).first().waitFor({ state: 'attached' });
   assert.ok(await sidebar.isHidden());
+  await revealTitleBar(book);
   await bar.getByRole('button', { name: 'Show sidebar' }).click();
   await sidebar.locator('.book-row').first().waitFor();
   await sidebar.locator('.brand').getByRole('button', { name: 'Hide sidebar' }).waitFor();
@@ -1700,6 +1778,7 @@ test('clicking outside Settings or per-book dialogs discards unsaved edits while
   const settings = book.locator('dialog.settings-sheet');
   const watching = settings.getByRole('checkbox', { name: 'Check sources for new pages' });
   const sources = async () => {
+    await revealTitleBar(book);
     await settingsButton.click();
     await settings.getByRole('tab', { name: 'Content Updates', exact: true }).click();
     return watching.isChecked();
@@ -1946,6 +2025,7 @@ test('double-clicking a book title in the sidebar or toolbar renames inline (Ent
   await row.locator('.book-title', { hasText: 'Method Syntax, Renamed' }).waitFor();
   const name = book.locator('.book-toolbar .book-name');
   await name.filter({ hasText: 'Method Syntax, Renamed' }).waitFor();
+  await revealTitleBar(book);
   await name.dblclick();
   const barField = book.locator('.book-toolbar').getByRole('textbox', { name: 'Title' });
   await barField.fill('Method Syntax, Renamed Twice');
@@ -2171,6 +2251,7 @@ const titleColored = (page, color) => page.waitForFunction((color) => {
 
 test('site CSS styles all books from that site and per-book Custom CSS overrides it persistently', async () => {
   const book = await openBookWithId(crawled);
+  await revealTitleBar(book);
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
   await settings.getByRole('tab', { name: 'Content Updates', exact: true }).click();
@@ -2210,6 +2291,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   const row = book.locator('#sidebar .book-row.selected');
   await book.locator('#sidebar .book-row.selected[aria-description="4 pages"]').waitFor();
 
+  await revealTitleBar(book);
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
   await settings.getByRole('tab', { name: 'Content Updates', exact: true }).click();
@@ -2347,6 +2429,7 @@ async function addedPlugins(settings, count, shipped = 10) {
 }
 
 async function pluginSettings(book) {
+  await revealTitleBar(book);
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
   await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
@@ -2811,6 +2894,7 @@ test('persists AI/TDM reservation signals from robots.txt and displays them unde
 });
 
 async function keepTo(page, name, kept) {
+  await revealTitleBar(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
   await settings.getByRole('tab', { name: 'Debugging', exact: true }).click();
@@ -2900,6 +2984,7 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
 
     await book.locator('button.tool.marked[aria-label="Settings"]').waitFor();
     assert.match(await settingsButton.getAttribute('title'), new RegExp(`Version ${nextVersion.replaceAll('.', '\\.')} of ReadKnit's plugins is available`));
+    await revealTitleBar(book);
     await settingsButton.click();
     settings = book.locator('dialog.settings-sheet');
     await settings.locator('.plugin-update').getByRole('button', { name: 'Update', exact: true }).click();
@@ -3111,10 +3196,11 @@ async function assistant(profileId) {
 }
 
 async function mcpSettings(page) {
+  await revealTitleBar(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
   await settings.getByRole('tab').first().waitFor();
-  assert.deepEqual(await settings.getByRole('tab').allTextContents(), ['Content Updates', 'MCP', 'Plugins', 'Debugging']);
+  assert.deepEqual(await settings.getByRole('tab').allTextContents(), ['Content Updates', 'Reading', 'MCP', 'Plugins', 'Debugging']);
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
   return {
     settings,
@@ -3276,6 +3362,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
     localStorage.setItem('downloadsAtATime', '2');
   }, bookId);
   const advanced = async (name, accept, asks) => {
+    await revealTitleBar(book);
     await book.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = book.locator('dialog.settings-sheet');
     await settings.getByRole('heading', { name: 'Advanced' }).waitFor();
@@ -3293,6 +3380,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
     }
   };
 
+  await revealTitleBar(book);
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   await book.locator('dialog.settings-sheet .danger-zone').scrollIntoViewIfNeeded();
   await screenshot(book, 'settings-advanced');
@@ -3313,6 +3401,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
   await book.close();
 
   const other = await bookOfPage(`${base}/drawing.html?everything`);
+  await revealTitleBar(other);
   await other.getByRole('button', { name: 'Settings', exact: true }).click();
   let asked = '';
   other.once('dialog', (dialog) => {
@@ -3792,6 +3881,7 @@ test('capture and reading tips stay beside usable controls and stay dismissed', 
   await tour.waitFor();
   await book.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   const tools = book.getByRole('button', { name: 'Reading Tools' });
+  await revealTitleBar(book);
   await tools.getByText('Font & color').waitFor();
   await book.locator('button.chapters-button .guide-label').waitFor();
   await screenshot(book, 'reading-tips');

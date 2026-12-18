@@ -172,6 +172,7 @@ export class BookView {
   }
 
   preferencesChanged() {
+    this.header.classList.toggle('auto-hide', this.preferences().autoHideTitleBar);
     this.refreshHeader();
     const style = this.preview.contentDocument?.getElementById('readknit-custom');
     if (style && this.summary) style.textContent = this.css;
@@ -267,6 +268,8 @@ export class BookView {
     const found = place.found ? markFound(document, place.found) : null;
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
+    // Pointer events in the chapter do not bubble to the surrounding reader.
+    document.addEventListener('pointermove', (event) => this.peekTitleBar(event, frame));
     new frame.contentWindow.ResizeObserver(() => this.refreshProgress()).observe(document.documentElement);
     let keeping;
     frame.contentWindow.addEventListener('scroll', () => {
@@ -365,10 +368,14 @@ export class BookView {
     this.reader = h('div.reader-stage', this.preview, this.readTrack);
     this.buildRail();
     this.applyReading();
-    this.element = h('section.book',
-      h('header.book-header', this.toolbar, this.tools.element, this.speech.menu, this.speech.status, this.tasks, this.statusLines),
+    this.header = h('header.book-header', this.toolbar, this.tools.element, this.speech.menu, this.speech.status, this.tasks, this.statusLines);
+    this.header.classList.toggle('auto-hide', this.preferences().autoHideTitleBar);
+    this.element = h('section.book', this.header,
       h('div.book-body', h('div.preview-area', this.reader)));
     const { signal } = this.listening;
+    this.element.addEventListener('pointermove', (event) => this.peekTitleBar(event));
+    this.element.addEventListener('pointerleave', () => this.header.classList.remove('reveal'));
+    window.addEventListener('blur', () => this.header.classList.remove('reveal'), { signal });
     window.addEventListener('pagehide', () => this.releaseImages(), { signal });
     document.addEventListener('mousedown', (event) => {
       if (!this.contents.contains(event.target) && !menu.element.contains(event.target)) {
@@ -379,11 +386,22 @@ export class BookView {
     this.refreshHeader();
   }
 
+  peekTitleBar(event, frame) {
+    const header = this.header;
+    if (event.buttons || event.pointerType === 'touch' || !header.classList.contains('auto-hide')) return;
+    const height = this.toolbar.offsetHeight;
+    let y = event.clientY;
+    if (y < height && frame) y += frame.getBoundingClientRect().top;
+    // Let users click a notice without sliding it out from under the pointer.
+    if (!frame && y > 6 && event.target.closest('.status-lines')) return;
+    header.classList.toggle('reveal', y < height);
+  }
+
   anchorPopover(button, panel) {
     // A missing implicit CSS anchor puts a top-layer popover at the viewport origin.
     const position = () => {
-      const { right, bottom } = button.getBoundingClientRect();
-      panel.style.top = `${bottom + 12}px`;
+      const { right } = button.getBoundingClientRect();
+      panel.style.top = `${this.element.getBoundingClientRect().top + this.toolbar.offsetHeight + 1}px`;
       panel.style.setProperty('--button-right', `${window.innerWidth - right}px`);
     };
     const resize = new ResizeObserver(position);

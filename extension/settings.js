@@ -3,7 +3,7 @@ import { h, fill, count, sheet } from './dom.js';
 import { ICONS } from './icons.js';
 import {
   describeInterval, forgetBooks, isMuted, nextCheckOf, readPreferences,
-  resetWatching, setBookPreferences, setSourcePreferences, siteCssOf, siteOf, siteOfAddress,
+  resetPreferences, setBookPreferences, saveSettings, siteCssOf, siteOf, siteOfAddress,
 } from './preferences.js';
 import { detailsOf, sourceOf } from './books.js';
 import { engine, request } from './messages.js';
@@ -11,7 +11,7 @@ import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin
 import { PLUGINS_REPOSITORY, providedPlugins } from './plugin-repository.js';
 import { PLUGINS_UPDATE } from './plugin-storage.js';
 
-export const SETTINGS_TITLE = 'Settings: content updates, MCP library sharing, and export plugins';
+export const SETTINGS_TITLE = 'Settings: content updates, reading, MCP library sharing, and export plugins';
 
 let available = null;
 function mark(button) {
@@ -169,7 +169,7 @@ function advanced() {
   };
   const resetSettings = async () => {
     await configureMcp(false);
-    await resetWatching();
+    await resetPreferences();
     await resetPluginOptions();
     localStorage.clear();
   };
@@ -497,7 +497,8 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
   if (available && pane === 'sources') {
     pane = 'plugins';
   }
-  const { sources } = await readPreferences();
+  const { sources, autoHideTitleBar } = await readPreferences();
+  const autoHide = h('input.switch', { type: 'checkbox', checked: autoHideTitleBar });
   const suggestions = h('datalist', { id: 'library-sites' }, sites.map((site) => h('option', { value: site })));
   const message = h('p.error.settings-message', { hidden: true });
   const say = (text) => {
@@ -530,6 +531,14 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
         styles.element,
         advanced(),
         suggestions),
+    },
+    reading: {
+      title: 'Reading',
+      icon: ICONS.text,
+      element: h('section.settings-pane',
+        h('h2', 'Reading'),
+        h('label.toggle', autoHide, 'Automatically hide the title bar'),
+        h('p.meta', 'Move the pointer to the top of the reader to show the title bar. It stays visible on touch-only devices.')),
     },
     mcp: {
       title: 'MCP',
@@ -569,7 +578,7 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       say(error.message);
       return;
     }
-    await setSourcePreferences(next);
+    await saveSettings(next, autoHide.checked);
     done(true);
   };
   fill(actions,
