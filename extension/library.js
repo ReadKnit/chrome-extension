@@ -9,7 +9,7 @@ import { NOT_DOWNLOADED } from './tokenizers.js';
 import { enabledPlugins } from './plugins.js';
 import { countingApproximately } from './plugin-manifest.js';
 import { ICONS as BAR_ICONS, svg as icon, toolButton } from './icons.js';
-import { detailsOf, searchWords, sourceOf } from './books.js';
+import { compareBooks, detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
@@ -37,26 +37,20 @@ const ICONS = {
   picked: svg('<path d="m3.5 8.5 3 3 6-7"/>'),
 };
 
+const NEXT = { off: 'asc', asc: 'desc', desc: 'off' };
 const SORTS = {
-  added: {
-    compare: (a, b) => a.created_at - b.created_at || a.id - b.id,
-    orders: [[true, 'Newest first'], [false, 'Oldest first']],
-  },
-  title: {
-    compare: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }),
-    orders: [[false, 'Title A–Z'], [true, 'Title Z–A']],
-  },
-  pages: {
-    compare: (a, b) => a.section_count - b.section_count,
-    orders: [[true, 'Most pages first'], [false, 'Fewest pages first']],
-  },
-  manual: { orders: [[false, 'Custom order']] },
+  added: { label: 'Date', off: 'off', asc: 'oldest first', desc: 'newest first' },
+  title: { label: 'Title', off: 'off', asc: 'A–Z', desc: 'Z–A' },
 };
 
 function readSort() {
   try {
-    const { key, descending } = JSON.parse(localStorage.getItem(SORT));
-    return Object.hasOwn(SORTS, key) ? { key, descending: Boolean(descending) } : null;
+    const saved = JSON.parse(localStorage.getItem(SORT));
+    if (saved.key === 'manual') return { added: 'off', title: 'off' };
+    if (saved.key === 'added' || saved.key === 'title') {
+      return { added: 'off', title: 'off', [saved.key]: saved.descending ? 'desc' : 'asc' };
+    }
+    if (Object.hasOwn(NEXT, saved.added) && Object.hasOwn(NEXT, saved.title)) return saved;
   } catch {
     return null;
   }
@@ -78,7 +72,7 @@ class LibraryPage {
     this.screen = null;
     this.covers = new Map();
     this.folded = localStorage.getItem(FOLDED) === 'true';
-    this.sort = readSort() ?? { key: 'added', descending: true };
+    this.sort = readSort() ?? { added: 'desc', title: 'off' };
     this.step = history.state?.step ?? 0;
     this.lastStep = history.state ? Number(sessionStorage.getItem(LAST_STEP) ?? this.step) : 0;
     this.query = '';
@@ -667,7 +661,7 @@ class LibraryPage {
       this.dragging = null;
       try {
         this.preferences.books = await saveBookOrder(ids);
-        this.setSort('manual', false);
+        this.setSort({ added: 'off', title: 'off' });
       } catch (error) {
         this.say(error.message);
       }
@@ -676,15 +670,14 @@ class LibraryPage {
   }
 
   groupedBooks() {
-    if (this.sort.key === 'manual') {
+    const { added, title } = this.sort;
+    if (added === 'off' && title === 'off') {
       const rank = ({ id }) => this.preferences.books[id]?.rank ?? Infinity;
       const books = [...this.state.books].sort((a, b) => rank(a) - rank(b));
       this.order = books.map(({ id }) => id);
       return books.map((book) => this.bookRow(book));
     }
-    const { compare } = SORTS[this.sort.key];
-    const sign = this.sort.descending ? -1 : 1;
-    const sorted = [...this.state.books].sort((a, b) => sign * compare(a, b) || b.created_at - a.created_at || b.id - a.id);
+    const sorted = [...this.state.books].sort(compareBooks(added, title));
     const sites = new Map();
     for (const book of sorted) {
       const site = siteOf(book) ?? '';
@@ -714,8 +707,6 @@ class LibraryPage {
     const { books, errorMessage } = this.state;
     this.countLabel.textContent = count(books.length, 'book');
     this.footBar.hidden = !books.length || Boolean(this.query.trim());
-    this.customOrder.hidden = this.sort.key !== 'manual' &&
-      !books.some(({ id }) => Number.isFinite(this.preferences.books[id]?.rank));
     const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
     this.order = [];
     fill(this.bookList, this.query.trim() ? this.searchResults()
@@ -734,38 +725,37 @@ class LibraryPage {
     }
   }
 
-  setSort(key, descending) {
-    this.sort = { key, descending };
+  setSort(sort) {
+    this.sort = sort;
     localStorage.setItem(SORT, JSON.stringify(this.sort));
     this.syncSort();
     this.refreshSidebar();
   }
 
   buildFoot() {
-    const choices = Object.entries(SORTS).flatMap(([key, sort]) =>
-      sort.orders.map(([descending, label]) => ({ key, descending, label })));
-    this.sortMenu = h('select.book-sort', {
-      'aria-label': 'Sort books',
-      onchange: () => {
-        const { key, descending } = choices[this.sortMenu.selectedIndex];
-        this.setSort(key, descending);
-      },
-    }, choices.map(({ label }) => h('option', {}, label)));
-    this.customOrder = this.sortMenu.options[choices.findIndex(({ key }) => key === 'manual')];
+    const buttons = Object.keys(SORTS).map((key) => h('button.foot-button.book-sort', {
+      onclick: () => this.setSort({ ...this.sort, [key]: NEXT[this.sort[key]] }),
+    }));
     this.syncSort = () => {
-      this.sortMenu.selectedIndex = choices.findIndex(({ key, descending }) =>
-        key === this.sort.key && descending === this.sort.descending);
+      Object.entries(SORTS).forEach(([key, labels], index) => {
+        const button = buttons[index];
+        const direction = this.sort[key];
+        const arrow = { off: '↕', asc: '↑', desc: '↓' }[direction];
+        button.textContent = labels.label + ' ' + arrow;
+        const name = 'Sort by ' + (key === 'added' ? 'date added' : 'title') + ', ' + labels[direction];
+        button.setAttribute('aria-label', name);
+        button.setAttribute('aria-pressed', String(direction !== 'off'));
+        button.title = name + '. Click for ' + labels[NEXT[direction]] + '.';
+      });
     };
     this.syncSort();
     fill(this.footBar,
-      this.sortMenu,
-      h('span.spacer'),
       h('button.foot-button', {
         title: 'Select all books for batch export (⌘A / Ctrl+A)',
         'aria-label': 'Select All Books',
         onclick: () => this.pickAll(),
       }, 'Select all'),
-      this.countLabel);
+      this.countLabel, h('span.spacer'), buttons);
   }
 }
 

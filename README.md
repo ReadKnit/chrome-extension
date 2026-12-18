@@ -51,7 +51,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 - **Listen** to a chapter with **Speak**, which uses voices on your device.
 - **Schedule checks** for new pages. Choose which ones to add to your existing book.
 
-Drag a book above or below another to set a custom order. Use the sidebar menu to switch between your order and sorting by date, title or page count.
+Drag a book above or below another to set a custom order. Click **Date** or **Title** at the bottom of the sidebar to cycle through ascending, descending and off. With both active, books are sorted by day added, then by title within each day. Turn both off to return to your custom order.
 
 Use **?** beside the page count or the library search field to replay tips. Click **×** or press Escape to dismiss them.
 
