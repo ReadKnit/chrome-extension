@@ -59,10 +59,59 @@ test('connecting sends only a profile ID and disabling drops pending responses',
   await receive({ ready: true });
   const { profile } = await connecting;
   assert.deepEqual(sent, [{ profile }]);
-  const reading = receive({ id: 1, query: { method: 'list_documents' } });
+  const pending = receive({ id: 1, query: { method: 'list_documents' } });
+  await new Promise(setImmediate);
+  stored.mcpSharing = { selected: true, ids: [], collections: [] };
+  finish(['Private book']);
+  await pending;
+  assert.deepEqual(sent.pop(), { id: 1, error: 'Library sharing changed. Try again.' });
+  const reading = receive({ id: 2, query: { method: 'list_documents' } });
   assert.equal((await configure(false)).enabled, false);
   finish(['Private book']);
   await reading;
   assert.deepEqual(sent, [{ profile }]);
   delete globalThis.chrome;
+});
+
+test('only full collections follow new members, including after a rename', async (t) => {
+  const { selectionFor, mcpAccess } = await import('../extension/mcp-sharing.js');
+  const { renameCollection, removeCollection, saveBookOrder } = await import('../extension/preferences.js');
+  const stored = { bookPreferences: { 1: { collection: 'Essays' }, 2: { collection: 'Essays' } } };
+  globalThis.chrome = { storage: { local: {
+    get: async () => structuredClone(stored),
+    set: async (value) => Object.assign(stored, value),
+  } } };
+  t.after(() => { delete globalThis.chrome; });
+  assert.equal(await mcpAccess(), null);
+  const groups = new Map([['Essays', [{ id: 1 }, { id: 2 }]], ['', [{ id: 4 }]]]);
+  stored.mcpSharing = selectionFor(groups, new Set([1, 4]), new Set());
+  await saveBookOrder([1, 2, 3], [3], 'Essays');
+  assert.deepEqual(await mcpAccess(), [1, 4]);
+  groups.get('Essays').push({ id: 3 });
+  stored.mcpSharing = selectionFor(groups, new Set([1, 2, 3]), new Set());
+  await renameCollection('Essays', 'Reading');
+  await saveBookOrder([1, 2, 3, 4], [4], 'Reading');
+  assert.deepEqual(await mcpAccess(), [1, 2, 3, 4]);
+  await saveBookOrder([1], [1], '');
+  assert.deepEqual(await mcpAccess(), [2, 3, 4]);
+  await removeCollection('Reading', [2, 3, 4]);
+  await saveBookOrder([4], [4], 'Reading');
+  assert.deepEqual(await mcpAccess(), []);
+});
+
+test('private hits do not consume the search limit or expose book contents', () => {
+  const hits = [1, 2, 3, 4].map((document_id) => ({ document_id }));
+  const library = {
+    documents: () => [{ id: 1 }, { id: 2 }],
+    search: (_, limit) => hits.slice(0, limit),
+    section: () => assert.fail('private section read'),
+    outline: () => assert.fail('private outline read'),
+  };
+  const ask = (method, ids = [2, 4]) => readBook(library, { method, query: 'apple', limit: 2, id: 1 }, ids);
+  assert.deepEqual(ask('list_documents'), [{ id: 2 }]);
+  assert.deepEqual(ask('search'), [hits[1], hits[3]]);
+  assert.deepEqual(ask('search', []), []);
+  assert.deepEqual(ask('list_documents', []), []);
+  assert.throws(() => ask('get_document'), /Book not found/);
+  assert.throws(() => ask('read_section'), /Book not found/);
 });

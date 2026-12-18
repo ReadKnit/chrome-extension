@@ -489,7 +489,7 @@ test('MCP setup follows the host platform and keeps browser-only users out of na
     const { settings, share } = await mcpSettings(page);
     if (platform) {
       await settings.getByRole('heading', { name: `Share Library on ${platform}` }).waitFor();
-      await settings.locator('.library-status').filter({ hasText: 'Access is off.' }).waitFor();
+      await settings.getByText('Disabled', { exact: true }).waitFor();
       assert.equal(await share.isEnabled(), true);
     } else {
       await settings.getByText(/supported on macOS and Linux/).waitFor();
@@ -3280,6 +3280,7 @@ async function mcpSettings(page) {
   await settings.getByRole('tab').first().waitFor();
   assert.deepEqual(await settings.getByRole('tab').allTextContents(), ['Content Updates', 'Reading', 'MCP', 'Plugins', 'Debugging']);
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
+  await settings.locator('.settings-pane').waitFor();
   return {
     settings,
     share: settings.getByRole('checkbox', { name: 'Share the library with ReadKnit on this computer' }),
@@ -3306,7 +3307,7 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.equal(await share.isChecked(), false);
   execFileSync(rknitBuilt(), ['share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts')]);
   await share.check();
-  await said.filter({ hasText: 'Read-only access is on.' }).waitFor();
+  await settings.getByText('Enabled', { exact: true }).waitFor();
   const command = await commands.nth(2).textContent();
   assert.match(command, /^rknit mcp --chrome [0-9a-f]{32}$/);
   const mcp = await assistant(command.split(' ').at(-1));
@@ -3350,11 +3351,40 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.equal(outline.sections[0].display_order, 1);
   await context.serviceWorkers()[0].evaluate(() => chrome.offscreen.closeDocument());
   assert.deepEqual(JSON.parse(await mcp.call('list_documents')), visible);
-  ({ settings, share, said } = await mcpSettings(page));
+  const groupIds = [styled.id, drawn.id];
+  await page.evaluate(async (ids) => {
+    const { saveBookOrder } = await import('./preferences.js');
+    await saveBookOrder(ids, ids, 'Research');
+  }, groupIds);
+  ({ settings, share } = await mcpSettings(page));
+  await settings.getByLabel('Selected books').check();
+  const group = settings.getByLabel('Select all Research');
+  await group.check();
+  const selectedIds = async () => JSON.parse(await mcp.call('list_documents')).map(({ id }) => id);
+  assert.deepEqual(await selectedIds(), [drawn.id, styled.id]);
+  const drawingBox = settings.getByLabel('Select A large drawing', { exact: true });
+  await drawingBox.uncheck();
+  assert.equal(await group.evaluate((box) => box.indeterminate), true);
+  assert.deepEqual(await selectedIds(), [styled.id]);
+  assert.deepEqual(JSON.parse(await mcp.call('search', { query: 'drawing lines' })), []);
+  await assert.rejects(mcp.call('get_document', { id: drawn.id }));
+  await assert.rejects(mcp.call('read_section', { id: drawn.id, section: 1 }));
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  ({ settings, share } = await mcpSettings(page));
+  assert.equal(await drawingBox.isChecked(), false);
+  await drawingBox.check();
+  assert.equal(await group.isChecked(), true);
+  await settings.getByLabel('Entire library').check();
+  assert.deepEqual(await selectedIds(), visible.map(({ id }) => id));
   await share.uncheck();
-  await said.filter({ hasText: 'Access is off.' }).waitFor();
+  await settings.getByText('Disabled', { exact: true }).waitFor();
   await assert.rejects(mcp.call('list_documents'));
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.evaluate(async (ids) => {
+    const { removeCollection } = await import('./preferences.js');
+    await removeCollection('Research', ids);
+    await chrome.storage.local.remove('mcpSharing');
+  }, groupIds);
   await page.reload();
   await page.locator('#sidebar .book-row').nth(own.length).waitFor();
   assert.deepEqual((await titles()).sort(), visible.map((book) => book.title).sort());

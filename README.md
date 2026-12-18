@@ -94,11 +94,12 @@ All export plugins run in isolated JavaScript sandboxes without network or Chrom
 
 ## Connect an AI assistant
 
-Books always stay in Chrome. On macOS and Linux, you can let local MCP clients list, search and read all current and future books, including pages saved while signed in. The extension sends only requested results. It never moves books or shares the database file.
+Books always stay in Chrome. On macOS and Linux, you can let local MCP clients list, search and read shared books, including pages saved while signed in. The extension sends only requested results. It never moves books or shares the database file.
 
 1. Open **Settings → MCP**. Install or update [rknit](https://github.com/ReadKnit/rknit) and run the registration command shown for this extension.
-2. Turn on **Allow read-only access**. Copy the displayed `rknit mcp --chrome PROFILE` command into your assistant’s MCP configuration.
-3. Keep Chrome running. To stop new reads, turn the switch off. Previously returned results remain with the client.
+2. Choose **Entire library** to share all current and future books, or **Selected books** to choose from the library. Checking a collection shares all its books, including future additions. Uncheck any book to share only the remaining checked books. Checking the last unchecked book restores automatic sharing for that collection. Top-level books are selected individually.
+3. Enable sharing. Copy the displayed `rknit mcp --chrome PROFILE` command into your assistant’s MCP configuration.
+4. Keep Chrome running. Selection changes apply immediately. To stop new reads, turn the switch off. Previously returned results remain with the client.
 
 If an earlier version moved books to a local SQLite file, they remain there. Stop older MCP servers and replace their file-based configuration to use the browser library.
 

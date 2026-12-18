@@ -69,7 +69,8 @@ export async function saveCollectionOrder(names) {
 
 export async function renameCollection(name, next) {
   if (next.toLowerCase() === TOP_LEVEL.toLowerCase()) throw new Error('Choose a different collection name.');
-  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {} } = await chrome.storage.local.get([BOOKS, COLLECTIONS]);
+  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {}, mcpSharing } =
+    await chrome.storage.local.get([BOOKS, COLLECTIONS, 'mcpSharing']);
   const names = [...Object.keys(collections), ...Object.values(books).map((book) => book.collection)];
   if (names.some((other) => other && other !== name && other.toLowerCase() === next.toLowerCase())) {
     throw new Error('A collection with this name already exists.');
@@ -79,7 +80,11 @@ export async function renameCollection(name, next) {
   }
   const settings = Object.hasOwn(collections, name) ? collections[name] : {};
   delete collections[name];
-  await chrome.storage.local.set({ [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } });
+  const updates = { [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } };
+  if (mcpSharing?.collections.includes(name)) {
+    updates.mcpSharing = { ...mcpSharing, collections: mcpSharing.collections.map((item) => item === name ? next : item) };
+  }
+  await chrome.storage.local.set(updates);
 }
 
 // Older collections may exist only on their member books. Record their names
@@ -98,7 +103,8 @@ async function saveBooks(books, names) {
 }
 
 export async function removeCollection(name, topLevel = []) {
-  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {} } = await chrome.storage.local.get([BOOKS, COLLECTIONS]);
+  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {}, mcpSharing } =
+    await chrome.storage.local.get([BOOKS, COLLECTIONS, 'mcpSharing']);
   topLevel.forEach((id, rank) => {
     const book = books[id] ??= {};
     if (book.collection === name) delete book.collection;
@@ -109,6 +115,9 @@ export async function removeCollection(name, topLevel = []) {
   }
   delete collections[name];
   const updates = { [COLLECTIONS]: collections };
+  if (mcpSharing?.collections.includes(name)) {
+    updates.mcpSharing = { ...mcpSharing, collections: mcpSharing.collections.filter((item) => item !== name) };
+  }
   if (topLevel.length) updates[BOOKS] = books;
   await chrome.storage.local.set(updates);
 }
@@ -166,7 +175,9 @@ export async function resetPreferences() {
 }
 
 export async function forgetBooks() {
-  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  // A recreated database can reuse document IDs.
+  const { [BOOKS]: books = {}, mcpSharing } = await chrome.storage.local.get([BOOKS, 'mcpSharing']);
+  if (mcpSharing) await chrome.storage.local.set({ mcpSharing: { ...mcpSharing, ids: [] } });
   await saveBooks({}, Object.values(books).map((book) => book.collection));
   await chrome.storage.local.remove([BOOKS, WATCHED]);
 }

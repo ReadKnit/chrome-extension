@@ -1,6 +1,6 @@
 import { h, fill, count, sheet } from './dom.js';
 import { readingTips } from './guides.js';
-import { siteHue } from './cover.js';
+import { bookIcon, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
 import { engine, onEngineChange } from './messages.js';
 import { BookView, statusLine } from './book-view.js';
 import { ExportForm, NO_PLUGIN, chooseExport } from './export-form.js';
@@ -9,7 +9,7 @@ import { NOT_DOWNLOADED } from './tokenizers.js';
 import { enabledPlugins } from './plugins.js';
 import { countingApproximately } from './plugin-manifest.js';
 import { ICONS as BAR_ICONS, svg as icon, toolButton } from './icons.js';
-import { compareBooks, detailsOf, searchWords, sourceOf } from './books.js';
+import { detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
@@ -18,7 +18,6 @@ import {
 } from './preferences.js';
 
 const FOLDED = 'libraryFolded';
-const SORT = 'librarySort';
 const LAST_STEP = 'lastStep';
 
 const addressOf = (place) => {
@@ -34,7 +33,6 @@ const addressOf = (place) => {
 
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
-  book: svg('<g stroke="none"><rect x="2" y=".5" width="12" height="15" rx="2" fill="currentColor"/><path d="M4 1v14" stroke="white" opacity=".28"/><path d="M5 1v14" stroke="black" opacity=".28"/><path d="M9 .5h3V7l-1.5-1.3L9 7z" fill="#fff7df"/></g>'),
   exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
   moveSelection: svg('<path d="M2 6V3.5a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V12M1 9h9M7.5 6.5 10 9l-2.5 2.5"/>'),
   deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
@@ -44,7 +42,6 @@ const ICONS = {
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
 };
 
-const NEXT = { off: 'asc', asc: 'desc', desc: 'off' };
 const ARROWS = {
   off: '',
   asc: svg('<path d="M8 14V2m-5 5 5-5 5 5"/>'),
@@ -54,19 +51,6 @@ const SORTS = {
   added: { icon: ICONS.clock, off: 'off', asc: 'oldest first', desc: 'newest first' },
   title: { icon: ICONS.alphabet, off: 'off', asc: 'A–Z', desc: 'Z–A' },
 };
-
-function readSort() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SORT));
-    if (saved.key === 'manual') return { added: 'off', title: 'off' };
-    if (saved.key === 'added' || saved.key === 'title') {
-      return { added: 'off', title: 'off', [saved.key]: saved.descending ? 'desc' : 'asc' };
-    }
-    if (Object.hasOwn(NEXT, saved.added) && Object.hasOwn(NEXT, saved.title)) return saved;
-  } catch {
-    return null;
-  }
-}
 
 const sidebar = document.getElementById('sidebar');
 const view = document.getElementById('view');
@@ -83,7 +67,7 @@ class LibraryPage {
     this.route = null;
     this.screen = null;
     this.folded = localStorage.getItem(FOLDED) === 'true';
-    this.sort = readSort() ?? { added: 'desc', title: 'off' };
+    this.sort = readSort();
     this.step = history.state?.step ?? 0;
     this.lastStep = history.state ? Number(sessionStorage.getItem(LAST_STEP) ?? this.step) : 0;
     this.query = '';
@@ -675,14 +659,6 @@ class LibraryPage {
     const progress = refetch?.finding && !fetch?.cancelling ? 'Finding pages…' : fetch?.progressText;
     const newPages = newPagesOf(book, this.preferences);
     const site = siteOf(book);
-    const icon = h('span.book-icon', { innerHTML: ICONS.book, title: site });
-    if (site) icon.style.setProperty('--site-hue', siteHue(site));
-    const favicon = sourceOf(book)?.favicon;
-    if (typeof favicon === 'string' && favicon.startsWith('data:image/png;base64,')) {
-      const image = h('img', { alt: '', onload: () => icon.replaceChildren(image) });
-      image.draggable = false;
-      image.src = favicon;
-    }
     const row = h('div.book-row', {
       tabIndex: 0,
       title: book.title,
@@ -692,7 +668,7 @@ class LibraryPage {
       onkeydown: (event) => event.target === row && this.rowKey(event, book),
       oncontextmenu: (event) => this.openMenu(event, book),
     },
-    icon,
+    bookIcon(book, site),
     newPages.length && !fetch ? h('button.new-pages', {
       title: `${count(newPages.length, 'new page')} found on ${site} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
       'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
@@ -772,9 +748,7 @@ class LibraryPage {
   }
 
   collections() {
-    const names = this.state.books.map(({ id }) => this.collectionOf(id)).filter(Boolean);
-    const rank = (name) => this.preferences.collections[name]?.rank ?? Infinity;
-    return [...new Set([...Object.keys(this.preferences.collections), ...names])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return collectionNames(this.state.books, this.preferences);
   }
 
   async chooseCollection(ids) {
@@ -913,16 +887,9 @@ class LibraryPage {
   }
 
   bookRows() {
-    const { added, title } = this.sort;
-    const rank = ({ id }) => this.preferences.books[id]?.rank ?? Infinity;
-    const compare = added === 'off' && title === 'off'
-      ? (a, b) => rank(a) - rank(b)
-      : compareBooks(this.sort);
-    const groups = new Map([...this.collections(), ''].map((name) => [name, []]));
-    for (const book of this.state.books) groups.get(this.collectionOf(book.id)).push(book);
+    const groups = groupBooks(this.state.books, this.preferences, this.sort);
     const rows = [];
     for (const [name, books] of groups) {
-      books.sort(compare);
       if (name) {
         const settings = this.preferences.collections[name];
         rows.push(this.collectionHeader(name, books, settings));

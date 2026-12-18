@@ -92,7 +92,7 @@ async function opened() {
 }
 
 const calls = {
-  mcpRead: async (query) => readBook(await opened(), query),
+  mcpRead: async (query, allowed) => readBook(await opened(), query, allowed),
   documents: async () => (await opened()).documents(),
   chapter: async (id, order) => renderChapter(await opened(), id, order),
   outline: async (id) => (await opened()).outline(id),

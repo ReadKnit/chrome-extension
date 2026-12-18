@@ -18,9 +18,9 @@ const commands = {
     await read;
     return store.state();
   },
-  mcpRead: async ({ query }) => {
+  mcpRead: async ({ query, allowed }) => {
     await read;
-    return store.engine.call('mcpRead', [query]);
+    return store.engine.call('mcpRead', [query, allowed]);
   },
   deleteAll: ({ everything }) => store.deleteAll({ everything }),
 

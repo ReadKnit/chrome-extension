@@ -1,3 +1,4 @@
+import { mcpPicker } from './mcp-picker.js';
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
 import { ICONS } from './icons.js';
@@ -226,16 +227,19 @@ async function mcpPane() {
     h('p.meta', {}, 'MCP sharing is supported on macOS and Linux.'));
   const status = h('p.library-status', { role: 'status' });
   const assistant = h('div');
+  const label = h('span', { 'aria-live': 'polite' }, 'Disabled');
+  const scope = h('div');
   const toggle = h('input.switch', {
     type: 'checkbox', 'aria-label': 'Share the library with ReadKnit on this computer',
     onchange: () => refresh(toggle.checked),
   });
   async function refresh(enabled) {
     toggle.disabled = true;
+    scope.inert = true;
     try {
       const state = await configureMcp(enabled);
       toggle.checked = state.enabled;
-      status.textContent = state.enabled ? 'Read-only access is on.' : 'Access is off.';
+      status.hidden = true;
       fill(assistant, state.enabled ? [
         h('p.meta', {}, 'Run this command in your MCP client while Chrome is open.'),
         h('code.command', {}, 'rknit mcp --chrome ' + state.profile),
@@ -243,22 +247,32 @@ async function mcpPane() {
     } catch (error) {
       toggle.checked = false;
       fill(assistant);
+      status.hidden = false;
       status.textContent = 'Could not connect to ReadKnit. ' + error.message;
     } finally {
+      label.textContent = toggle.checked ? 'Enabled' : 'Disabled';
+      scope.inert = false;
       toggle.disabled = false;
     }
   }
-  status.textContent = 'Checking access…';
-  refresh();
+  await refresh();
+  try {
+    const [{ books }, preferences, { mcpSharing = { selected: false, ids: [], collections: [] } }] =
+      await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get('mcpSharing')]);
+    fill(scope, mcpPicker(books, preferences, mcpSharing, toggle));
+  } catch (error) {
+    toggle.disabled = !toggle.checked;
+    fill(scope, h('p.error', 'Could not load sharing settings. ' + error.message));
+  }
   return h('section.settings-pane',
     h('h2', {}, 'MCP'),
     h('h3', {}, 'Share Library on ' + platform),
-    h('p.meta', {}, 'Books stay in Chrome. While enabled, local MCP clients can list, search and read all current and future books, including pages saved while signed in. Changes take effect immediately.'),
+    h('p.meta', {}, 'Books stay in Chrome. Local MCP clients can list, search and read shared books, including pages saved while signed in. Changes take effect immediately.'),
+    h('div.watch-row', h('label.toggle', {}, toggle, label)),
+    scope, status,
     h('p.meta', {}, 'Install or update rknit, then register this extension.'),
     h('code.command', {}, 'cargo install rknit'),
-    h('code.command', {}, 'rknit share --extension ' + chrome.runtime.id),
-    h('div.watch-row', h('label.toggle', {}, toggle, 'Allow read-only access')),
-    status, assistant);
+    h('code.command', {}, 'rknit share --extension ' + chrome.runtime.id), assistant);
 }
 
 const KINDS = { media: 'Media', json: 'JSON data', text: 'Text' };
@@ -543,7 +557,7 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
     mcp: {
       title: 'MCP',
       icon: ICONS.library,
-      element: await mcpPane(),
+      element: h('div'),
     },
     plugins: {
       title: 'Plugins',
@@ -560,6 +574,11 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       type: 'button', role: 'tab', 'aria-selected': String(key === pane), onclick: () => choose(key),
     }, h('span.tool-icon', { innerHTML: icon }), title)));
     content.setAttribute('aria-label', panes[pane].title);
+    if (name === 'mcp' && !panes.mcp.element.childNodes.length) {
+      const slot = panes.mcp.element;
+      fill(slot, h('p.meta', 'Checking access…'));
+      mcpPane().then((panel) => fill(slot, panel)).catch((error) => fill(slot, h('p.error', error.message)));
+    }
     fill(content, panes[pane].element);
     content.scrollTop = 0;
   };
