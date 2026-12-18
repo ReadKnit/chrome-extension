@@ -417,13 +417,12 @@ export class BookView {
       type: 'button', 'aria-label': 'Chapters', title: 'Chapters', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': this.contents.id,
       onclick: () => (this.contents.hidden ? this.openContents() : this.closeContents()),
     }, h('span.tool-icon', { innerHTML: ICONS.chapters }), this.chapterLabel);
-    this.placeLabel = h('span.book-place');
     this.readFill = h('div.read-fill');
     this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'Chapter reading progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
     this.foot = h('nav.chapter-foot', { 'aria-label': 'Chapter navigation' },
       this.readTrack,
       this.previous.button,
-      h('div.foot-middle', h('div.contents-anchor', this.chaptersButton, this.contents), this.placeLabel),
+      h('div.contents-anchor', this.chaptersButton, this.contents),
       this.next.button);
   }
 
@@ -433,7 +432,6 @@ export class BookView {
     const shown = rows[at]?.chapter;
     this.chapterLabel.textContent = shown?.title ?? '';
     this.chaptersButton.title = shown ? `Chapters: ${shown.title}` : 'Chapters';
-    this.placeLabel.textContent = shown ? `${at + 1} of ${rows.length}` : '';
     const beside = [[this.previous, rows[at - 1]?.chapter, 'Previous chapter'], [this.next, rows[at + 1]?.chapter, 'Next chapter']];
     for (const [{ button, label }, chapter, name] of beside) {
       const there = Boolean(shown && chapter);

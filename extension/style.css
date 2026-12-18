@@ -214,7 +214,6 @@ button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(-
 .book-heading { display: flex; align-items: baseline; justify-content: center; min-width: 0; }
 .book-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-weight: 600; font-size: 16px; }
 .book-heading input.rename-field { width: min(420px, 36vw); font-family: var(--serif); font-size: 16px; text-align: center; }
-.book-place { flex: none; color: var(--secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tool-group { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
 button.tool { gap: 6px; min-width: 34px; min-height: 0; height: 30px; padding: 0 10px; border: none; border-radius: 7px; background: none; color: var(--text); }
 button.tool:hover:not(:disabled) { background: var(--hover); }
@@ -241,7 +240,7 @@ button.dismiss:hover:not(:disabled) { background: var(--hover); color: var(--tex
 button.dismiss svg { width: 12px; height: 12px; }
 
 .book-body { flex: 1; display: flex; min-height: 0; position: relative; }
-.contents-anchor { position: relative; width: 340px; min-width: 0; }
+.contents-anchor { grid-column: 2; position: relative; width: 340px; max-width: 100%; }
 nav.contents { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; width: 100%; max-height: min(560px, calc(100vh - 72px)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); overflow: hidden; }
 nav.contents[hidden] { display: none; }
 .contents-title { flex: none; padding: 10px 14px 9px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: 11.5px; font-weight: 600; }
@@ -279,7 +278,6 @@ iframe.preview { flex: 1; border: none; background: var(--background); }
 .chapter-foot > button.after { grid-column: 3; justify-self: end; }
 .chapter-foot > button[hidden] { display: none; }
 .chapter-foot > button > span:not(.tool-icon) { overflow: hidden; text-overflow: ellipsis; }
-.foot-middle { grid-column: 2; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .read-track { position: absolute; top: -1px; left: 0; right: 0; height: 2px; }
 .read-fill { width: 0; height: 100%; background: var(--accent-solid); opacity: 0.7; }
 .context-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: var(--shadow); }

@@ -1193,7 +1193,7 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward'], ['Refetch']]);
 });
 
-test('chapter footer displays active chapter, position, and scroll progress; chapter popover scrolls, navigates, and closes on Escape or outside click', async () => {
+test('chapter footer displays active chapter and scroll progress; chapter popover scrolls, navigates, and closes on Escape or outside click', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
@@ -1209,8 +1209,9 @@ test('chapter footer displays active chapter, position, and scroll progress; cha
   assert.equal(await contents.locator('button.chapter[aria-current="page"]').textContent(), titles[0]);
   const foot = book.locator('.chapter-foot');
   assert.equal((await foot.getByRole('button', { name: 'Chapters', exact: true }).textContent()).trim(), titles[0]);
-  assert.equal(await foot.locator('.book-place').textContent(), '1 of 5');
   const trigger = await button.boundingBox();
+  const bar = await foot.boundingBox();
+  assert.ok(Math.abs(trigger.x + trigger.width / 2 - (bar.x + bar.width / 2)) < 1);
   const popover = await contents.boundingBox();
   assert.equal(trigger.width, 340);
   assert.equal(trigger.x, popover.x);
