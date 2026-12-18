@@ -87,7 +87,7 @@ export class BookView {
     this.place = place ?? {};
     this.request = 0;
     this.imageUrls = [];
-    this.tools = new ReadingTools(() => this.applyReading(), () => this.refreshHeader());
+    this.tools = new ReadingTools(() => this.applyReading());
     this.listening = new AbortController();
     this.speech = new Speech({
       lang: state.books.find((book) => book.id === id)?.lang_code,
@@ -280,6 +280,7 @@ export class BookView {
     });
     let chosen = false;
     document.addEventListener('mousedown', () => {
+      this.tools.element.hidePopover();
       chosen = !document.getSelection().isCollapsed;
       menu.close();
       this.closeContents();
@@ -385,9 +386,9 @@ export class BookView {
       name: 'Settings', icon: ICONS.settings, title: SETTINGS_TITLE, onclick: () => openSettings({ pane: 'sources', sites: sitesOf(this.state.books) }),
     }));
     this.toolsButton = toolButton({
-      name: 'Reading Tools', icon: ICONS.text, title: 'Reading Tools: adjust preview theme, font, width, and text size',
+      name: 'Reading Tools', icon: ICONS.text, title: 'Reading Tools: adjust preview theme, font, width, and text zoom',
       'aria-controls': this.tools.element.id,
-      onclick: () => this.tools.toggle(),
+      popoverTargetElement: this.tools.element,
     });
     this.speakButton = toolButton({
       name: 'Speak', icon: ICONS.speak, title: 'Speak: read this chapter aloud from your current position',
@@ -619,7 +620,6 @@ export class BookView {
     this.nameLabel.title = `${summary.author ? `${summary.title} — ${summary.author}` : summary.title}\nDouble-click to rename`;
     this.backButton.disabled = !this.steps.canGoBack;
     this.forwardButton.disabled = !this.steps.canGoForward;
-    this.toolsButton.setAttribute('aria-pressed', String(this.tools.open));
     this.speakButton.setAttribute('aria-pressed', String(this.speech.open));
   }
 

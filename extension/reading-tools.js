@@ -19,14 +19,14 @@ const THEMES = {
 };
 
 const FONTS = {
-  original: { name: 'Book default', family: null, sample: 'inherit' },
-  sans: { name: 'Sans-serif', family: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif' },
+  original: { name: 'Book default', family: null, sample: 'Book' },
+  sans: { name: 'Sans-serif', sample: 'Sans', family: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif' },
   serif: { name: 'Serif', family: '"Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif' },
-  mono: { name: 'Monospace', family: 'ui-monospace, Menlo, Consolas, monospace' },
+  mono: { name: 'Monospace', sample: 'Mono', family: 'ui-monospace, Menlo, Consolas, monospace' },
 };
 
 const WIDTHS = {
-  narrow: { name: 'Narrow column', css: 'body { max-width: 40em; margin: 0 auto; padding-inline: 5%; }' },
+  narrow: { name: 'Narrow column', sample: 'Narrow', css: 'body { max-width: 40em; margin: 0 auto; padding-inline: 5%; }' },
   wide: { name: 'Full width', css: 'body { max-width: none; }' },
 };
 
@@ -34,35 +34,26 @@ const SIZES = { least: 0.6, most: 2.5, step: 0.1 };
 
 const DEFAULTS = { theme: 'system', font: 'original', width: 'narrow', size: 1 };
 
-const lines = (left, right) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${[3, 6.5, 10, 13.5]
-  .map((y) => `<rect x="${left}" y="${y - 0.75}" width="${right - left}" height="1.5" rx="0.75" fill="currentColor"/>`).join('')}</svg>`;
-
 export class ReadingTools {
-  constructor(changed, toggled) {
+  constructor(changed) {
     this.changed = changed;
-    this.toggled = toggled;
     this.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
     const zoom = localStorage.getItem('previewZoom');
     if (zoom && !localStorage.getItem(KEY)) {
       this.settings.size = Number(zoom);
     }
-    this.open = false;
-    this.element = h('div.reading-tools', { id: 'reading-tools', role: 'group', 'aria-label': 'Reading tools', inert: true });
+    this.element = h('div.reading-tools', { id: 'reading-tools', role: 'group', 'aria-label': 'Reading tools', popover: 'auto' });
     this.refresh();
   }
 
   set(name, value) {
     this.settings[name] = value;
     localStorage.setItem(KEY, JSON.stringify(this.settings));
+    const buttons = () => Array.from(this.element.querySelectorAll('button'));
+    const focused = buttons().indexOf(document.activeElement);
     this.refresh();
+    buttons()[focused]?.focus({ preventScroll: true });
     this.changed();
-  }
-
-  toggle(open = !this.open) {
-    this.open = open;
-    this.element.classList.toggle('open', open);
-    this.element.inert = !open;
-    this.toggled();
   }
 
   get theme() {
@@ -108,15 +99,16 @@ export class ReadingTools {
       Object.entries(options).map(([key, option]) => choice(name, key, option.name, face(option))));
     const sized = (by) => this.set('size', Math.round(Math.min(SIZES.most, Math.max(SIZES.least, size + by)) * 10) / 10);
     fill(this.element,
+      h('div.reading-heading', 'Reading tools',
+        h('button', { type: 'button', onclick: () => this.element.hidePopover() }, 'Done')),
       choices('theme', 'Theme', THEMES, ({ swatch }) => h('span.swatch', { style: { background: swatch } })),
-      choices('font', 'Font', FONTS, ({ family }) => h('span.sample', { style: { fontFamily: family ?? 'inherit' } }, 'Aa')),
-      setting('Width', Object.entries(WIDTHS).map(([key, { name }]) => choice('width', key, name,
-        h('span.tool-icon', { innerHTML: key === 'narrow' ? lines(4, 12) : lines(1, 15) })))),
-      setting('Size',
-        toolButton({ name: 'Smaller text', icon: ICONS.minus, disabled: size <= SIZES.least, onclick: () => sized(-SIZES.step) }),
+      choices('font', 'Font', FONTS, ({ family, sample, name }) => h('span.sample', { style: { fontFamily: family ?? 'inherit' } }, sample ?? name)),
+      choices('width', 'Width', WIDTHS, ({ sample, name }) => sample ?? name),
+      setting('Text zoom',
+        toolButton({ name: 'Zoom out', icon: ICONS.zoomOut, disabled: size <= SIZES.least, onclick: () => sized(-SIZES.step) }),
         h('button.tool.size-value', {
-          type: 'button', title: 'Reset text size to 100%', 'aria-label': `Text size ${Math.round(size * 100)}%, click to reset to 100%`, onclick: () => this.set('size', 1),
+          type: 'button', title: 'Reset text zoom to 100%', 'aria-label': `Text zoom ${Math.round(size * 100)}%, click to reset to 100%`, onclick: () => this.set('size', 1),
         }, `${Math.round(size * 100)}%`),
-        toolButton({ name: 'Larger text', icon: ICONS.plus, disabled: size >= SIZES.most, onclick: () => sized(SIZES.step) })));
+        toolButton({ name: 'Zoom in', icon: ICONS.zoomIn, disabled: size >= SIZES.most, onclick: () => sized(SIZES.step) })));
   }
 }

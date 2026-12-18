@@ -12,6 +12,8 @@ export const ICONS = {
   text: svg('<path d="m1.8 13 3.8-9.5L9.4 13M3.1 9.9h5M10.2 13l2.4-6 2.4 6M11 11.1h3.2"/>'),
   dismiss: svg('<path d="m5 5 6 6M11 5l-6 6"/>'),
   close: svg('<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>'),
+  zoomOut: svg('<circle cx="6.5" cy="6.5" r="5"/><path d="m10.2 10.2 4.3 4.3M4.3 6.5h4.4"/>'),
+  zoomIn: svg('<circle cx="6.5" cy="6.5" r="5"/><path d="m10.2 10.2 4.3 4.3M4.3 6.5h4.4M6.5 4.3v4.4"/>'),
   minus: svg('<path d="M3.5 8h9"/>'),
   plus: svg('<path d="M3.5 8h9M8 3.5v9"/>'),
   speak: svg('<path d="M2.5 6.2h2.3L8.2 3.3v9.4L4.8 9.8H2.5z"/><path d="M10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.4 3.8a6 6 0 0 1 0 8.4"/>'),

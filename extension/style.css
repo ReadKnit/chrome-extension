@@ -328,9 +328,19 @@ button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
   nav.contents::before, button.chapters-button, button.chapter-arrow, button.chapter::before, .contents .rail-title { transition: none !important; }
 }
 
-.reading-tools { display: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 24px; padding: 8px 12px; border-top: 1px solid var(--line); }
-.reading-tools.open { display: flex; }
-.tool-set { display: flex; align-items: center; gap: 8px; }
+.book-header:has(.reading-tools:popover-open) button[aria-controls="reading-tools"] { background: var(--selected); color: var(--on-selected); }
+.reading-tools {
+  position: fixed; inset: auto; top: calc(anchor(bottom) + 12px); right: max(8px, anchor(right)); margin: 0;
+  width: min(274px, 100vw - 16px); max-height: calc(100dvh - 62px); overflow: auto;
+  padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--raised); color: var(--text); box-shadow: var(--shadow);
+}
+.reading-heading { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; }
+.reading-heading button { background: none; border: none; color: var(--accent); padding: 0 6px; }
+.reading-heading button:hover { background: var(--hover); }
+.tool-set { display: grid; gap: 5px; margin-top: 10px; }
+.tool-set .tool-group { background: var(--panel); }
+.tool-set button.tool { flex: 1; }
 .tool-label { color: var(--secondary); font-size: 11.5px; font-weight: 600; }
 
 .preview-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }

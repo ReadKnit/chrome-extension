@@ -1007,30 +1007,40 @@ test('chapter preview adapts to dark color scheme with light text on a dark back
   await book.emulateMedia({ colorScheme: 'light' });
 });
 
-test('Reading Tools open below the toolbar, persist theme/font/width/size across reloads, and toggle closed', async () => {
+test('Reading Tools float below Aa, persist settings across reloads, and dismiss without moving the preview', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   const toolsButton = book.getByRole('button', { name: 'Reading Tools' });
+  const frame = book.locator('iframe.preview');
+  const before = await frame.boundingBox();
   await toolsButton.click();
   const tools = book.getByRole('group', { name: 'Reading tools' });
   await tools.waitFor();
   const [toolsBox, barBox] = await Promise.all([tools.boundingBox(), book.locator('.book-toolbar').boundingBox()]);
   assert.ok(toolsBox.y >= barBox.y + barBox.height, JSON.stringify({ toolsBox, barBox }));
-  assert.deepEqual(await tools.locator('.tool-label').allTextContents(), ['Theme', 'Font', 'Width', 'Size']);
+  assert.deepEqual(await frame.boundingBox(), before);
+  const trigger = await toolsButton.boundingBox();
+  assert.ok(Math.abs(toolsBox.x + toolsBox.width - trigger.x - trigger.width) < 1);
+  assert.ok(toolsBox.width < 300);
+  assert.deepEqual(await tools.locator('.tool-label').allTextContents(), ['Theme', 'Font', 'Width', 'Text zoom']);
   assert.deepEqual(await tools.locator('.tool-set').first().getByRole('button').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label'))),
     ['Light', 'Paper', 'Sepia', 'Dusk', 'Dark', 'Match System']);
   await tools.getByRole('button', { name: 'Sepia' }).click();
   await tools.getByRole('button', { name: 'Serif', exact: true }).click();
   await tools.getByRole('button', { name: 'Narrow column' }).click();
-  await tools.getByRole('button', { name: 'Larger text' }).click();
-  await tools.getByRole('button', { name: 'Larger text' }).click();
-  await tools.getByRole('button', { name: /^Text size 120%/ }).waitFor();
+  await tools.getByRole('button', { name: 'Zoom in' }).click();
+  await tools.getByRole('button', { name: 'Zoom in' }).click();
+  await tools.getByRole('button', { name: /^Text zoom 120%/ }).waitFor();
   await screenshot(book, 'reading-tools');
-  const buttons = tools.locator('button');
-  assert.ok(await buttons.evaluateAll((all) => all.every((button) => button.parentElement.matches('.tool-group'))));
-  const sizes = await tools.locator('button:not(.size-value)').evaluateAll((all) => all.map((button) => `${button.offsetWidth}×${button.offsetHeight}`));
-  assert.equal(new Set(sizes).size, 1, sizes.join(', '));
+  await book.keyboard.press('Escape');
+  await tools.waitFor({ state: 'hidden' });
+  await toolsButton.click();
+  await preview.locator('h3', { hasText: 'Moving a Tally' }).click();
+  await tools.waitFor({ state: 'hidden' });
+  await toolsButton.click();
+  await book.locator('.book-name').click();
+  await tools.waitFor({ state: 'hidden' });
   const read = () => preview.locator('body').evaluate((body) => ({
     page: getComputedStyle(body.parentElement).backgroundColor,
     font: getComputedStyle(body).fontFamily,
@@ -1049,10 +1059,15 @@ test('Reading Tools open below the toolbar, persist theme/font/width/size across
   assert.deepEqual({ page: kept.page, width: kept.width, zoom: kept.zoom }, shown);
   await toolsButton.click();
   await tools.waitFor();
-  assert.equal(await toolsButton.getAttribute('aria-pressed'), 'true');
+  await tools.getByRole('button', { name: 'Zoom out' }).click();
+  await tools.getByRole('button', { name: /^Text zoom 110%/ }).click();
+  assert.equal((await read()).zoom, '1');
+  await tools.getByRole('button', { name: 'Done' }).click();
+  await tools.waitFor({ state: 'hidden' });
+  await toolsButton.click();
+  await tools.waitFor();
   await toolsButton.click();
   await tools.waitFor({ state: 'hidden' });
-  assert.equal(await toolsButton.getAttribute('aria-pressed'), 'false');
   await book.evaluate(() => localStorage.removeItem('readingTools'));
 });
 
@@ -3700,7 +3715,7 @@ test('capture and reading tips stay beside usable controls and stay dismissed', 
   await screenshot(book, 'reading-tips-narrow');
   await book.setViewportSize({ width: 1280, height: 800 });
   await tools.click();
-  assert.equal(await tools.getAttribute('aria-pressed'), 'true');
+  await book.getByRole('group', { name: 'Reading tools' }).waitFor();
   await tools.click();
   await tour.getByRole('button', { name: 'Hide tips' }).click();
   assert.equal(await book.locator('.guide-label').count(), 0);
