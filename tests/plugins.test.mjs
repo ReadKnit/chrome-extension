@@ -5,13 +5,16 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { initSync, Library, checkPluginMetadata, readPages } from '../extension/engine/generated/rknit_wasm.js';
 import { exportFolder } from '../extension/exports.js';
-import { checkManifest, optionsOf } from '../extension/plugin-manifest.js';
+import { checkManifest as validateManifest, optionsOf } from '../extension/plugin-manifest.js';
 
 initSync({ module: readFileSync(new URL('../extension/engine/generated/rknit_wasm_bg.wasm', import.meta.url)) });
 
 const fixtures = new URL('../../rknit/fixtures/', import.meta.url);
 const plugins = new URL('../extension/plugins/', import.meta.url);
-const FORMATS = JSON.parse(readFileSync(new URL('index.json', plugins), 'utf8')).plugins;
+const index = JSON.parse(readFileSync(new URL('index.json', plugins), 'utf8'));
+const FORMATS = index.plugins;
+const extensionVersion = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8')).version;
+const checkManifest = (manifest) => validateManifest(manifest, extensionVersion);
 
 const HANDBOOK = 'https://handbook.example/book/';
 const CHAPTERS = [
@@ -238,7 +241,12 @@ for (const format of FORMATS) {
     const library = Library.inMemory();
     const script = readFileSync(new URL(`${format}.js`, plugins), 'utf8');
     assert.equal(checkPluginMetadata(loaded(script).metadata).id, format);
-    assert.notEqual(checkManifest(loaded(script).chrome).group, null, 'manifest declares an export group');
+    const manifest = checkManifest(loaded(script).chrome);
+    if (index['min-extension-version'] !== undefined) {
+      assert.ok(manifest['min-extension-version']);
+      validateManifest(manifest, index['min-extension-version']);
+    }
+    assert.notEqual(manifest.group, null, 'manifest declares an export group');
     for (const [name, id] of Object.entries(documentsIn(library)).filter(([, id]) => writtenInNode(library, format, id))) {
       for (const [asked, extension] of Object.entries({ '': settingsGive(), ...ASKED[format] })) {
         const what = [name, asked].filter(Boolean).join(', ');
@@ -261,6 +269,13 @@ test('multi-format exports bundle into group folders and use -all-formats.zip wh
     }));
     assertKept(`together: ${formats.join(', ')}`, library.exportPlugins(id, exporting, formats.length === FORMATS.length));
   }
+});
+
+test('individual plugins can require a minimum extension version', () => {
+  const manifest = { 'min-extension-version': '1.10.0' };
+  assert.throws(() => validateManifest(manifest, '1.9.9'), /requires ReadKnit 1\.10\.0/);
+  assert.throws(() => checkManifest({ 'min-extension-version': null }), /Invalid min-extension-version/);
+  assert.equal(validateManifest(manifest, '1.10.0')['min-extension-version'], '1.10.0');
 });
 
 test('plugin manifest validates schemas, applies option defaults, enforces bounds, and rejects unknown fields or groups', () => {

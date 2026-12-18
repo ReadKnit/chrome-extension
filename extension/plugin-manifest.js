@@ -1,3 +1,4 @@
+import { requiresNewerExtension } from './plugin-version.js';
 import { EXPORT_GROUPS } from './exports.js';
 
 const NAME = /^[a-z][a-z0-9_]*$/;
@@ -131,8 +132,13 @@ function checkField(field, names) {
   }
 }
 
-export function checkManifest(given) {
-  const { group = null, action = null, options = [] } = only(given ?? {}, ['group', 'action', 'options'], 'The plugin\'s chrome manifest');
+export function checkManifest(given, extensionVersion) {
+  const manifest = only(given ?? {}, ['group', 'action', 'options', 'min-extension-version'], "The plugin's chrome manifest");
+  const { group = null, action = null, options = [] } = manifest;
+  const minimum = manifest['min-extension-version'];
+  if (requiresNewerExtension(minimum, extensionVersion)) {
+    throw new Error(`This plugin requires ReadKnit ${minimum} or later`);
+  }
   if (group !== null && !EXPORT_GROUPS.some((each) => each.id === group)) {
     throw new Error(`The plugin's group must be one of ${EXPORT_GROUPS.map((each) => each.id).join(', ')}`);
   }
@@ -151,7 +157,7 @@ export function checkManifest(given) {
     }
     each.fields.forEach((field) => checkField(field, names));
   }
-  return { group, action, options };
+  return { ...manifest, group, action, options };
 }
 
 export const fieldsOf = (manifest) => manifest.options.flatMap((group) => group.fields);

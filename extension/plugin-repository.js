@@ -1,3 +1,5 @@
+import { VERSION, later, requiresNewerExtension } from './plugin-version.js';
+
 export const REPOSITORY = {
   head: 'https://api.github.com/repos/ReadKnit/js-plugins/commits/main',
   files: 'https://raw.githubusercontent.com/ReadKnit/js-plugins',
@@ -14,14 +16,6 @@ const CURRENT = 'current';
 const INDEX = 'index.json';
 
 const NAME = /^[a-z][a-z0-9-]*$/;
-
-const VERSION = /^\d+\.\d+\.\d+$/;
-
-function later(one, other) {
-  const [a, b] = [one, other].map((version) => version.split('.').map(Number));
-  const at = a.findIndex((number, place) => number !== b[place]);
-  return at !== -1 && a[at] > b[at];
-}
 
 function indexOf(text) {
   const index = JSON.parse(text);
@@ -133,6 +127,9 @@ export async function checkPlugins(repository = REPOSITORY) {
     throw new Error(`${repository.head} did not return a valid commit hash`);
   }
   const index = indexOf(await textAt(`${repository.files}/${revision}/${INDEX}`));
+  if (requiresNewerExtension(index['min-extension-version'])) {
+    return null;
+  }
   const { version } = await providedPlugins();
   if (!later(index.version, version)) {
     return null;
@@ -150,6 +147,9 @@ export async function updatePlugins(readPlugin, revision, repository = REPOSITOR
     return texts.get(path);
   };
   const index = indexOf(await download(INDEX));
+  if (requiresNewerExtension(index['min-extension-version'])) {
+    throw new Error(`This plugin update requires ReadKnit ${index['min-extension-version']} or later`);
+  }
   const { plugins, library } = await scriptsOf(index, download);
   for (const { id, source } of plugins) {
     let metadata;
