@@ -57,6 +57,6 @@ export function readingTips(screen, row, replay = false) {
       [screen.refetchButton, 'Refetch'], [screen.speakButton, 'Listen'],
       [screen.toolsButton, 'Font & color'], [screen.settingsButton, 'Settings'],
     ]) button.append(h('span.guide-label', {}, label));
-    screen.chapterLabel.before(h('span.guide-label', {}, 'Chapters'));
+    screen.chaptersButton.append(h('span.guide-label', {}, 'Chapters'));
   }
 }

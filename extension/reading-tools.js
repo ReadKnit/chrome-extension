@@ -65,12 +65,16 @@ export class ReadingTools {
     this.toggled();
   }
 
+  get theme() {
+    return THEMES[this.settings.theme] ?? THEMES.system;
+  }
+
   get colorScheme() {
-    return THEMES[this.settings.theme]?.scheme ?? 'light dark';
+    return this.theme.scheme;
   }
 
   get css() {
-    const theme = THEMES[this.settings.theme] ?? THEMES.system;
+    const theme = this.theme;
     const font = FONTS[this.settings.font] ?? FONTS.original;
     const rules = [`html { color-scheme: ${this.colorScheme}; zoom: ${this.settings.size}; }`];
     if (theme.page) {

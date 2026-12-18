@@ -1193,31 +1193,42 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward'], ['Refetch']]);
 });
 
-test('chapter footer displays active chapter and scroll progress; chapter popover scrolls, navigates, and closes on Escape or outside click', async () => {
+test('chapter rail previews and unfolds titles, navigates and closes while the footer tracks scroll progress', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   const button = book.getByRole('button', { name: 'Chapters', exact: true });
   const contents = book.getByRole('navigation', { name: 'Chapters', exact: true });
-  assert.ok(await contents.isHidden());
-  await button.click();
-  await contents.waitFor();
-  assert.equal(await button.getAttribute('aria-expanded'), 'true');
   const rows = chaptersOf(book);
   const titles = await rows.allTextContents();
   assert.equal(titles.length, 5);
-  assert.equal(await contents.locator('button.chapter[aria-current="page"]').textContent(), titles[0]);
+  assert.equal(await rows.first().getAttribute('aria-current'), 'page');
   const foot = book.locator('.chapter-foot');
-  assert.equal((await foot.getByRole('button', { name: 'Chapters', exact: true }).textContent()).trim(), titles[0]);
-  const trigger = await button.boundingBox();
-  const bar = await foot.boundingBox();
-  assert.ok(Math.abs(trigger.x + trigger.width / 2 - (bar.x + bar.width / 2)) < 1);
-  const popover = await contents.boundingBox();
-  assert.equal(trigger.width, 340);
-  assert.equal(trigger.x, popover.x);
-  assert.equal(trigger.width, popover.width);
+  assert.equal(await foot.locator('.chapters-button').count(), 0);
+  const hint = contents.locator('.chapter-hint');
+  await rows.nth(2).hover();
+  await hint.waitFor();
+  assert.equal(await hint.textContent(), titles[2]);
+  await book.waitForFunction(() => getComputedStyle(document.querySelectorAll('button.chapter')[2], '::before').width === '48px');
+  const marks = await rows.evaluateAll((all) => all.map((row) => {
+    const style = getComputedStyle(row, '::before');
+    return { width: parseFloat(style.width), opacity: style.opacity };
+  }));
+  assert.equal(marks[0].opacity, '1');
+  assert.ok(marks[0].width < marks[1].width && marks[1].width < marks[2].width);
+  const before = await rows.nth(2).boundingBox();
+  await button.click();
+  await hint.waitFor({ state: 'hidden' });
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  await book.waitForFunction(() => getComputedStyle(document.querySelector('.chapter .rail-title')).opacity === '1');
+  const after = await rows.nth(2).boundingBox();
+  assert.equal(after.y, before.y);
+  assert.ok(after.width > before.width);
   await screenshot(book, 'chapters');
-  await book.setViewportSize({ width: 1280, height: 190 });
+  await book.setViewportSize({ width: 680, height: 210 });
+  await book.keyboard.press('End');
+  await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop > 0);
+  assert.ok(await rows.last().evaluate((row) => row.matches(':focus')));
   assert.ok(await rows.evaluateAll((all) => all.every((row) => row.scrollHeight <= row.clientHeight)));
   await book.setViewportSize({ width: 1280, height: 800 });
   assert.equal(await foot.getByRole('progressbar').getAttribute('aria-valuenow'), '0');
@@ -1226,13 +1237,13 @@ test('chapter footer displays active chapter and scroll progress; chapter popove
   await preview.locator('body').evaluate(() => scrollTo(0, 0));
   await rows.nth(2).click();
   await preview.locator('h1.title_head', { hasText: titles[2] }).waitFor();
-  await contents.waitFor({ state: 'hidden' });
-  assert.equal(await rows.nth(2).getAttribute('aria-current'), 'page');
   assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(await rows.nth(2).getAttribute('aria-current'), 'page');
   await button.click();
-  await contents.waitFor();
+  await book.keyboard.press('ArrowDown');
+  assert.ok(await rows.nth(3).evaluate((row) => row.matches(':focus')));
   await book.keyboard.press('Escape');
-  await contents.waitFor({ state: 'hidden' });
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
   const appearance = (button) => button.evaluate((element) => {
     const { backgroundColor, borderWidth, color, opacity } = getComputedStyle(element);
     return { backgroundColor, borderWidth, color, opacity };
@@ -1253,9 +1264,13 @@ test('chapter footer displays active chapter and scroll progress; chapter popove
     assert.ok(Number(pressed.opacity) < Number(hover.opacity));
   }
   await button.click();
-  await contents.waitFor();
   await preview.locator('p').first().click();
-  await contents.waitFor({ state: 'hidden' });
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  await book.emulateMedia({ reducedMotion: 'reduce' });
+  await rows.first().click();
+  await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
+  assert.equal(await rows.first().getAttribute('aria-current'), 'page');
+  assert.equal(await rows.first().evaluate((row) => getComputedStyle(row, '::before').transitionDuration), '0s');
 });
 
 async function downloadsSince(book, started, named) {

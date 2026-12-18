@@ -185,7 +185,7 @@ export class BookView {
       this.scrollTo(this.place, this.preview.contentDocument.querySelector('mark.readknit-found'));
     } else {
       this.selected = chapter;
-      this.refreshChapters();
+      this.refreshPlace();
       this.showChapter(this.place);
     }
     this.refreshHeader();
@@ -324,6 +324,8 @@ export class BookView {
   }
 
   applyReading() {
+    this.reader.style.backgroundColor = this.tools.theme.page ?? 'var(--background)';
+    this.contents.style.color = this.tools.theme.text ?? 'var(--text)';
     this.preview.style.colorScheme = this.tools.colorScheme;
     const style = this.preview.contentDocument?.getElementById('readknit-reading');
     if (style) {
@@ -353,21 +355,20 @@ export class BookView {
 
   build() {
     this.statusLines = h('div.status-lines', { role: 'status' });
-    this.chapterRows = h('div.chapter-rows');
-    this.contents = h('nav.contents', { id: `contents-${this.id}`, 'aria-label': 'Chapters', hidden: true },
-      h('div.contents-title', {}, 'Chapters'),
-      this.chapterRows);
+    this.buildRail();
     this.buildToolbar();
     this.buildFoot();
     // Create the browsing context only once, when the chapter HTML is ready.
     this.preview = h('div', { style: { flex: '1' } });
+    this.reader = h('div.reader-stage', this.contents, this.preview);
+    this.applyReading();
     this.element = h('section.book',
       h('header.book-header', this.toolbar, this.tools.element, this.tasks, this.statusLines),
-      h('div.book-body', h('div.preview-area', this.preview, this.speech.element, this.foot)));
+      h('div.book-body', h('div.preview-area', this.reader, this.speech.element, this.foot)));
     const { signal } = this.listening;
     window.addEventListener('pagehide', () => this.releaseImages(), { signal });
     document.addEventListener('mousedown', (event) => {
-      if (!this.contents.contains(event.target) && !this.chaptersButton.contains(event.target) && !menu.element.contains(event.target)) {
+      if (!this.contents.contains(event.target) && !menu.element.contains(event.target)) {
         this.closeContents();
       }
     }, { signal });
@@ -412,26 +413,30 @@ export class BookView {
     };
     this.previous = to(ICONS.back, true);
     this.next = to(ICONS.forward, false);
-    this.chapterLabel = h('span.chapter-label');
-    this.chaptersButton = h('button.tool.chapters-button', {
-      type: 'button', 'aria-label': 'Chapters', title: 'Chapters', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': this.contents.id,
-      onclick: () => (this.contents.hidden ? this.openContents() : this.closeContents()),
-    }, h('span.tool-icon', { innerHTML: ICONS.chapters }), this.chapterLabel);
     this.readFill = h('div.read-fill');
     this.readTrack = h('div.read-track', { role: 'progressbar', 'aria-label': 'Chapter reading progress', 'aria-valuemin': '0', 'aria-valuemax': '100' }, this.readFill);
     this.foot = h('nav.chapter-foot', { 'aria-label': 'Chapter navigation' },
       this.readTrack,
       this.previous.button,
-      h('div.contents-anchor', this.chaptersButton, this.contents),
       this.next.button);
   }
 
-  refreshPlace() {
-    const rows = this.flatChapters();
+  refreshPlace(rows = this.flatChapters()) {
     const at = rows.findIndex(({ chapter }) => chapter.display_order === this.selected);
     const shown = rows[at]?.chapter;
-    this.chapterLabel.textContent = shown?.title ?? '';
-    this.chaptersButton.title = shown ? `Chapters: ${shown.title}` : 'Chapters';
+    const previous = this.chapterRows.querySelector('.selected');
+    const current = this.chapterRows.children[at];
+    if (previous) {
+      previous.classList.remove('selected');
+      previous.removeAttribute('aria-current');
+      previous.tabIndex = -1;
+    }
+    if (current) {
+      current.classList.add('selected');
+      current.setAttribute('aria-current', 'page');
+      current.tabIndex = 0;
+      this.centerChapter();
+    }
     const beside = [[this.previous, rows[at - 1]?.chapter, 'Previous chapter'], [this.next, rows[at + 1]?.chapter, 'Next chapter']];
     for (const [{ button, label }, chapter, name] of beside) {
       const there = Boolean(shown && chapter);
@@ -442,18 +447,62 @@ export class BookView {
     }
   }
 
-  openContents() {
-    this.contents.hidden = false;
-    this.chaptersButton.setAttribute('aria-expanded', 'true');
-    const selected = this.chapterRows.querySelector('button.chapter.selected') ?? this.chapterRows.querySelector('button.chapter');
-    selected?.scrollIntoView({ block: 'center' });
-    selected?.focus();
+  buildRail() {
+    this.chapterRows = h('div.chapter-rows', { id: `chapters-${this.id}` });
+    this.chaptersButton = h('button.chapters-button', {
+      type: 'button', 'aria-label': 'Chapters', 'aria-expanded': 'false', 'aria-controls': this.chapterRows.id,
+      onclick: () => {
+        if (this.contents.classList.contains('expanded')) return this.closeContents();
+        this.chapterHint.hidden = true;
+        this.contents.classList.add('expanded');
+        this.chaptersButton.setAttribute('aria-expanded', 'true');
+        this.chapterRows.querySelector('.selected')?.focus({ preventScroll: true });
+        this.centerChapter();
+      },
+    }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Chapters'));
+    this.chapterHint = h('div.chapter-hint', { hidden: true, 'aria-hidden': 'true' });
+    this.contents = h('nav.contents', { 'aria-label': 'Chapters', hidden: true },
+      this.chaptersButton, this.chapterRows, this.chapterHint);
+    const resize = new ResizeObserver(() => this.centerChapter());
+    resize.observe(this.contents);
+    this.listening.signal.addEventListener('abort', () => resize.disconnect());
+    this.chapterRows.onkeydown = (event) => {
+      if (event.altKey || event.metaKey || event.ctrlKey) return;
+      const rows = this.chapterRows.children;
+      const next = {
+        ArrowUp: event.target.previousElementSibling, ArrowDown: event.target.nextElementSibling,
+        Home: rows[0], End: rows[rows.length - 1],
+      }[event.key];
+      if (next instanceof HTMLButtonElement) {
+        event.preventDefault();
+        next.focus();
+      }
+    };
+    this.chapterRows.onpointerleave = this.chapterRows.onfocusout = () => { this.chapterHint.hidden = true; };
+    this.chapterRows.onscroll = () => this.showChapterHint(this.chapterRows.querySelector(':hover.chapter, .chapter:focus-visible'));
+  }
+
+  showChapterHint(row) {
+    this.chapterHint.hidden = !row || this.contents.classList.contains('expanded');
+    if (this.chapterHint.hidden) return;
+    this.chapterHint.textContent = row.textContent;
+    const bounds = row.getBoundingClientRect();
+    const edge = this.chapterHint.offsetHeight / 2 + 4;
+    const center = Math.max(edge, Math.min(bounds.top + bounds.height / 2, window.innerHeight - edge));
+    this.chapterHint.style.top = `${center - this.contents.getBoundingClientRect().top}px`;
+  }
+
+  centerChapter() {
+    const selected = this.chapterRows.querySelector('.selected');
+    if (selected) this.chapterRows.scrollTop = selected.offsetTop + (selected.offsetHeight - this.chapterRows.clientHeight) / 2;
   }
 
   closeContents() {
-    if (!this.contents.hidden) {
-      this.contents.hidden = true;
+    this.chapterHint.hidden = true;
+    if (this.contents.classList.contains('expanded')) {
+      this.contents.classList.remove('expanded');
       this.chaptersButton.setAttribute('aria-expanded', 'false');
+      if (this.contents.contains(document.activeElement)) this.chaptersButton.focus({ preventScroll: true });
     }
   }
 
@@ -549,25 +598,27 @@ export class BookView {
   }
 
   refreshChapters() {
-    this.refreshPlace();
     const rows = this.flatChapters();
-    fill(this.chapterRows, rows.length
-      ? rows.map(({ chapter, depth }) => {
-        const failure = this.failureOf(chapter);
-        const selected = chapter.display_order === this.selected;
-        return h('button.chapter', {
-          type: 'button',
-          className: `chapter${selected ? ' selected' : ''}${failure?.pending ? ' pending' : failure ? ' failed' : ''}`,
-          'aria-current': selected ? 'page' : null,
-          style: { paddingLeft: `${depth * 16 + 12}px` },
-          title: failure?.pending ? `Not downloaded yet\n${chapter.source_url}`
-            : failure ? `Failed to download: ${failure.reason}\n${chapter.source_url}` : chapter.source_url,
-          onclick: () => this.select(chapter.display_order),
-          oncontextmenu: (event) => this.chapterMenu(event, chapter),
-        }, failure?.pending ? h('span.pending-mark', { 'aria-label': 'Not downloaded yet' }, '…')
-          : failure ? h('span.failed-mark', { 'aria-label': 'Failed to download' }, '⚠') : null, chapter.title);
-      })
-      : h('p.hint', {}, 'No chapters'));
+    this.contents.hidden = !rows.length;
+    this.chapterHint.hidden = true;
+    fill(this.chapterRows, rows.map(({ chapter, depth }, index) => {
+      const failure = this.failureOf(chapter);
+      return h('button.chapter', {
+        type: 'button',
+        className: `chapter${failure?.pending ? ' pending' : failure ? ' failed' : ''}`,
+        tabIndex: -1,
+        style: { transitionDelay: `${Math.min(index, 12) * 10}ms` },
+        onpointerenter: (event) => this.showChapterHint(event.currentTarget),
+        onfocus: (event) => this.showChapterHint(event.currentTarget),
+        title: failure?.pending ? `Not downloaded yet\n${chapter.source_url}`
+          : failure ? `Failed to download: ${failure.reason}\n${chapter.source_url}` : null,
+        onclick: () => this.select(chapter.display_order),
+        oncontextmenu: (event) => this.chapterMenu(event, chapter),
+      }, h('span.rail-title', { style: { paddingLeft: `${Math.min(depth, 5) * 12}px` } },
+        failure?.pending ? h('span.pending-mark', { 'aria-label': 'Not downloaded yet' }, '…')
+        : failure ? h('span.failed-mark', { 'aria-label': 'Failed to download' }, '⚠') : null, chapter.title));
+    }));
+    this.refreshPlace(rows);
   }
 
   chapterMenu(event, chapter) {
