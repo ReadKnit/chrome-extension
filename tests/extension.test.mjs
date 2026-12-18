@@ -3314,7 +3314,7 @@ test('custom book order and collections survive changes to sort and reloads', as
   await chooseOnly(sheet, 'EPUB (.epub)');
   const { items } = await exportedFrom(sheet, /Saved to Downloads: .*\.zip/);
   assert.equal(unzipped(readFileSync(items[0].filename)).size, 2);
-  await action(heading, 'Move Books to Top Level');
+  await action(heading, 'Ungroup Books');
   await heading.waitFor({ state: 'detached' });
   await row(first).waitFor();
   await row(second).waitFor();
@@ -3330,12 +3330,87 @@ test('custom book order and collections survive changes to sort and reloads', as
       prompt = dialog.message();
       return accept ? dialog.accept() : dialog.dismiss();
     });
-    await action(temporary, 'Delete Collection and Books…');
+    await action(temporary, 'Delete Books…');
     assert.match(prompt, /Temporary.*1 book/);
   }
   await temporary.waitFor({ state: 'detached' });
   await row(second).waitFor({ state: 'detached' });
   assert.ok(await row(first).isVisible());
+});
+
+test('move selected books together through the footer or by dragging any selected row', async () => {
+  const ids = [];
+  for (const path of ['reader.html', 'news.html', 'ch04-03-windows.html']) {
+    const book = await bookOfPage(`${base}/book/${path}?move-test`);
+    ids.push(await book.locator('.book-row.selected').getAttribute('data-book'));
+    await book.close();
+  }
+  const page = await libraryPage();
+  await page.reload();
+  const rows = page.locator('.book-row');
+  const row = (id) => page.locator(`.book-row[data-book="${id}"]`);
+  await row(ids[2]).waitFor();
+  for (const sort of ['date added', 'title']) {
+    const button = page.getByRole('button', { name: new RegExp('Sort by ' + sort) });
+    if (await button.getAttribute('aria-pressed') === 'true') await button.click();
+    if (await button.getAttribute('aria-pressed') === 'true') await button.click();
+  }
+  const [first, middle, last] = await rows.evaluateAll((all, keys) =>
+    all.map((el) => el.dataset.book).filter((id) => keys.includes(id)), ids);
+  const move = page.getByRole('button', { name: 'Move selected books to…' });
+  const submit = page.getByRole('button', { name: 'Move', exact: true });
+  const collection = page.locator('.collection[title="Together"]');
+  const members = page.locator('.book-row.in-collection');
+  const order = () => members.evaluateAll((all) => all.map((el) => el.dataset.book));
+  assert.ok(await move.isHidden());
+  for (const id of [last, first]) {
+    await row(id).hover();
+    await row(id).getByRole('checkbox').click();
+  }
+  assert.equal(await move.getAttribute('title'), 'Move 2 selected books to…');
+  await move.click();
+  await page.getByLabel('Collection name').fill('Together');
+  await submit.click();
+  await collection.waitFor();
+  assert.deepEqual(await order(), [first, last]);
+  assert.equal(await page.locator('.book-row.picked').count(), 2);
+
+  // An unselected book moves alone even with an active selection.
+  await row(middle).dragTo(collection);
+  await collection.locator('.collection-count', { hasText: '3' }).waitFor();
+  assert.deepEqual(await order(), [first, last, middle]);
+  await row(last).dragTo(row(middle), { targetPosition: { x: 40, y: 24 } });
+  await page.locator(`.collection + .book-row[data-book="${middle}"]`).waitFor();
+  assert.deepEqual(await order(), [middle, first, last]);
+  await move.click();
+  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Uncollected' });
+  await submit.click();
+  await collection.locator('.collection-count', { hasText: '1' }).waitFor();
+  await row(last).dragTo(collection);
+  await collection.locator('.collection-count', { hasText: '3' }).waitFor();
+  assert.deepEqual(await order(), [middle, first, last]);
+  // A row action still applies to one book. The footer can then merge a mixed selection.
+  await row(last).hover();
+  await row(last).locator('.book-more').click();
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  const destination = page.getByRole('combobox', { name: 'Collection' });
+  await destination.selectOption({ label: 'New collection…' });
+  await page.getByLabel('Collection name').fill('Zines');
+  await submit.click();
+  const zines = page.locator('.collection[title="Zines"]');
+  await zines.waitFor();
+  await collection.locator('.collection-count', { hasText: '2' }).waitFor();
+  await move.click();
+  await destination.selectOption('Together');
+  await submit.click();
+  await zines.waitFor({ state: 'detached' });
+  await page.reload();
+  await collection.waitFor();
+  assert.deepEqual(await order(), [middle, first, last]);
+  await collection.hover();
+  await collection.locator('.collection-more').click();
+  await page.getByRole('menuitem', { name: 'Ungroup Books' }).click();
+  await collection.waitFor({ state: 'detached' });
 });
 
 test('a single page offers link insertion without selection or reorder instructions', async () => {

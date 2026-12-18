@@ -13,7 +13,7 @@ import { compareBooks, detailsOf, searchWords, sourceOf } from './books.js';
 import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
-  cssOf, dissolveCollection, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
+  cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
   renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf, sitesOf,
 } from './preferences.js';
 
@@ -36,6 +36,7 @@ const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
   book: svg('<g stroke="none"><rect x="2" y=".5" width="12" height="15" rx="2" fill="currentColor"/><path d="M4 1v14" stroke="white" opacity=".28"/><path d="M5 1v14" stroke="black" opacity=".28"/><path d="M9 .5h3V7l-1.5-1.3L9 7z" fill="#fff7df"/></g>'),
   exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
+  moveSelection: svg('<path d="M2 6V3.5a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V12M1 9h9M7.5 6.5 10 9l-2.5 2.5"/>'),
   deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
   more: svg('<g fill="currentColor" stroke="none"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></g>'),
   clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
@@ -441,9 +442,13 @@ class LibraryPage {
     }
   }
 
+  pickedIds() {
+    return this.order.filter((id) => this.picked.has(id));
+  }
+
   pickedBooks() {
     const books = new Map(this.state.books.map((book) => [book.id, book]));
-    return this.order.filter((id) => this.picked.has(id)).map((id) => books.get(id));
+    return this.pickedIds().map((id) => books.get(id));
   }
 
   refreshSelection() {
@@ -457,16 +462,18 @@ class LibraryPage {
       row.ariaSelected = picked ? 'true' : null;
       const checkbox = row.querySelector('input[type="checkbox"]');
       checkbox.checked = picked;
-      checkbox.title = picked ? 'Remove from selection' : 'Select book for batch export';
+      checkbox.title = picked ? 'Remove from selection' : 'Select book';
     }
     const selected = this.picked.size;
     this.bookList.classList.toggle('picking', selected > 0);
     this.exportSelection.disabled = !selected || this.deleting;
+    this.moveSelection.disabled = !selected || this.deleting;
     this.deleteSelection.disabled = !selected || this.deleting;
     this.selectAll.disabled = !this.order.length;
     this.selectAll.checked = selected > 0 && selected === this.order.length;
     this.selectionActions.hidden = !selected;
     this.exportSelection.title = `Export ${count(selected, 'selected book')}…`;
+    this.moveSelection.title = `Move ${count(selected, 'selected book')} to…`;
     this.deleteSelection.title = `Delete ${count(selected, 'selected book')}…`;
     this.selectAll.indeterminate = selected > 0 && !this.selectAll.checked;
     this.selectAll.title = this.selectAll.checked ? 'Clear selection (Esc)' : 'Select all books (⌘A / Ctrl+A)';
@@ -512,7 +519,7 @@ class LibraryPage {
     const exporting = this.exporting(book);
     const actions = [
       { label: 'Export…', act: () => this.export([book]), disabled: exporting },
-      { label: 'Move to…', act: () => this.chooseCollection(book) },
+      { label: 'Move to…', act: () => this.chooseCollection([book.id]) },
     ];
     const remove = { label: 'Delete…', act: () => this.deleteBooks([book]), destructive: true, disabled: exporting };
     if (compact) return [...actions, SEPARATOR, remove];
@@ -691,13 +698,20 @@ class LibraryPage {
     row.draggable = true;
     row.ondragstart = (event) => {
       if (this.renaming !== null) return event.preventDefault();
-      this.dragging = item;
-      row.classList.add('dragging');
+      if (item.name) {
+        this.dragging = item;
+        row.classList.add('dragging');
+      } else {
+        const ids = new Set(this.picked.has(item.id) ? this.pickedIds() : [item.id]);
+        this.dragging = { ids };
+        for (const source of this.bookList.querySelectorAll('.book-row')) {
+          if (ids.has(Number(source.dataset.book))) source.classList.add('dragging');
+        }
+      }
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', title);
     };
     row.ondragend = () => {
-      row.classList.remove('dragging');
       this.dragging = null;
       this.refreshSidebar();
     };
@@ -713,19 +727,19 @@ class LibraryPage {
     return [...new Set(names)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }
 
-  async chooseCollection(book) {
+  async chooseCollection(ids) {
     const names = this.collections();
-    const current = this.collectionOf(book.id);
+    const sources = new Set(ids.map((id) => this.collectionOf(id)));
     const create = h('option', {}, 'New collection…');
     const select = h('select', { onchange: update },
-      names.map((name) => h('option', { value: name, disabled: name === current }, name)),
-      current ? h('option', { value: '' }, 'Uncollected') : null,
+      names.map((name) => h('option', { value: name, disabled: sources.size === 1 && sources.has(name) }, name)),
+      sources.size > 1 || !sources.has('') ? h('option', { value: '' }, 'Uncollected') : null,
       create);
     const input = h('input', { type: 'text', oninput: update });
     const field = h('label.field', {}, 'Collection name', input);
     const move = h('button.primary', { type: 'submit' }, 'Move');
     const { done, show } = sheet('sheet',
-      h('h2.sheet-title', {}, 'Move to…'),
+      h('h2.sheet-title', {}, ids.length > 1 ? `Move ${ids.length} Books to…` : 'Move to…'),
       h('form', { onsubmit: (event) => {
         event.preventDefault();
         done(field.hidden ? select.value : input.value.trim());
@@ -744,12 +758,12 @@ class LibraryPage {
     const shown = show();
     if (!field.hidden) input.focus();
     const destination = await shown;
-    if (destination !== null) await this.moveBook(book.id, destination);
+    if (destination !== null) await this.moveBooks(new Set(ids), destination);
   }
 
   dropTarget(row, collection, target = null) {
     row.ondragover = (event) => {
-      if (!this.dragging || this.dragging.id === target) return;
+      if (!this.dragging || this.dragging.ids?.has(target)) return;
       const movingGroup = this.dragging.name;
       if (movingGroup && (!collection || target !== null || collection === movingGroup)) return;
       event.preventDefault();
@@ -762,7 +776,7 @@ class LibraryPage {
     row.ondrop = (event) => {
       if (this.dragging == null || !row.dataset.drop) return;
       event.preventDefault();
-      const { id, name } = this.dragging;
+      const { ids, name } = this.dragging;
       this.dragging = null;
       const after = row.dataset.drop === 'after';
       if (name) {
@@ -770,7 +784,7 @@ class LibraryPage {
         names.splice(names.indexOf(collection) + Number(after), 0, name);
         saveCollectionOrder(names).catch((error) => this.say(error.message));
       } else {
-        this.moveBook(id, collection, target, after);
+        this.moveBooks(ids, collection, target, after);
       }
       delete row.dataset.drop;
     };
@@ -784,27 +798,15 @@ class LibraryPage {
       .sort((a, b) => rank(a) - rank(b));
   }
 
-  async moveBook(id, collection, target = null, after = false) {
+  async moveBooks(moved, collection, target = null, after = false) {
     const order = target === null ? this.manualOrder(collection) : this.order;
-    const ids = order.filter((other) => other !== id && this.collectionOf(other) === collection);
-    if (target === null) {
-      ids.push(id);
-    } else {
-      ids.splice(ids.indexOf(target) + Number(after), 0, id);
-    }
+    const ids = order.filter((id) => !moved.has(id) && this.collectionOf(id) === collection);
+    const index = target === null ? ids.length : ids.indexOf(target) + Number(after);
+    ids.splice(index, 0, ...moved);
     try {
-      this.preferences.books = await saveBookOrder(ids, id, collection);
+      this.preferences.books = await saveBookOrder(ids, moved, collection);
       if (target !== null) this.setSort({ added: 'off', title: 'off' });
       else this.refreshSidebar();
-    } catch (error) {
-      this.say(error.message);
-    }
-  }
-
-  async removeCollection(name) {
-    const ids = [...this.manualOrder(''), ...this.manualOrder(name)];
-    try {
-      await dissolveCollection(name, ids);
     } catch (error) {
       this.say(error.message);
     }
@@ -836,9 +838,15 @@ class LibraryPage {
         const { left, bottom } = more.getBoundingClientRect();
         menu.open([
           { label: 'Export Books…', act: () => this.export(books, name) },
-          { label: 'Move Books to Top Level and Remove Collection', act: () => this.removeCollection(name) },
+          {
+            label: 'Ungroup Books', title: 'Remove the collection and keep its books at the top level',
+            act: () => this.moveBooks(new Set(this.manualOrder(name)), ''),
+          },
           SEPARATOR,
-          { label: 'Delete Collection and Books…', destructive: true, act: () => this.deleteBooks(books, name) },
+          {
+            label: 'Delete Books…', title: 'Delete the collection and all its books from the library',
+            destructive: true, act: () => this.deleteBooks(books, name),
+          },
         ], { name: 'Collection', x: left, y: bottom });
       },
     });
@@ -952,12 +960,17 @@ class LibraryPage {
       innerHTML: ICONS.exportSelection,
       onclick: () => this.export(this.pickedBooks()),
     });
+    this.moveSelection = h('button.foot-button', {
+      'aria-label': 'Move selected books to…',
+      innerHTML: ICONS.moveSelection,
+      onclick: () => this.chooseCollection(this.pickedIds()),
+    });
     this.deleteSelection = h('button.foot-button.book-delete', {
       'aria-label': 'Delete selected books',
       innerHTML: ICONS.deleteSelection,
       onclick: () => this.deleteBooks(this.pickedBooks()),
     });
-    this.selectionActions = h('span.selection-actions', this.exportSelection, this.deleteSelection);
+    this.selectionActions = h('span.selection-actions', this.exportSelection, this.moveSelection, this.deleteSelection);
     this.selectAll = h('input', {
       type: 'checkbox',
       'aria-label': 'Select all books',

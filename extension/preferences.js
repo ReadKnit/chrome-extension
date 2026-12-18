@@ -79,21 +79,15 @@ export async function renameCollection(name, next) {
   await chrome.storage.local.set({ [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } });
 }
 
-export async function dissolveCollection(name, ids) {
-  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
-  ids.forEach((id, rank) => {
-    const book = books[id] ??= {};
-    if (book.collection === name) delete book.collection;
-    if (!book.collection) book.rank = rank;
-  });
-  await saveBooks(books, name);
-}
-
 async function saveBooks(books, previous) {
   const updates = { [BOOKS]: books };
-  if (previous && !Object.values(books).some((book) => book.collection === previous)) {
+  const emptied = new Set(previous.filter(Boolean));
+  if (emptied.size) {
+    for (const book of Object.values(books)) emptied.delete(book.collection);
+  }
+  if (emptied.size) {
     const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
-    delete collections[previous];
+    for (const name of emptied) delete collections[name];
     updates[COLLECTIONS] = collections;
   }
   await chrome.storage.local.set(updates);
@@ -109,7 +103,7 @@ export async function setBookPreferences(id, patch) {
   } else {
     delete books[id];
   }
-  await saveBooks(books, previous);
+  await saveBooks(books, [previous]);
 }
 
 export async function forgetBook(id) {
@@ -118,10 +112,12 @@ export async function forgetBook(id) {
 
 export async function saveBookOrder(ids, moved, collection) {
   const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
-  const previous = books[moved]?.collection;
+  const previous = Array.from(moved, (id) => books[id]?.collection);
   ids.forEach((id, rank) => { (books[id] ??= {}).rank = rank; });
-  if (collection) books[moved].collection = collection;
-  else delete books[moved].collection;
+  for (const id of moved) {
+    if (collection) books[id].collection = collection;
+    else delete books[id].collection;
+  }
   await saveBooks(books, previous);
   return books;
 }
