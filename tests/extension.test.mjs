@@ -1501,6 +1501,8 @@ test('compact library rows reveal long titles behind hover actions without resiz
   await settled();
   assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '0');
   await row.hover();
+  const delay = await text.evaluate((el) => el.getAnimations()[0].effect.getTiming().delay);
+  assert.ok(delay >= 1000 && delay <= 2000);
   await settled();
   assert.deepEqual(await title.boundingBox(), bounds);
   assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '1');
@@ -1553,6 +1555,12 @@ test('library sorts books across sites and persists footer sort order', async ()
   const titles = () => rows.locator('.book-title').allTextContents();
   const newest = await titles();
   await title.click();
+  const background = (button) => button.evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.notEqual(await background(title), 'rgba(0, 0, 0, 0)');
+  await book.mouse.move(0, 0);
+  for (const button of [date, title]) {
+    assert.equal(await background(button), 'rgba(0, 0, 0, 0)');
+  }
   assert.deepEqual(await titles(), [...newest].sort(byTitle));
   await title.click();
   const descending = [...newest].sort(byTitle).reverse();
