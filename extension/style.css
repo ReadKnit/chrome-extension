@@ -149,34 +149,34 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .sidebar-notice { margin: 0 12px 8px; font-size: 12px; }
 .book-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; }
 .book-list > .hint { margin: 8px; }
-.book-row { display: flex; gap: 10px; width: 100%; padding: 8px; align-items: flex-start; border-radius: 8px; cursor: pointer; }
+.book-row { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; margin-block: 2px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
 .book-row:hover { background: var(--hover); }
 .book-row.picked { background: color-mix(in srgb, var(--selected) 55%, transparent); }
 .book-row.selected { background: var(--selected); }
-.book-row.selected .meta, .book-row.selected .book-author { color: color-mix(in srgb, var(--text) 82%, var(--selected)); }
 .book-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.thumb { display: block; width: 36px; aspect-ratio: 2 / 3; border-radius: 3px; flex: none; box-shadow: 0 1px 2px rgb(0 0 0 / 0.28); }
-.thumb-box { position: relative; flex: none; border-radius: 3px; cursor: pointer; }
-.pick-mark { position: absolute; top: 3px; left: 3px; display: none; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1.5px solid #ffffff; border-radius: 50%; background: rgb(0 0 0 / 0.35); color: transparent; }
-.pick-mark svg { width: 10px; height: 10px; stroke-width: 2.2; }
-.book-list.picking .pick-mark, .thumb-box:hover .pick-mark { display: flex; }
-.book-row.picked .pick-mark { display: flex; background: var(--accent-solid); color: #ffffff; }
-.book-list.picking button.thumb-export { display: none; }
-button.thumb-export { position: absolute; left: 50%; bottom: 3px; translate: -50% 0; width: 24px; min-height: 24px; height: 24px; padding: 0; border: none; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #ffffff; opacity: 0; transition: opacity 0.12s ease; }
-.book-row:hover button.thumb-export, .book-row:focus-within button.thumb-export { opacity: 0.55; }
-.thumb-box:hover button.thumb-export, button.thumb-export:focus-visible { opacity: 1; }
-button.thumb-export:hover:not(:disabled) { background: var(--accent-solid); }
-button.thumb-export svg { width: 14px; height: 14px; }
+.thumb { display: block; width: 12px; height: 18px; border-radius: 2px; flex: none; box-shadow: 0 1px 2px rgb(0 0 0 / 0.28); }
+.book-text { position: relative; flex: 1; min-width: 0; --actions: 52px; --fade: 0px; }
+.book-title {
+  display: block; container-type: inline-size; overflow: clip; white-space: nowrap; line-height: 18px;
+  mask-image: linear-gradient(to left, transparent var(--fade), black calc(var(--fade) + 16px));
+}
+.book-title > span { display: block; width: max-content; }
+.book-text .book-progress { position: absolute; left: 0; bottom: -4px; width: 100%; height: 2px; margin: 0; }
+.book-actions { position: absolute; right: 0; top: 50%; translate: 0 -50%; display: flex; align-items: center; justify-content: space-around; width: var(--actions); opacity: 0; pointer-events: none; }
+.book-actions button { width: 24px; min-height: 24px; padding: 0; border: none; background: none; color: var(--secondary); }
+.book-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.book-actions svg { width: 16px; height: 16px; }
+.book-actions input { width: 14px; height: 14px; cursor: pointer; }
+.book-list.picking .book-text { --actions: 24px; }
+.book-list.picking button.thumb-export, .book-text:has(.rename-field) .book-actions { display: none; }
+.book-row:is(:hover, :focus-within) .book-text, .book-list.picking .book-text { --fade: var(--actions); }
+.book-row:is(:hover, :focus-within) .book-actions, .book-list.picking .book-actions { opacity: 1; pointer-events: auto; }
 .selection-bar { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 12px; border-top: 1px solid var(--line); background: var(--selected); font-size: 12px; }
 .selection-bar[hidden] { display: none; }
 .selection-actions { display: flex; align-items: center; gap: 2px; }
 .selection-actions button { color: var(--on-selected); }
 .selection-bar > button.primary { width: 100%; }
 .selection-count { font-size: 13px; font-weight: 600; }
-.book-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 1px; }
-.book-text .book-progress { width: 100%; margin: 4px 0 0; }
-.book-title { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 13px; line-height: 1.3; font-weight: 600; }
-.book-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 input.rename-field { width: 100%; padding: 1px 5px; font-weight: 600; }
 button.new-pages { flex: none; align-self: center; min-height: 20px; padding: 0 8px; border: none; border-radius: 999px; background: var(--accent-solid); color: var(--accent-text); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 button.new-pages:hover:not(:disabled) { filter: brightness(1.1); }
@@ -495,15 +495,17 @@ button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
 .library-foot .book-sort svg + svg { width: 12px; }
 .library-foot .book-sort[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
 .library-foot .meta { white-space: nowrap; border-left: 1px solid var(--line); margin-left: 2px; padding-left: 8px; }
-.book-row { margin-block: 2px; align-items: center; position: relative; }
 .book-row.selected::before { content: ""; position: absolute; inset: 22% auto 22% 0; width: 3px; border-radius: 4px; background: var(--accent); }
-.book-text { gap: 3px; }
 .context-menu { max-height: calc(100vh - 12px); max-width: min(360px, 95vw); overflow: auto; }
 .context-menu button { flex-shrink: 0; overflow-wrap: anywhere; text-align: start; }
 @media (prefers-reduced-motion: no-preference) {
   .book-row { transition: background-color 140ms ease, opacity 120ms ease; }
-  .thumb-box { transition: transform 140ms ease; }
-  .book-row:hover .thumb-box { transform: translateY(-1px); }
+  .book-actions { transition: opacity 120ms ease; }
+  .book-row:is(:hover, :focus-within) .book-title > span {
+    /* Compare the title viewport with the full text, leaving room for the controls and fade. */
+    transform: translateX(min(0px, 100cqw - 100% - var(--actions) - 16px));
+    transition: transform 1.5s ease-in-out 250ms;
+  }
 }
 [data-drop=before] { box-shadow: inset 0 2px var(--accent); }
 [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }

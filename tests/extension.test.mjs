@@ -1254,6 +1254,7 @@ async function exported(book, named) {
 }
 
 async function exportOptions(book) {
+  await book.locator('#sidebar .book-row.selected').hover();
   await book.locator('#sidebar .book-row.selected button.thumb-export').click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).waitFor();
@@ -1274,6 +1275,7 @@ test('Export modal centers over the library, closes on backdrop click, exports a
 
   await book.setViewportSize({ width: 1280, height: 560 });
   const startedEpub = new Date().toISOString();
+  await book.locator('#sidebar .book-row.selected').hover();
   await exportButton.click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.waitFor();
@@ -1289,6 +1291,7 @@ test('Export modal centers over the library, closes on backdrop click, exports a
   await book.setViewportSize({ width: 1280, height: 800 });
   await book.mouse.click(10, 400);
   await sheet.waitFor({ state: 'detached' });
+  await book.locator('#sidebar .book-row.selected').hover();
   await exportButton.click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).click();
   const epub = await downloadsSince(book, startedEpub, /Saved to Downloads: .*\.epub/);
@@ -1304,6 +1307,7 @@ test('Export modal centers over the library, closes on backdrop click, exports a
     new MutationObserver(() => lines.querySelectorAll('p.working .task-says').forEach((line) => window.workingLines.push(line.textContent.trim())))
       .observe(lines, { childList: true, subtree: true });
   });
+  await book.locator('#sidebar .book-row.selected').hover();
   await exportButton.click();
   assert.ok(await sheet.getByRole('checkbox', { name: 'EPUB (.epub)', exact: true }).isChecked());
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).check();
@@ -1480,6 +1484,40 @@ test('renaming and deleting a book updates the library persistently across reloa
 
 let methodBookId;
 
+test('compact library rows reveal long titles behind hover actions without resizing', async () => {
+  const book = await openBookWithId(crawled);
+  const row = book.locator('#sidebar .book-row.selected');
+  const title = row.locator('.book-title');
+  const text = title.locator('span');
+  const actions = row.locator('.book-actions');
+  await book.mouse.move(0, 0);
+  await title.waitFor();
+  await text.evaluate((label) => { label.textContent = 'A very long title '.repeat(5); });
+  const bounds = await title.boundingBox();
+  assert.ok((await row.boundingBox()).height <= 32);
+  assert.equal((await row.locator('img').boundingBox()).height, bounds.height);
+  assert.ok((await text.boundingBox()).width > bounds.width);
+  const settled = () => row.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  await settled();
+  assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '0');
+  await row.hover();
+  await settled();
+  assert.deepEqual(await title.boundingBox(), bounds);
+  assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '1');
+  await screenshot(book, 'library-row-hover');
+  const end = await text.boundingBox();
+  const button = await actions.getByRole('button').boundingBox();
+  assert.ok(end.x + end.width <= button.x && end.x + end.width > button.x - 24);
+  assert.ok(button.x < (await actions.getByRole('checkbox').boundingBox()).x);
+  await book.mouse.move(0, 0);
+  assert.equal((await text.boundingBox()).x, bounds.x);
+  await text.evaluate((label) => { label.textContent = 'Short'; });
+  await row.hover();
+  await settled();
+  assert.equal((await text.boundingBox()).x, bounds.x);
+  await book.close();
+});
+
 test('library sorts books across sites and persists footer sort order', async () => {
   const tab = await tabShowing(`http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
   const popup = await popupOver(tab);
@@ -1497,8 +1535,8 @@ test('library sorts books across sites and persists footer sort order', async ()
   assert.equal(await rows.count(), await sidebar.locator('.book-row').count());
   assert.ok(await other.locator('img.thumb').evaluate((image) => image.complete && image.naturalWidth > 0));
   assert.match(await other.locator('.book-title').textContent(), /Method Syntax/);
-  assert.equal(await other.locator('.meta').textContent(), '1 page');
-  assert.equal(await sidebar.locator('.book-row.selected .meta').textContent(), '5 pages');
+  assert.equal(await other.getAttribute('aria-description'), '1 page');
+  assert.equal(await sidebar.locator('.book-row.selected').getAttribute('aria-description'), '5 pages');
   await screenshot(book, 'library-sites');
 
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
@@ -1560,13 +1598,14 @@ test('double-clicking a book title in the sidebar or toolbar renames inline (Ent
   assert.equal(await name.textContent(), 'Method Syntax, Renamed Twice');
 });
 
-test('batch-selecting books via cover click, Cmd/Shift-click, or Select All exports them together into one .zip', async () => {
+test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports them together into one .zip', async () => {
   const book = await openBookWithId(crawled);
   const sidebar = book.locator('#sidebar');
   const rows = sidebar.locator('.book-row');
   const several = await rows.count();
   assert.ok(several >= 2, 'the library has books to select');
-  await rows.nth(0).locator('.thumb-box').click({ position: { x: 3, y: 3 } });
+  await rows.nth(0).hover();
+  await rows.nth(0).getByRole('checkbox').click();
   await sidebar.getByText('1 book selected').waitFor();
   await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
   await sidebar.getByText('2 books selected').waitFor();
@@ -1610,7 +1649,8 @@ test('batch-selecting books via cover click, Cmd/Shift-click, or Select All expo
   await told.getByRole('button', { name: 'Dismiss' }).click();
   await told.waitFor({ state: 'detached' });
 
-  await rows.nth(shown).locator('.thumb-box').click({ position: { x: 3, y: 3 } });
+  await rows.nth(shown).hover();
+  await rows.nth(shown).getByRole('checkbox').click();
   await sidebar.locator('.selection-bar').getByRole('button', { name: 'Export…' }).click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).waitFor();
   const single = await exportedFrom(sheet, /Saved to Downloads: .*\.epub/);
@@ -1701,7 +1741,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await popup.close();
   await tab.close();
   const row = book.locator('#sidebar .book-row.selected');
-  await row.locator('.meta', { hasText: '4 pages' }).waitFor();
+  await book.locator('#sidebar .book-row.selected[aria-description="4 pages"]').waitFor();
 
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = book.locator('dialog.settings-sheet');
@@ -1740,7 +1780,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await fresh.waitFor();
   await screenshot(book, 'new-pages');
   await fresh.click();
-  await row.locator('.meta', { hasText: /^5 pages$/ }).waitFor({ timeout: 60_000 });
+  await book.locator('#sidebar .book-row.selected[aria-description="5 pages"]').waitFor({ timeout: 60_000 });
   await fresh.waitFor({ state: 'detached' });
 
   robots.text = 'User-agent: *\nDisallow: /book/\n';
@@ -2471,6 +2511,7 @@ test('disabling built-in plugins hides them from Export while keeping the reader
   }
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
+  await book.locator('#sidebar .book-row.selected').hover();
   await book.locator('#sidebar .book-row.selected button.thumb-export').click();
   const none = book.locator('.task-lines p.error', { hasText: 'No export plugins are enabled.' });
   await none.getByRole('button', { name: 'Open Plugins' }).click();
@@ -2857,12 +2898,14 @@ test('the library and popup track discovered links while only the first page is 
   const fetch = await started(popup, button);
   const row = book.locator('#sidebar .book-row', { hasText: 'Plain Links' });
   const task = book.locator('.task-lines p.working', { hasText: 'Plain Links' });
-  for (const area of [fetch, row, task]) {
+  for (const area of [fetch, task]) {
     await area.getByText(/3 of 4 pages/).waitFor();
     assert.equal(await area.locator('progress').evaluate((bar) => bar.position), 3 / 4);
   }
+  assert.match(await row.getAttribute('aria-description'), /3 of 4 pages/);
+  assert.equal(await row.locator('progress').evaluate((bar) => bar.position), 3 / 4);
   await task.getByRole('button', { name: 'Cancel' }).click();
-  await row.getByText('1 page', { exact: true }).waitFor();
+  await book.locator('#sidebar .book-row[aria-description="1 page"]', { hasText: 'Plain Links' }).waitFor();
   assert.equal(await row.locator('progress').count(), 0);
   await popup.close();
   await tab.close();

@@ -36,7 +36,6 @@ const ICONS = {
   clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
   alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
-  picked: svg('<path d="m3.5 8.5 3 3 6-7"/>'),
 };
 
 const NEXT = { off: 'asc', asc: 'desc', desc: 'off' };
@@ -603,35 +602,38 @@ class LibraryPage {
       tabIndex: 0,
       title: book.title,
       'data-book': book.id,
+      'aria-description': progress ?? count(book.section_count, 'page'),
       'aria-current': selected ? 'page' : null,
       'aria-selected': picked ? 'true' : null,
       onclick: (event) => this.rowClicked(event, book),
       onkeydown: (event) => event.target === row && this.rowKey(event, book),
       oncontextmenu: (event) => this.openMenu(event, book),
     },
-    h('span.thumb-box', {
-      title: picked ? 'Remove from selection' : 'Select book for batch export',
-      onclick: (event) => {
-        event.stopPropagation();
-        this.pick(book.id, { range: event.shiftKey });
-      },
-    },
     h('img.thumb', { src: this.cover(book), alt: '' }),
-    h('span.pick-mark', { 'aria-hidden': 'true', innerHTML: ICONS.picked }),
-    h('button.thumb-export', {
-      type: 'button',
-      title: `Export “${book.title}”…`,
-      'aria-label': `Export ${book.title}`,
-      innerHTML: BAR_ICONS.export,
-      onclick: (event) => {
-        event.stopPropagation();
-        this.export([book]);
-      },
-    })),
     h('span.book-text', {},
-      h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) }, book.title),
-      book.author ? h('span.book-author', {}, book.author) : null,
-      h('span.meta', {}, progress ?? count(book.section_count, 'page')),
+      h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) },
+        h('span', {}, book.title)),
+      h('span.book-actions', {},
+        h('button.thumb-export', {
+          type: 'button',
+          title: `Export “${book.title}”…`,
+          'aria-label': `Export ${book.title}`,
+          innerHTML: BAR_ICONS.export,
+          onclick: (event) => {
+            event.stopPropagation();
+            this.export([book]);
+          },
+        }),
+        h('input', {
+          type: 'checkbox',
+          checked: picked,
+          title: picked ? 'Remove from selection' : 'Select book for batch export',
+          'aria-label': `Select ${book.title}`,
+          onclick: (event) => {
+            event.stopPropagation();
+            this.pick(book.id, { range: event.shiftKey });
+          },
+        })),
       fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null),
     newPages.length && !fetch ? h('button.new-pages', {
       title: `${count(newPages.length, 'new page')} found on ${siteOf(book)} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
