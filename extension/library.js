@@ -742,19 +742,19 @@ class LibraryPage {
       });
     };
     this.syncSort();
-    this.exportSelection = h('button', {
+    this.exportSelection = h('button.tool', {
       title: 'Export selected books…',
       'aria-label': 'Export selected books',
-      innerHTML: BAR_ICONS.export,
       onclick: () => this.exportPicked(),
-    });
+    }, h('span.tool-icon', { innerHTML: BAR_ICONS.export }), 'Export');
     this.selectAll = h('input', {
       type: 'checkbox',
       'aria-label': 'Select all books',
       onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
     });
     fill(this.footBar, buttons, h('span.spacer'),
-      h('span.book-actions', this.exportSelection, this.selectAll));
+      h('span.tool-group', { role: 'group', 'aria-label': 'Book selection' },
+        this.exportSelection, h('label', this.selectAll)));
   }
 }
 
