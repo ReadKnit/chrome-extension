@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 node "${root}/scripts/reader_assets.mjs"
 if [ ! -f "${root}/extension/engine/generated/rknit_wasm_bg.wasm" ]; then
-  echo "The engine is not installed: run scripts/fetch_engine.sh" >&2
+  echo "Missing engine. Run scripts/fetch_engine.sh --local PATH, --commit SHA or --public" >&2
   exit 1
 fi
 branch=$(git -C "${root}" rev-parse --abbrev-ref HEAD)

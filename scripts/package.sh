@@ -5,7 +5,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 node "${root}/scripts/reader_assets.mjs"
 cd "${root}/extension"
 if [ ! -f engine/generated/rknit_wasm_bg.wasm ]; then
-  echo "The engine is not installed: run scripts/fetch_engine.sh" >&2
+  echo "Missing engine. Run scripts/fetch_engine.sh --local PATH, --commit SHA or --public" >&2
   exit 1
 fi
 if [ ! -f plugins/index.json ]; then
@@ -13,7 +13,7 @@ if [ ! -f plugins/index.json ]; then
   exit 1
 fi
 if [ ! -s engine/generated/THIRD-PARTY-LICENSES.md ]; then
-  echo "Missing engine license notices. Run scripts/fetch_engine.sh" >&2
+  echo "Missing engine license notices. Run scripts/fetch_engine.sh --local PATH, --commit SHA or --public" >&2
   exit 1
 fi
 version=$(node -p "require('./manifest.json').version")

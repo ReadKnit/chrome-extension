@@ -94,18 +94,32 @@ If an earlier version moved books to a local SQLite file, they remain there. Sto
 
 ## Development
 
-ReadKnit uses Manifest V3 and plain ES modules. Install Git, Node.js 22 or later, npm, Bash, curl, tar, Rust, and LLVM with WebAssembly support. The engine build uses `wasm-bindgen-cli` matching the engine's `Cargo.lock` and `cargo-about` for license notices.
+ReadKnit uses Manifest V3 and plain ES modules. Install Git, Node.js 22 or later, npm, Bash, curl and tar.
 
 ```bash
 git clone https://github.com/ReadKnit/chrome-extension
 cd chrome-extension
+```
+
+Choose exactly one engine source when you run the installer.
+
+| Command | Engine source |
+| --- | --- |
+| `scripts/fetch_engine.sh --local PATH` | Build a local [rknit](https://github.com/ReadKnit/rknit) working tree, including uncommitted changes. Relative paths start in the directory where you run the command. |
+| `scripts/fetch_engine.sh --commit SHA` | Fetch and verify a full 40-character [rknit commit SHA](https://github.com/ReadKnit/rknit/commits/main/) and build it in a temporary checkout. |
+| `scripts/fetch_engine.sh --public` | Download the prebuilt WASM archive from the [latest public release](https://github.com/ReadKnit/rknit/releases/latest) and verify its SHA-256 checksum. No Rust toolchain is needed. |
+
+All modes require `Library.section()` and `Library.asset()` for on-demand reading. If the latest release lacks these methods, `--public` stops without replacing the installed engine. Choose a compatible commit or local checkout instead.
+
+For `--local` and `--commit`, first install Rust and LLVM with WebAssembly support. Match the `wasm-bindgen-cli` version to the engine’s `Cargo.lock`. For example, for an engine using `wasm-bindgen` 0.2.130, run
+
+```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 cargo install cargo-about --version 0.8.4 --locked
-scripts/fetch_engine.sh
 ```
 
-The script fetches the revision in [engine.ref](engine.ref) from [ReadKnit/rknit](https://github.com/ReadKnit/rknit), builds WebAssembly from the locked dependencies, checks the reader API, and installs the extension dependencies. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
+The installer checks the engine and installs the extension dependencies. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`. To switch engines, rerun the installer with the desired source and reload the extension.
 
 ### Run a second copy or package a release
 
@@ -122,10 +136,6 @@ npm test
 ```
 
 Set `READKNIT_SCREENSHOTS=<dir>` to save screenshots during the test run.
-
-### Change the engine revision
-
-Put a full 40-character commit SHA in `engine.ref` and run `scripts/fetch_engine.sh`. The installer prints the exact commit it builds. To test local changes without editing the pin, run `scripts/fetch_engine.sh --local /path/to/rknit`. Reload the extension after rebuilding.
 
 ## License
 
