@@ -20,6 +20,7 @@ export const ICONS = {
   play: svg('<path fill="currentColor" d="M5 3.2v9.6L12.6 8z"/>'),
   pause: svg('<path d="M5.5 3.5v9M10.5 3.5v9"/>'),
   stop: svg('<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>'),
+  copy: svg('<rect x="5.5" y="5.5" width="8.5" height="9" rx="1.5"/><path d="M10.5 3V2.8a1.3 1.3 0 0 0-1.3-1.3H3.3A1.3 1.3 0 0 0 2 2.8v6.4a1.3 1.3 0 0 0 1.3 1.3h.2"/>'),
   check: svg('<path d="m3 8 3 3 7-7"/>'),
   chevron: svg('<path d="m4 6 4 4 4-4"/>'),
   author: svg('<circle cx="8" cy="5.4" r="2.7"/><path d="M2.8 13.6a5.2 5.2 0 0 1 10.4 0"/>'),

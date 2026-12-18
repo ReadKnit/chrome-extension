@@ -1,3 +1,4 @@
+import { commandRow, mcpExample } from './mcp-example.js';
 import { mcpPicker } from './mcp-picker.js';
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
@@ -237,6 +238,7 @@ async function mcpPane() {
   async function refresh(enabled) {
     toggle.disabled = true;
     status.hidden = true;
+    scope.onchange = null;
     fill(scope);
     fill(assistant);
     let connected = false;
@@ -250,8 +252,9 @@ async function mcpPane() {
       fill(assistant,
         h('h3', 'Connect your assistant once'),
         h('p.meta', 'Add this as a local MCP server in your assistant’s settings. If it asks for separate fields, use rknit as the command and the remaining words as arguments.'),
-        h('code.command', 'rknit mcp --chrome ' + state.profile),
-        h('p.meta', 'Your assistant starts the server when needed. Keep Chrome open and sharing enabled whenever you use it.'));
+        commandRow('rknit mcp --chrome ' + state.profile, 'MCP server command'),
+        h('p.meta', 'This command uses your Chrome profile ID. Your assistant starts the server as needed. Keep Chrome open and sharing enabled. If you run it directly in Terminal, it waits silently for requests. Press Ctrl+C to stop it.'),
+        mcpExample(state.profile, scope));
       const [{ books }, preferences, { mcpSharing = { selected: false } }] =
         await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get('mcpSharing')]);
       fill(scope, mcpPicker(books, preferences, mcpSharing, toggle));
@@ -274,9 +277,9 @@ async function mcpPane() {
     status, scope,
     h('h3', 'Set up Chrome once'),
     h('p.meta', 'Before enabling sharing, run these commands in Terminal. The first installs rknit and can be run again to update it.'),
-    h('code.command', 'cargo install rknit'),
+    commandRow('cargo install rknit', 'installation command'),
     h('p.meta', 'Register the extension with Chrome. Repeat this only if the extension ID or the location of rknit changes.'),
-    h('code.command', 'rknit share --extension ' + chrome.runtime.id),
+    commandRow('rknit share --extension ' + chrome.runtime.id, 'registration command'),
     assistant,
     h('h3', 'Try asking your assistant'),
     h('p.meta', 'Once connected, ask in plain language. Your assistant uses these read-only tools.'),

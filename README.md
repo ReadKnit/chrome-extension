@@ -101,6 +101,8 @@ Books always stay in Chrome. On macOS and Linux, you can let local MCP clients l
 3. **Once per assistant**, add the displayed `rknit mcp --chrome PROFILE` command as a local MCP server. If your client separates the command and arguments, use `rknit` with arguments `mcp`, `--chrome` and your profile ID.
 4. **Whenever you use the assistant**, keep Chrome running and sharing enabled. The assistant starts the server as needed. Changes apply immediately. Disabling sharing stops new reads and remembers your selection. Previously returned results remain with the client.
 
+Use **Run list_documents** to preview the metadata your assistant can read. To check the connection from Terminal, expand **Test the MCP connection in Terminal** and copy the Python 3 example. It prints the shared books as JSON and exits. Running `rknit mcp --chrome PROFILE` by itself waits for an MCP client on standard input. Press Ctrl+C to stop it. Use the profile ID shown after enabling sharing. The extension ID is for registration only.
+
 Try asking “Which books can you see in my ReadKnit library?” (`list_documents`), then “Show me the newest book’s table of contents” (`get_document`) and “Summarize its first section” (`read_section`). To look across books, ask “Which chapters mention climate change?” (`search`).
 
 If an earlier version moved books to a local SQLite file, they remain there. Stop older MCP servers and replace their file-based configuration to use the browser library.
@@ -141,7 +143,7 @@ The installer checks the engine and installs the extension dependencies. In `chr
 
 ### Run the tests
 
-The Playwright tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`. One test builds the `rknit` command from that checkout. Install Rust and put `epubcheck` on your `PATH` before running the suite.
+The Playwright tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`. One test builds the `rknit` command from that checkout. Install Rust and Python 3 and put `epubcheck` on your `PATH` before running the suite.
 
 ```bash
 npx playwright install chromium

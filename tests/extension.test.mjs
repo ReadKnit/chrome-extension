@@ -6,7 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -3368,14 +3368,40 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   ({ settings, share } = await mcpSettings(page));
   await master.uncheck();
   assert.deepEqual(JSON.parse(await mcp.call('list_documents')), []);
+  const run = settings.getByRole('button', { name: 'Run list_documents' });
+  const preview = settings.locator('.mcp-result');
+  await run.click();
+  await preview.waitFor();
+  assert.deepEqual(JSON.parse(await preview.textContent()), []);
   const group = settings.getByLabel('Select all Research');
   await group.check();
+  assert.equal(await preview.isVisible(), false);
   const selectedIds = async () => JSON.parse(await mcp.call('list_documents')).map(({ id }) => id);
   assert.deepEqual(await selectedIds(), [drawn.id, styled.id]);
   const drawingBox = settings.getByLabel('Select A large drawing', { exact: true });
   await drawingBox.uncheck();
   assert.equal(await group.evaluate((box) => box.indeterminate), true);
   assert.deepEqual(await selectedIds(), [styled.id]);
+  await run.click();
+  await preview.waitFor();
+  const expected = JSON.parse(await mcp.call('list_documents'));
+  assert.deepEqual(JSON.parse(await preview.textContent()), expected);
+  await settings.locator('.mcp-example summary').click();
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => { window.copiedCommand = text; };
+  });
+  const buttons = settings.locator('.command-row button');
+  assert.equal(await buttons.count(), 4);
+  for (let i = 0; i < 4; i++) {
+    await buttons.nth(i).click();
+    assert.equal(await page.evaluate(() => window.copiedCommand), await commands.nth(i).textContent());
+  }
+  const script = await commands.nth(3).textContent();
+  const output = execFileSync('/bin/sh', [], {
+    input: script, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, PATH: dirname(rknitBuilt()) + ':' + process.env.PATH },
+  });
+  assert.deepEqual(JSON.parse(output), expected);
   assert.deepEqual(JSON.parse(await mcp.call('search', { query: 'drawing lines' })), []);
   await assert.rejects(mcp.call('get_document', { id: drawn.id }));
   await assert.rejects(mcp.call('read_section', { id: drawn.id, section: 1 }));

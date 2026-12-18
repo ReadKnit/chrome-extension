@@ -1,5 +1,18 @@
 import { mcpAccess } from './mcp-sharing.js';
 
+export async function sharedRead(engine, query) {
+  const allowed = await mcpAccess();
+  const result = await engine('mcpRead', { query, allowed });
+  // Don't send a pending read after the user narrows access.
+  const current = await mcpAccess();
+  const visible = current && new Set(current);
+  if (visible && (!allowed || allowed.some((id) => !visible.has(id)))) {
+    throw new Error('Library sharing changed. Try again.');
+  }
+  if (result === undefined) throw new Error('The browser library is unavailable.');
+  return result;
+}
+
 export function mcpBridge(engine) {
   let port;
   let pending = Promise.resolve();
@@ -27,15 +40,7 @@ export function mcpBridge(engine) {
         if (port !== host || !query) return;
         let reply;
         try {
-          const allowed = await mcpAccess();
-          const result = await engine('mcpRead', { query, allowed });
-          // Don't send a pending read after the user narrows access.
-          const current = await mcpAccess();
-          const visible = current && new Set(current);
-          if (visible && (!allowed || allowed.some((id) => !visible.has(id)))) {
-            throw new Error('Library sharing changed. Try again.');
-          }
-          if (result === undefined) throw new Error('The browser library is unavailable.');
+          const result = await sharedRead(engine, query);
           reply = { id, result };
         } catch (error) {
           reply = { id, error: error.message };
