@@ -33,7 +33,7 @@ const addressOf = (place) => {
 
 const svg = (paths) => icon(paths, 1.4);
 const ICONS = {
-  book: svg('<path d="M2.5 13V3.5a2 2 0 0 1 2-2h9v10H4a1.5 1.5 0 0 0 0 3h9.5M13 11.5v3M5.5 1.5v10"/>'),
+  book: svg('<g stroke="none"><rect x="2" y=".5" width="12" height="15" rx="2" fill="currentColor"/><path d="M4 1v14" stroke="white" opacity=".28"/><path d="M5 1v14" stroke="black" opacity=".28"/><path d="M9 .5h3V7l-1.5-1.3L9 7z" fill="#fff7df"/></g>'),
   exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
   deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
   trash: svg('<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1l.7-9M6.5 7v4M9.5 7v4"/>'),
@@ -41,6 +41,35 @@ const ICONS = {
   alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
 };
+
+const favicons = new Map();
+
+function cachedFavicon(address) {
+  if (!favicons.has(address)) {
+    const url = new URL(chrome.runtime.getURL('_favicon/'));
+    url.searchParams.set('pageUrl', address);
+    url.searchParams.set('size', '32');
+    favicons.set(address, fetch(url).then(async (response) => {
+      if (!response.ok) return null;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`;
+    }).catch(() => null));
+  }
+  return favicons.get(address);
+}
+
+async function showFavicon(icon, address) {
+  const page = URL.parse(address);
+  if (!page || !['http:', 'https:'].includes(page.protocol)) return;
+  // Chrome returns its default globe as a successful image for unknown pages.
+  const [missing, favicon] = await Promise.all([cachedFavicon('about:blank'), cachedFavicon(page.href)]);
+  if (!missing) return;
+  const src = favicon && favicon !== missing ? favicon : await cachedFavicon(page.origin + '/');
+  if (!src || src === missing || !icon.isConnected) return;
+  const image = h('img', { src, alt: '' });
+  image.draggable = false;
+  image.onload = () => icon.replaceChildren(image);
+}
 
 const NEXT = { off: 'asc', asc: 'desc', desc: 'off' };
 const ARROWS = {
@@ -611,6 +640,7 @@ class LibraryPage {
     const site = siteOf(book);
     const icon = h('span.book-icon', { innerHTML: ICONS.book, title: site });
     if (site) icon.style.setProperty('--site-hue', siteHue(site));
+    showFavicon(icon, sourceOf(book)?.address);
     const row = h('div.book-row', {
       className: `book-row${selected ? ' selected' : ''}${picked ? ' picked' : ''}`,
       tabIndex: 0,

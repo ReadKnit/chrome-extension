@@ -43,7 +43,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 
 ## Read and update your books
 
-- **Browse** all your books in one list in **Library**. Jump between chapters offline or search the full text of every book at once.
+- **Browse** all your books in one list in **Library**. Jump between chapters offline or search the full text of every book at once. The sidebar uses the site's favicon from Chrome's local cache when available. Otherwise it shows a solid book cover colored by site.
 - **Customize** the theme, font, column width, and text size in **Reading Tools**, or add your own CSS.
 - **Read code** with syntax highlighting for supported language tags. Use the controls above a listing to wrap long lines or copy the original code.
 - **Read equations** offline. The preview displays MathML and typesets common TeX delimiters in prose, including `$…$`, `$$…$$`, `\(…\)` and `\[…\]`.

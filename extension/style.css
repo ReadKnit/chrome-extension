@@ -156,6 +156,7 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .book-row.selected { background: var(--selected); }
 .book-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .book-icon { display: flex; flex: none; color: var(--secondary); }
+.book-icon img { width: 16px; height: 16px; }
 .book-icon[title] { color: light-dark(oklch(50% 0.12 var(--site-hue)), oklch(78% 0.11 var(--site-hue))); }
 .book-text { position: relative; flex: 1; min-width: 0; --fade: 0px; }
 .book-title {

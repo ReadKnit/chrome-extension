@@ -149,6 +149,10 @@ function serve() {
       answer(200, MEDIA_TYPES.html, PICTURES_PAGE);
       return;
     }
+    if (address.hostname === 'other.test' && path === '/favicon.ico') {
+      answer(200, 'image/png', readFileSync(join(extension, 'icons/icon32.png')));
+      return;
+    }
     if (path === '/drawing.html') {
       answer(200, MEDIA_TYPES.html, DRAWING_PAGE);
       return;
@@ -1540,7 +1544,21 @@ test('library sorts books across sites and persists footer sort order', async ()
   await other.waitFor();
   methodBookId = await other.getAttribute('data-book');
   assert.equal(await rows.count(), await sidebar.locator('.book-row').count());
-  assert.notEqual(await iconColor(other), await iconColor(sidebar.locator('.book-row.selected')));
+  const fallback = sidebar.locator('.book-row.selected');
+  const favicon = sidebar.locator(`.book-row[data-book="${methodBookId}"] .book-icon img`);
+  await favicon.waitFor({ timeout: 5000 });
+  const pixel = await favicon.evaluate((image) => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0, 32, 32);
+    return [...context.getImageData(16, 5, 1, 1).data];
+  });
+  // The fixture has a blue top edge, unlike Chrome's generic globe.
+  const [red, green, blue, alpha] = pixel;
+  assert.ok(blue > red && blue > green && alpha === 255, pixel.join(', '));
+  assert.equal((await favicon.boundingBox()).width, 16);
+  assert.ok(await fallback.locator('.book-icon svg rect').isVisible());
+  assert.notEqual(await iconColor(other), await iconColor(fallback));
   assert.match(await other.locator('.book-title').textContent(), /Method Syntax/);
   assert.equal(await other.getAttribute('aria-description'), '1 page');
   assert.equal(await sidebar.locator('.book-row.selected').getAttribute('aria-description'), '5 pages');
@@ -1554,7 +1572,7 @@ test('library sorts books across sites and persists footer sort order', async ()
       await book.screenshot({ clip, animations: 'disabled',
         path: join(process.env.READKNIT_SCREENSHOTS, `library-icons-${colorScheme}.png`) });
     }
-    return iconColor(other);
+    return iconColor(fallback);
   };
   assert.notEqual(await previewIcons('light'), await previewIcons('dark'));
   await book.emulateMedia({ colorScheme: null });
@@ -1582,8 +1600,11 @@ test('library sorts books across sites and persists footer sort order', async ()
   await title.click();
   const descending = [...newest].sort(byTitle).reverse();
   assert.deepEqual(await titles(), descending);
+  const iconRequests = timesAsked('/favicon.ico');
   await book.reload();
-  await rows.first().waitFor();
+  await favicon.waitFor();
+  assert.equal(timesAsked('/favicon.ico'), iconRequests);
+  assert.ok(await fallback.locator('.book-icon svg rect').isVisible());
   assert.equal(await date.getAttribute('aria-pressed'), 'true');
   assert.equal(await title.getAttribute('aria-label'), 'Sort by title, Z–A');
   assert.deepEqual(await titles(), descending);
