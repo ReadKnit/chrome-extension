@@ -164,6 +164,8 @@ body.ready.library-folded #sidebar { transition: width 0.24s ease, border-color 
 .collection:has(.rename-field) .collection-more { display: none; }
 .collection:has(.rename-field) { min-height: 30px; padding-left: 20px; }
 .book-row.in-collection { padding-left: 26px; }
+.book-drag-preview { position: fixed; top: 0; left: 0; pointer-events: none; background: var(--panel); border-radius: 8px; }
+.book-drag-preview .book-actions { display: none; }
 .book-row.dragging, .collection.dragging { opacity: .55; transition: none; }
 .top-level-drop { display: none; margin-top: 6px; padding: 8px; text-align: center; font-size: 12px; color: var(--secondary); border: 1px dashed var(--line-strong); border-radius: 6px; }
 .dragging.in-collection ~ .top-level-drop { display: block; }

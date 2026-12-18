@@ -466,6 +466,9 @@ class LibraryPage {
     }
     const selected = this.picked.size;
     this.bookList.classList.toggle('picking', selected > 0);
+    for (const button of this.bookList.querySelectorAll('.book-more, .collection-more')) {
+      button.disabled = selected > 0;
+    }
     this.exportSelection.disabled = !selected || this.deleting;
     this.moveSelection.disabled = !selected || this.deleting;
     this.deleteSelection.disabled = !selected || this.deleting;
@@ -520,6 +523,25 @@ class LibraryPage {
     }
   }
 
+  selectionItems(books) {
+    const exporting = books.some((book) => this.exporting(book));
+    const missing = books.find((book) => !sourceOf(book));
+    const busy = books.find((book) => this.state.refetches[book.id]?.isWorking);
+    return [
+      { label: 'Export…', act: () => this.export(books), disabled: this.deleting || exporting },
+      { label: 'Move to…', act: () => this.chooseCollection(books.map((book) => book.id)), disabled: this.deleting },
+      {
+        label: 'Refetch from Source',
+        act: () => this.refetch(books),
+        disabled: this.deleting || missing || busy,
+        title: missing ? `“${missing.title}” has no saved source URL`
+          : busy ? `“${busy.title}” is already fetching` : `Refetch ${count(books.length, 'selected book')}`,
+      },
+      SEPARATOR,
+      { label: 'Delete…', act: () => this.deleteBooks(books), destructive: true, disabled: this.deleting || exporting },
+    ];
+  }
+
   bookItems(book, compact = false) {
     const source = sourceOf(book);
     const refetching = this.state.refetches[book.id]?.isWorking;
@@ -534,7 +556,7 @@ class LibraryPage {
       { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' },
       {
         label: 'Refetch from Source',
-        act: () => this.refetch(book),
+        act: () => this.refetch([book]),
         disabled: !source || refetching,
         title: source ? `Fetch this book again from ${source.address}. Keep the current title and author and skip excluded pages.` : 'This book has no saved source URL',
       },
@@ -548,13 +570,16 @@ class LibraryPage {
     ];
   }
 
-  async refetch(book) {
-    try {
-      await engine('refetch', { id: book.id });
-      this.say('');
-    } catch (error) {
-      this.say(`Couldn't refetch “${book.title}”: ${error.message}`);
+  async refetch(books) {
+    const failures = [];
+    for (const book of books) {
+      try {
+        await engine('refetch', { id: book.id });
+      } catch (error) {
+        failures.push(`Couldn't refetch “${book.title}”: ${error.message}`);
+      }
     }
+    this.say(failures.join(' '));
   }
 
   rename(book, label) {
@@ -604,7 +629,11 @@ class LibraryPage {
     event.preventDefault();
     const { left, bottom } = event.currentTarget.getBoundingClientRect();
     const at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: left + 12, y: bottom };
-    menu.open(this.bookItems(book), { name: 'Book', ...at });
+    if (this.picked.size) {
+      menu.open(this.selectionItems(this.pickedBooks()), { name: count(this.picked.size, 'selected book'), ...at });
+    } else {
+      menu.open(this.bookItems(book), { name: 'Book', ...at });
+    }
   }
 
 
@@ -669,7 +698,7 @@ class LibraryPage {
       'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
       onclick: (event) => {
         event.stopPropagation();
-        this.refetch(book);
+        this.refetch([book]);
       },
     }, `${newPages.length} new`) : null,
     h('span.book-text', {},
@@ -701,6 +730,20 @@ class LibraryPage {
     return this.dropTarget(row, this.collectionOf(book.id), book.id);
   }
 
+  dragPreview(event, row, sources) {
+    const bounds = row.getBoundingClientRect();
+    const copies = sources.map((source) => source.cloneNode(true));
+    const preview = h('div.book-drag-preview', {
+      'aria-hidden': 'true',
+      style: { width: `${bounds.width}px` },
+    }, copies);
+    document.body.append(preview);
+    const grabbed = copies[sources.indexOf(row)];
+    event.dataTransfer.setDragImage(preview, event.clientX - bounds.left, grabbed.offsetTop + event.clientY - bounds.top);
+    // Keep the rows rendered until Chrome snapshots the drag image.
+    requestAnimationFrame(() => preview.remove());
+  }
+
   dragSource(row, item, title) {
     row.draggable = true;
     row.ondragstart = (event) => {
@@ -711,9 +754,9 @@ class LibraryPage {
       } else {
         const ids = new Set(this.picked.has(item.id) ? this.pickedIds() : [item.id]);
         this.dragging = { ids };
-        for (const source of this.bookList.querySelectorAll('.book-row')) {
-          if (ids.has(Number(source.dataset.book))) source.classList.add('dragging');
-        }
+        const sources = [...this.bookList.querySelectorAll('.book-row')].filter((source) => ids.has(Number(source.dataset.book)));
+        if (sources.length > 1) this.dragPreview(event, row, sources);
+        for (const source of sources) source.classList.add('dragging');
       }
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', title);

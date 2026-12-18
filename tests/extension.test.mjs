@@ -2160,12 +2160,12 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal(await picked.count(), 2);
   const rowMore = rows.nth(1).locator('button.book-more');
   await rows.nth(1).hover();
-  assert.equal(await rowMore.evaluate((el) => getComputedStyle(el).opacity), '1');
-  await rowMore.click();
+  assert.ok(await rowMore.isDisabled());
+  await rows.nth(1).click({ button: 'right' });
   await book.getByRole('menuitem', { name: 'Export…' }).click();
-  const singleSheet = book.locator('dialog.export-sheet');
-  await singleSheet.getByRole('heading', { name: 'Export', exact: true }).waitFor();
-  await singleSheet.getByRole('button', { name: 'Cancel' }).click();
+  const selectionSheet = book.locator('dialog.export-sheet');
+  await selectionSheet.getByRole('heading', { name: 'Export 2 Books' }).waitFor();
+  await selectionSheet.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(await picked.count(), 2);
   await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await picked.count(), 1);
@@ -2252,9 +2252,15 @@ test('row and footer deletion confirm the target and preserve unselected books',
   assert.equal(new Set(colors).size, 1);
   await second.hover();
   await second.getByRole('checkbox').click();
-  await third.getByRole('checkbox').click();
-  await first.hover();
+  assert.ok(await first.locator('.book-more').isDisabled());
+  await first.click({ button: 'right' });
   const remove = book.getByRole('menuitem', { name: 'Delete…' });
+  assert.ok((await confirmDelete(remove, false)).includes(await second.getAttribute('title')));
+  await third.getByRole('checkbox').click();
+  await first.click({ button: 'right' });
+  assert.match(await confirmDelete(remove, false), /Delete 2 selected books/);
+  await book.keyboard.press('Escape');
+  await first.hover();
   await first.locator('.book-more').click();
   const title = await first.getAttribute('title');
   assert.ok((await confirmDelete(remove, false)).includes(title));
@@ -2263,7 +2269,9 @@ test('row and footer deletion confirm the target and preserve unselected books',
   await first.locator('.book-more').click();
   await confirmDelete(remove, true);
   await first.waitFor({ state: 'detached' });
-  assert.equal(await book.locator('#sidebar .book-row.picked').count(), 2);
+  await second.hover();
+  await second.getByRole('checkbox').click();
+  await third.getByRole('checkbox').click();
   const trash = book.getByRole('button', { name: 'Delete selected books' });
   assert.match(await confirmDelete(trash, false), /Delete 2 selected books/);
   assert.equal(await book.locator('#sidebar .book-row.picked').count(), 2);
@@ -3781,7 +3789,7 @@ test('custom book order and collections survive changes to sort and reloads', as
   assert.ok(await row(first).isVisible());
 });
 
-test('move selected books together through the footer or by dragging any selected row', async () => {
+test('move selected books together and refetch the selection from the sidebar menu', async () => {
   const ids = [];
   for (const path of ['reader.html', 'news.html', 'ch04-03-windows.html']) {
     const book = await bookOfPage(`${base}/book/${path}?move-test`);
@@ -3818,12 +3826,27 @@ test('move selected books together through the footer or by dragging any selecte
   assert.deepEqual(await order(), [first, last]);
   assert.equal(await page.locator('.book-row.picked').count(), 2);
 
+  await page.evaluate(() => {
+    const original = DataTransfer.prototype.setDragImage;
+    window.dragPreviews = [];
+    DataTransfer.prototype.setDragImage = function (image, x, y) {
+      const rows = [...image.querySelectorAll('.book-row')];
+      window.dragPreviews.push({
+        ids: rows.map((row) => row.dataset.book),
+        grabbed: rows.find((row) => y >= row.offsetTop && y < row.offsetTop + row.offsetHeight)?.dataset.book,
+      });
+      original.call(this, image, x, y);
+    };
+  });
   // An unselected book moves alone even with an active selection.
   await row(middle).dragTo(collection);
+  assert.deepEqual(await page.evaluate(() => window.dragPreviews), []);
   await collection.locator('.collection-count', { hasText: '3' }).waitFor();
   assert.deepEqual(await order(), [first, last, middle]);
   await row(last).dragTo(row(middle), { targetPosition: { x: 40, y: 24 } });
   await page.locator(`.collection + .book-row[data-book="${middle}"]`).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.dragPreviews), [{ ids: [first, last], grabbed: last }]);
+  await page.locator('.book-drag-preview').waitFor({ state: 'detached' });
   assert.deepEqual(await order(), [middle, first, last]);
   await move.click();
   await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Top level' });
@@ -3832,7 +3855,8 @@ test('move selected books together through the footer or by dragging any selecte
   await row(last).dragTo(collection);
   await collection.locator('.collection-count', { hasText: '3' }).waitFor();
   assert.deepEqual(await order(), [middle, first, last]);
-  // A row action still applies to one book. The footer can then merge a mixed selection.
+  assert.ok(await collection.locator('.collection-more').isDisabled());
+  await page.keyboard.press('Escape');
   await row(last).hover();
   await row(last).locator('.book-more').click();
   await page.getByRole('menuitem', { name: 'Move to…' }).click();
@@ -3843,7 +3867,24 @@ test('move selected books together through the footer or by dragging any selecte
   const zines = page.locator('.collection[title="Zines"]');
   await zines.waitFor();
   await collection.locator('.collection-count', { hasText: '2' }).waitFor();
-  await move.click();
+  for (const id of [first, last]) {
+    await row(id).hover();
+    await row(id).getByRole('checkbox').click();
+  }
+  await row(middle).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: '2 selected books' });
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export…', 'Move to…', 'Refetch from Source', 'Delete…']);
+  await menu.getByRole('menuitem', { name: 'Refetch from Source' }).click();
+  await page.waitForFunction(async (ids) => {
+    const { refetches } = (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value;
+    return ids.every((id) => refetches[id]?.first === undefined && refetches[id]?.fetch.state === 'done');
+  }, [first, last], { timeout: 15_000 });
+  assert.ok(await page.evaluate(async (id) => {
+    const { refetches } = (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value;
+    return !refetches[id] || refetches[id].first;
+  }, middle));
+  await row(middle).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Move to…' }).click();
   await destination.selectOption('Together');
   await submit.click();
   await zines.locator('.collection-count', { hasText: '0' }).waitFor();
