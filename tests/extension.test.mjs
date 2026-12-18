@@ -1001,6 +1001,14 @@ test('failed Refetch reports the HTTP error and leaves the existing book intact'
   assert.equal(await chaptersOf(book).count(), 3);
 });
 
+async function checkReaderBackground(book) {
+  const colors = await book.locator('iframe.preview').evaluate((frame) =>
+    [document.documentElement, frame.parentElement, frame, frame.contentDocument.documentElement]
+      .map((el) => getComputedStyle(el).backgroundColor));
+  assert.equal(new Set(colors).size, 1, colors.join(', '));
+  return colors[0];
+}
+
 test('chapter preview adapts to dark color scheme with light text on a dark background', async () => {
   const book = await openBookWithId(crawled);
   await book.emulateMedia({ colorScheme: 'dark' });
@@ -1011,7 +1019,7 @@ test('chapter preview adapts to dark color scheme with light text on a dark back
     return (r * 299 + g * 587 + b * 114) / 1000;
   };
   const text = await preview.locator('p').first().evaluate((p) => getComputedStyle(p).color);
-  const page = await book.locator('iframe.preview').evaluate((frame) => getComputedStyle(frame).backgroundColor);
+  const page = await checkReaderBackground(book);
   assert.ok(brightness(text) > 150 && brightness(page) < 100, `${text} on ${page}`);
   await screenshot(book, 'book-dark');
   await book.emulateMedia({ colorScheme: 'light' });
@@ -1028,10 +1036,13 @@ test('title bar slides over the reader, waits to hide, and remembers the Reading
   const page = await context.newPage();
   await page.goto(`chrome-extension://${id}/library.html?book=${crawled}`);
   const frame = page.locator('iframe.preview');
-  await frame.waitFor();
+  await page.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   const toolbar = page.locator('.book-toolbar');
   const hidden = () => page.waitForFunction(() => document.querySelector('.book-toolbar').getBoundingClientRect().bottom <= 0, null, { timeout: 3500 });
   await page.mouse.move(650, 330);
+  await page.waitForTimeout(1100);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await page.mouse.wheel(0, 150);
   await hidden();
   const before = await frame.boundingBox();
   await revealTitleBar(page);
@@ -1065,6 +1076,7 @@ test('title bar slides over the reader, waits to hide, and remembers the Reading
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await setAutoHide(true);
   await page.mouse.move(650, 330);
+  await page.mouse.wheel(0, 150);
   await hidden();
   await page.keyboard.press('Tab');
   await page.getByRole('button', { name: 'Reading Tools' }).focus();
@@ -1117,6 +1129,14 @@ test('reader scroll direction reveals and hides the title bar without reacting t
   await page.mouse.move(650, 350);
   await page.waitForTimeout(250);
   assert.equal((await toolbar.boundingBox()).y, 0);
+  await waitForBar(false);
+  await openChapters(page);
+  await chaptersOf(page).filter({ hasText: 'Counting and Borrowing' }).click();
+  await frame.getByText('The Borrow Rules').first().waitFor();
+  await page.mouse.move(650, 350);
+  await page.waitForTimeout(1100);
+  assert.equal((await toolbar.boundingBox()).y, 0);
+  await scroll(100);
   await waitForBar(false);
   await page.close();
 });
@@ -1201,6 +1221,7 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   }));
   const shown = { page: 'rgb(244, 236, 216)', width: 40, zoom: '1.2' };
   const chosen = await read();
+  assert.equal(await checkReaderBackground(book), shown.page);
   assert.match(chosen.font, /Georgia/);
   assert.deepEqual({ page: chosen.page, width: chosen.width, zoom: chosen.zoom }, shown);
   await book.reload();
@@ -1208,6 +1229,7 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   await chaptersOf(book).nth(1).click();
   await preview.locator('h1.title_head').waitFor();
   const kept = await read();
+  assert.equal(await checkReaderBackground(book), shown.page);
   assert.deepEqual({ page: kept.page, width: kept.width, zoom: kept.zoom }, shown);
   await revealTitleBar(book);
   await toolsButton.click();

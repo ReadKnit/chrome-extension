@@ -116,6 +116,7 @@ export class BookView {
   }
 
   close() {
+    document.documentElement.style.removeProperty('--reader-background');
     this.releaseImages();
     this.speech.stop();
     this.listening.abort();
@@ -175,7 +176,8 @@ export class BookView {
   preferencesChanged() {
     if (this.header.classList.contains('auto-hide') !== this.preferences().autoHideTitleBar) {
       this.header.classList.toggle('auto-hide', this.preferences().autoHideTitleBar);
-      this.header.classList.remove('scroll-hide', 'scroll-reveal', 'reveal');
+      this.header.classList.remove('scroll-hide', 'reveal');
+      this.header.classList.add('scroll-reveal');
       this.applyReading();
     }
     this.refreshHeader();
@@ -223,6 +225,10 @@ export class BookView {
     const order = this.selected;
     const request = ++this.request;
     if (order == null) return;
+    if (this.preview.dataset.chapter !== String(order)) {
+      this.header.classList.remove('scroll-hide');
+      this.header.classList.add('scroll-reveal');
+    }
     try {
       const chapter = await engineApart('chapter', { id: this.id, order });
       if (request !== this.request || this.listening.signal.aborted) {
@@ -271,7 +277,6 @@ export class BookView {
     setByline(document, chapter, this.summary?.lang_code);
     enhanceChapter(document);
     const found = place.found ? markFound(document, place.found) : null;
-    this.header.classList.remove('scroll-reveal', 'scroll-hide');
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
     // Pointer events in the chapter do not bubble to the surrounding reader.
@@ -340,12 +345,13 @@ export class BookView {
     // Leave room for the revealed bar without shifting the heading on scroll.
     const clearance = (this.toolbar.offsetHeight + 12) / this.tools.settings.size;
     return this.tools.css + `\n@media (hover: hover) and (pointer: fine) {
+      html { scroll-padding-top: ${clearance}px; }
       h1.title_head { margin-top: max(1.2em, ${clearance}px); }
     }`;
   }
 
   applyReading() {
-    this.reader.style.backgroundColor = this.tools.theme.page ?? 'var(--background)';
+    document.documentElement.style.setProperty('--reader-background', this.tools.theme.page ?? 'Canvas');
     this.contents.style.color = this.tools.theme.text ?? 'var(--text)';
     this.preview.style.colorScheme = this.tools.colorScheme;
     const style = this.preview.contentDocument?.getElementById('readknit-reading');
@@ -384,7 +390,7 @@ export class BookView {
     this.reader = h('div.reader-stage', this.preview, this.readTrack);
     this.buildRail();
     this.applyReading();
-    this.header = h('header.book-header', this.toolbar, this.tools.element, this.speech.menu, this.speech.status, this.tasks, this.statusLines);
+    this.header = h('header.book-header.scroll-reveal', this.toolbar, this.tools.element, this.speech.menu, this.speech.status, this.tasks, this.statusLines);
     this.header.classList.toggle('auto-hide', this.preferences().autoHideTitleBar);
     this.element = h('section.book', this.header,
       h('div.book-body', h('div.preview-area', this.reader)));
@@ -408,6 +414,7 @@ export class BookView {
     let previous = view.scrollY;
     let distance = 0;
     let manualUntil = 0;
+    let scrollingUp;
     const reveal = (show) => {
       header.classList.toggle('scroll-reveal', show);
       header.classList.toggle('scroll-hide', !show && !header.classList.contains('reveal'));
@@ -417,6 +424,7 @@ export class BookView {
     // so a later jump from speech or navigation cannot inherit it.
     const begin = (up) => {
       if (!header.classList.contains('auto-hide')) return;
+      scrollingUp = up;
       if (up && view.scrollY <= 0) {
         manualUntil = 0;
         reveal(true);
@@ -446,6 +454,8 @@ export class BookView {
         return;
       }
       manualUntil = performance.now() + 200;
+      // Overscroll can bounce back against the gesture. Don't count that as a reversal.
+      if (scrollingUp !== undefined && scrollingUp !== (delta < 0)) return;
       if (delta * distance < 0) distance = 0;
       distance += delta;
       if (y > 0 && Math.abs(distance) < SCROLL_THRESHOLD) return;

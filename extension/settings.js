@@ -538,7 +538,7 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       element: h('section.settings-pane',
         h('h2', 'Reading'),
         h('label.toggle', autoHide, 'Automatically hide the title bar'),
-        h('p.meta', 'Move the pointer to the top of the reader to show the title bar. It stays visible on touch-only devices.')),
+        h('p.meta', 'Scroll down to hide the title bar. Scroll up or move the pointer to the top of the reader to show it. It stays visible on touch-only devices.')),
     },
     mcp: {
       title: 'MCP',

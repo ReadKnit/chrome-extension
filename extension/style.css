@@ -23,7 +23,7 @@
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color: var(--text);
-  background: var(--background);
+  background: var(--reader-background, var(--background));
   accent-color: var(--accent-solid);
 }
 
@@ -259,7 +259,7 @@ button.dismiss:hover:not(:disabled) { background: var(--hover); color: var(--tex
 button.dismiss svg { width: 12px; height: 12px; }
 
 .book-body { flex: 1; display: flex; min-height: 0; position: relative; }
-.reader-stage { container-type: size; position: relative; display: flex; flex: 1; min-height: 0; }
+.reader-stage { background: var(--reader-background); container-type: size; position: relative; display: flex; flex: 1; min-height: 0; }
 .reader-stage:has(.contents:not([hidden])) { padding-left: 36px; }
 nav.contents {
   /* Balance the list button above the marks so the stack itself is centered. */
@@ -381,7 +381,7 @@ button.tool.voice-button { padding: 0 6px; }
 button.tool[aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px var(--selected), 0 0 0 4px var(--accent-solid); }
 .sample { font-size: 14px; }
 button.tool.size-value { min-width: 50px; padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
-iframe.preview { flex: 1; min-width: 0; border: none; background: var(--background); }
+iframe.preview { flex: 1; min-width: 0; border: none; background: inherit; }
 .read-track { position: absolute; bottom: 0; left: 0; right: 0; height: 2px; pointer-events: none; }
 .read-fill { width: 0; height: 100%; background: var(--accent-solid); opacity: 0.7; }
 .context-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: var(--shadow); }

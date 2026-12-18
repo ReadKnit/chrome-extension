@@ -45,7 +45,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 
 - **Jump to a chapter** using the lines along the left edge of the page. The bold line marks your current chapter. Hover over a line to see its title or click it to jump. Use the up and down arrows to read the previous or next chapter. Click the list icon to reveal all titles. Press Escape to collapse the list.
 - **Browse** all your books in one list in **Library**. Jump between chapters offline or search the full text of every book at once. ReadKnit saves a small copy of the site icon with the book when available. Otherwise the sidebar shows a solid cover colored by site. Refetching an older book without an icon checks the site's `/favicon.ico`.
-- **Show the title bar** by scrolling up or moving the pointer to the top of the reader. Scroll down to hide it. To keep it visible, turn off **Automatically hide the title bar** in **Settings → Reading**.
+- **The title bar** stays visible when you open a book or change chapters until you scroll down. Scroll up or move the pointer to the top of the reader to bring it back. To keep it visible, turn off **Automatically hide the title bar** in **Settings → Reading**.
 - **Customize** the theme, font, column width, and text zoom in **Reading Tools**, or add your own CSS.
 - **Read code** with syntax highlighting for supported language tags. Use the controls above a listing to wrap long lines or copy the original code.
 - **Read equations** offline. The preview displays MathML and typesets common TeX delimiters in prose, including `$…$`, `$$…$$`, `\(…\)` and `\[…\]`.

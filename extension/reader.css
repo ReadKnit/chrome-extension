@@ -1,4 +1,6 @@
+:where(html) { background-color: Canvas; }
 :root {
+  overscroll-behavior-y: contain;
   --rk-accent: light-dark(#394bb2, #b1bcff);
   --rk-line: color-mix(in srgb, currentColor 15%, transparent);
   --rk-wash: color-mix(in srgb, currentColor 4%, transparent);
