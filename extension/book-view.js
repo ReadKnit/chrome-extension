@@ -494,13 +494,16 @@ export class BookView {
 
   centerChapter() {
     const selected = this.chapterRows.querySelector('.selected');
-    if (selected) this.chapterRows.scrollTop = selected.offsetTop + (selected.offsetHeight - this.chapterRows.clientHeight) / 2;
+    if (!selected || !selected.offsetHeight) return;
+    const visible = Math.floor(this.chapterRows.clientHeight / selected.offsetHeight);
+    this.chapterRows.scrollTop = selected.offsetTop - Math.floor(visible / 2) * selected.offsetHeight;
   }
 
   closeContents() {
     this.chapterHint.hidden = true;
     if (this.contents.classList.contains('expanded')) {
       this.contents.classList.remove('expanded');
+      this.centerChapter();
       this.chaptersButton.setAttribute('aria-expanded', 'false');
       if (this.contents.contains(document.activeElement)) this.chaptersButton.focus({ preventScroll: true });
     }

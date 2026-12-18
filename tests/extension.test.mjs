@@ -1193,6 +1193,39 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward'], ['Refetch']]);
 });
 
+test('compact and expanded chapter rails fit the same chapters as the window resizes', async () => {
+  const book = await openBookWithId(crawled);
+  const stack = book.locator('.chapter-rows');
+  // Extend the fixture on both sides of the active chapter.
+  await stack.evaluate((list) => {
+    const other = list.lastElementChild;
+    for (let i = 0; i < 40; i++) {
+      list.prepend(other.cloneNode(true));
+      list.append(other.cloneNode(true));
+    }
+  });
+  const range = () => stack.evaluate((list) => {
+    const step = list.firstElementChild.offsetHeight;
+    return { first: list.scrollTop / step, count: list.clientHeight / step, step };
+  });
+  let previous = Infinity;
+  for (const height of [800, 480]) {
+    await book.setViewportSize({ width: 1080, height });
+    await book.waitForFunction(() => {
+      const list = document.querySelector('.chapter-rows');
+      return Math.abs(list.querySelector('.selected').offsetTop - list.scrollTop - list.clientHeight / 2) <= 6;
+    });
+    const compact = await range();
+    assert.ok(Number.isInteger(compact.count) && compact.count > 0 && compact.count < previous);
+    previous = compact.count;
+    await openChapters(book);
+    const expanded = await range();
+    assert.deepEqual(expanded, { ...compact, step: compact.step * 2 });
+    await book.keyboard.press('Escape');
+    assert.deepEqual(await range(), compact);
+  }
+});
+
 test('chapter rail previews and unfolds titles, navigates and closes while the footer tracks scroll progress', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
@@ -1222,7 +1255,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the f
   assert.equal(await button.getAttribute('aria-expanded'), 'true');
   await book.waitForFunction(() => getComputedStyle(document.querySelector('.chapter .rail-title')).opacity === '1');
   const after = await rows.nth(2).boundingBox();
-  assert.equal(after.y, before.y);
+  assert.equal(after.y + after.height / 2, before.y + before.height / 2);
   assert.ok(after.width > before.width);
   await screenshot(book, 'chapters');
   await book.setViewportSize({ width: 680, height: 210 });
