@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16">
+  <style>
+    path { stroke: #5e5f6b; }
+    @media (prefers-color-scheme: dark) { path { stroke: #a9aab6; } }
+  </style>
+  <path d="m4 6 4 4 4-4" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+</svg>

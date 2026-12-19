@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareBooks } from '../extension/books.js';
+import { compareBooks, pageUpdates } from '../extension/books.js';
 
 const books = [
   { id: 1, title: 'Volume 10', created_at: 100 },
@@ -29,4 +29,13 @@ test('the other sort breaks ties in the primary sort', () => {
   assert.deepEqual(order('asc', 'desc', 'title'), [1, 3, 2, 4]);
   assert.deepEqual(order('desc', 'asc', 'title'), [4, 2, 3, 1]);
   assert.deepEqual(order('desc', 'desc', 'title'), [1, 3, 4, 2]);
+});
+
+test('page updates retain discovery order and titles across nested links and fragments', () => {
+  const listed = [
+    { url: 'a', sub_urls: [{ url: 'b#top' }, { url: 'c#one', title: ' ' }] },
+    { url: 'd' }, { url: 'c#two', title: ' Chapter C ' }, { url: 'c', title: 'Other' },
+  ];
+  const sections = [{ source_url: 'a', sections: [{ source_url: 'b#end' }] }];
+  assert.deepEqual(pageUpdates(listed, sections), { newPages: ['c', 'd'], pageTitles: ['Chapter C', ''] });
 });

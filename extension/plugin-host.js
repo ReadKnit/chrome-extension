@@ -52,4 +52,5 @@ async function ask(question, library = null) {
 
 export const describedBy = (source, library = null) => ask({ ask: 'describe', source }, library);
 
-export const renderingOf = (source, document, assets, extension) => ask({ ask: 'render', source, document, assets, extension });
+export const renderingOf = (source, document, assets, extension, library = null) =>
+  ask({ ask: 'render', source, document, assets, extension }, library);

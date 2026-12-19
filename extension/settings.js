@@ -9,32 +9,11 @@ import {
 import { detailsOf, sourceOf } from './books.js';
 import { engine } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
-import { PLUGINS_REPOSITORY, providedPlugins } from './plugin-repository.js';
-import { PLUGINS_UPDATE } from './plugin-storage.js';
-
-export const SETTINGS_TITLE = 'Settings: content updates, reading, MCP library sharing, and export plugins';
-
-let available = null;
-function mark(button) {
-  button.classList.toggle('marked', Boolean(available));
-  button.title = available ? `${SETTINGS_TITLE}. Version ${available.version} of ReadKnit's plugins is available.` : SETTINGS_TITLE;
-}
-function marked(record) {
-  available = record?.available ?? null;
-  document.querySelectorAll('button[data-opens="settings"]').forEach(mark);
-}
-chrome.storage.local.get(PLUGINS_UPDATE).then(({ [PLUGINS_UPDATE]: record }) => marked(record));
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && PLUGINS_UPDATE in changes) {
-    marked(changes[PLUGINS_UPDATE].newValue);
-  }
-});
-
-export function markingUpdates(button) {
-  button.dataset.opens = 'settings';
-  mark(button);
-  return button;
-}
+import { PLUGINS_REPOSITORY } from './plugin-repository.js';
+import {
+  askBackground, contentNotices, contentSimulation, installSimulatedPlugins, markPluginsSeen, notices, pendingPages, unseenPlugins,
+  pluginRecord, simulatePluginUpdates,
+} from './settings-notices.js';
 
 const when = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -270,8 +249,13 @@ function approve(slot, metadata, dependencies) {
   });
 }
 
-function pluginsPane() {
+function pluginsPane(signal) {
   const list = h('ul.plugin-list');
+  const icon = (image, shipped) => h('span.plugin-image',
+    image ? h('img.plugin-icon', { src: image, alt: '' }) : h('span.plugin-icon'),
+    shipped ? h('span.plugin-shipped', {
+      role: 'img', 'aria-label': 'Built into ReadKnit', title: 'Built into ReadKnit', innerHTML: ICONS.package,
+    }) : null);
   const approval = h('div.plugin-approval', { hidden: true });
   const status = h('p.plugin-status', { hidden: true });
   const say = (text, { error = false, working = false } = {}) => {
@@ -282,7 +266,20 @@ function pluginsPane() {
   const draw = async () => {
     try {
       const plugins = await readPlugins();
-      fill(list, plugins.length ? plugins.map(row) : h('li.hint', {}, 'None'));
+      const ids = pluginRecord.available?.ids ?? [];
+      const rows = plugins.map(row);
+      // An added override can hide a built-in format. Never attach its update to the override.
+      for (const id of ids) {
+        if (!plugins.some((plugin) => plugin.shipped && plugin.metadata.id === id)) {
+          rows.push(h('li.plugin', icon(null, true),
+            h('span.plugin-text', h('span.plugin-name', {}, id)), offer(id, id)));
+        }
+      }
+      // Keep the normal order within each group, with actionable updates visible first.
+      const pending = (row) => Number(Boolean(row.querySelector('.plugin-update')));
+      rows.sort((a, b) => pending(b) - pending(a));
+      fill(list, rows.length ? rows : h('li.hint', {}, 'None'));
+      acknowledge();
     } catch (error) {
       say(`Couldn't load plugins: ${error.message}`, { error: true });
     }
@@ -298,14 +295,19 @@ function pluginsPane() {
       },
     });
     const downloads = (metadata.approved_deps ?? []).map(({ id }) => addresses[id]);
+    const simulated = shipped && pluginRecord.simulation?.[metadata.id];
+    const version = simulated && !pluginRecord.available?.ids.includes(metadata.id) ? simulated : metadata.version;
     return h('li.plugin',
-      metadata.icon ? h('img.plugin-icon', { src: metadata.icon, alt: '' }) : h('span.plugin-icon'),
+      icon(metadata.icon, shipped),
       h('span.plugin-text',
-        h('span.plugin-name', {}, metadata.name, ' ', h('span.plugin-version', {}, metadata.version)),
+        h('span.plugin-title',
+          h('span.plugin-name', {}, metadata.name, ' ', h('span.plugin-version', {}, version)),
+          shipped ? null : h('span.plugin-added', {}, 'Added')),
         h('span.plugin-desc', {}, metadata.description),
         downloads.length ? h('span.plugin-desc', {}, `Downloaded: ${downloads.join(', ')}`) : null),
-      h('label.toggle', {}, toggle, 'Enabled'),
-      shipped ? h('span.plugin-shipped', {}, 'Built in') : h('button.small', {
+      shipped ? offer(metadata.id, metadata.name) : null,
+      toggle,
+      shipped ? null : h('button.small.remove-plugin', {
         type: 'button',
         'aria-label': `Remove ${metadata.name}`,
         onclick: async () => {
@@ -361,70 +363,152 @@ function pluginsPane() {
     },
   });
   const updates = h('div.plugin-updates');
-  const asked = async (command) => {
-    const answer = await chrome.runtime.sendMessage({ to: 'background', command });
-    if (answer?.error) {
-      throw new Error(answer.error);
+  let working = '';
+  let failure = '';
+  const run = async (command, ids, message) => {
+    if (pluginRecord.simulation) {
+      installSimulatedPlugins(ids);
+      return;
     }
-    return answer.record;
+    working = message;
+    failure = '';
+    const revision = pluginRecord.available?.revision;
+    drawUpdates();
+    try {
+      await askBackground(command, { ids, revision });
+    } catch (error) {
+      failure = error.message;
+    } finally {
+      working = '';
+      drawUpdates();
+    }
   };
-  const checkButton = h('button.small', {
-    type: 'button',
-    onclick: async () => {
-      drawUpdates({ ...shown, working: `Checking ${PLUGINS_REPOSITORY}…` });
-      try {
-        drawUpdates(await asked('checkPlugins'));
-      } catch (error) {
-        drawUpdates({ ...shown, error: error.message });
-      }
-    },
-  }, 'Check for Updates');
-  const updateButton = h('button.small.primary', {
-    type: 'button',
-    onclick: async () => {
-      drawUpdates({ ...shown, working: `Updating to version ${shown.available.version}…` });
-      try {
-        drawUpdates(await asked('updatePlugins'));
-        await draw();
-      } catch (error) {
-        drawUpdates({ ...shown, error: error.message });
-      }
-    },
-  }, 'Update');
-  let shown = {};
-  const drawUpdates = (record = {}) => {
-    shown = { ...record, working: undefined };
-    const { working = null, version = null, available = null, checkedAt = null, error = null } = record;
-    checkButton.disabled = updateButton.disabled = Boolean(working);
+  const offer = (id, name) => {
+    const { available, simulation } = pluginRecord;
+    if (!available?.ids?.includes(id)) return null;
+    const version = simulation?.[id] ?? available.version;
+    const label = simulation ? `Simulated update · Version ${version}` : `Plugin collection · Release ${version}`;
+    const summary = simulation ? 'This preview only changes the displayed version.'
+      : available.changes.flatMap((entry) => entry.changes).slice(0, 2).join(' ') || 'A new release is available.';
+    const url = `https://${PLUGINS_REPOSITORY}/blob/${simulation ? 'main' : available.revision}/index.json`;
+    const button = h('button.plugin-update', {
+      type: 'button', 'aria-label': `Update ${name}`, 'aria-description': `${label}. ${summary}`,
+      onclick: () => run('updatePlugins', [id], `Updating ${name}…`),
+    }, h('span.tool-icon', { innerHTML: ICONS.export }), simulation ? version : `Release ${version}`);
+    const notes = h('span.plugin-notes',
+      h('strong', {}, label), h('span', {}, summary),
+      h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' },
+        simulation ? 'Collection changelog' : 'Full release notes', h('span.tool-icon', { innerHTML: ICONS.link })));
+    return h('span.plugin-offer', {
+      onmouseenter: () => { notes.hidden = false; },
+      onfocusin: () => { notes.hidden = false; },
+      onkeydown: (event) => {
+        if (event.key !== 'Escape' || notes.hidden) return;
+        event.preventDefault();
+        button.focus();
+        notes.hidden = true;
+      },
+    }, button, notes);
+  };
+  const acknowledge = () => {
+    if (list.isConnected && !document.hidden && list.querySelector('.plugin-update')) {
+      markPluginsSeen().catch((error) => say(error.message, { error: true }));
+    }
+  };
+  document.addEventListener('visibilitychange', acknowledge, { signal });
+  const drawUpdates = () => {
+    const { checkedAt, available, error, simulation } = pluginRecord;
+    const ids = available?.ids ?? [];
+    const summary = ids.length ? count(ids.length, 'update') + ' available'
+      : simulation || (checkedAt && !error) ? 'Up to date' : 'Built-in plugins';
+    // Drop stale actions before switching between simulated and real updates.
+    if (list.hasAttribute('data-simulated') !== Boolean(simulation)) {
+      list.toggleAttribute('data-simulated', Boolean(simulation));
+      fill(list);
+    }
+    list.inert = Boolean(working);
     fill(updates,
-      h('p.meta', {},
-        working ? h('span.spinner') : null,
-        working ?? (version ? `ReadKnit's built-in plugins are at version ${version}.` : null),
-        !working && checkedAt ? ` Last checked ${new Date(checkedAt * 1000).toLocaleString()}${available || error ? '' : ' — up to date'}.` : null,
-        !working && error ? h('span.error', {}, ` ${error}`) : null,
-        ' ',
-        checkButton),
-      available ? h('div.plugin-update',
-        h('p', {}, h('strong', {}, `Version ${available.version} is available`), ` from ${PLUGINS_REPOSITORY}. Changes:`),
-        available.changes.map((entry) => h('div', {},
-          available.changes.length > 1 ? h('p.meta', {}, entry.version) : null,
-          h('ul', {}, entry.changes.map((line) => h('li', {}, line))))),
-        updateButton) : null);
+      h('div.notice-row',
+        h('div.notice-text', { role: 'status' },
+          h('strong', {}, simulation ? `Simulation · ${summary}` : working || summary),
+          checkedAt ? h('span.meta', {}, `Last checked ${when(checkedAt)}`) : null),
+        simulation ? h('button.small', { onclick: () => simulatePluginUpdates(null) }, 'End simulation') : h('button.small', {
+          disabled: Boolean(working),
+          onclick: () => run('checkPlugins', [], `Checking ${PLUGINS_REPOSITORY}…`),
+        }, 'Check for Updates'),
+        ids.length > 1 ? h('button.small.primary', {
+          disabled: Boolean(working),
+          onclick: () => run('updatePlugins', ids, 'Updating plugins…'),
+        }, 'Update all') : null),
+      !simulation && !working && (failure || error) ? h('p.error', { role: 'alert' }, failure || error) : null);
+    if (!working) draw();
   };
-  Promise.all([chrome.storage.local.get(PLUGINS_UPDATE), providedPlugins()])
-    .then(([{ [PLUGINS_UPDATE]: record }, { version }]) => drawUpdates({ ...record, version }));
-  draw();
-  return h('section.settings-pane',
+  notices.addEventListener('plugins', drawUpdates, { signal });
+  drawUpdates();
+  const element = h('section.settings-pane',
     h('h2', {}, 'Plugins'),
-    h('p.meta', {}, 'Export formats are powered by plugins. Each plugin runs in a sandbox that can access only the book being exported and the data assets you approve—never the web, your library, or Chrome APIs. ReadKnit\'s built-in formats ship as plugins; when updates are available on GitHub, they appear here with their changelog and install only when you click Update. Disabling a plugin hides it from Export until re-enabled. An added plugin with the same ID as a built-in format overrides that format while enabled; any other appears under its chosen group or under Plugins.'),
+    h('p.meta', {}, 'Export plugins run in a sandbox with access only to the book being exported and the data assets you approve. Hover over or focus a download button for release notes. Click it to update that plugin, or choose Update all.'),
     updates,
     list,
     approval,
+    h('p.meta', {}, 'Disabled plugins are hidden from Export. An enabled plugin with the same ID as a built-in format overrides it. Other plugins appear under their chosen group or under Plugins.'),
     h('div.add-row', addButton, fileInput),
     status);
+  return { element, acknowledge };
 }
 
-function debuggingPane() {
+function pluginSimulation(signal) {
+  const choices = h('div.simulation-choices');
+  const all = h('input', { type: 'checkbox', disabled: true });
+  const selected = h('span.meta');
+  const status = h('p.meta', { role: 'status' });
+  const end = h('button.small', { onclick: () => simulatePluginUpdates(null) }, 'End simulation');
+  const show = () => {
+    end.hidden = !pluginRecord.simulation;
+    status.textContent = end.hidden ? '' : 'Simulation active. Open Plugins to try the update controls.';
+  };
+  notices.addEventListener('plugins', show, { signal });
+  show();
+  const formats = new Map();
+  const selection = () => Array.from(choices.querySelectorAll('input:checked'), (input) => formats.get(input.value));
+  const start = h('button.small', {
+    disabled: true,
+    onclick: () => simulatePluginUpdates(selection()),
+  }, 'Simulate update');
+  const sync = () => {
+    const total = selection().length;
+    all.checked = total > 0 && total === formats.size;
+    all.indeterminate = total > 0 && !all.checked;
+    selected.textContent = `${total} of ${formats.size} selected`;
+    start.disabled = !total;
+    start.textContent = total > 1 ? 'Simulate updates' : 'Simulate update';
+  };
+  choices.addEventListener('change', sync);
+  all.addEventListener('change', () => {
+    for (const input of choices.querySelectorAll('input')) input.checked = all.checked;
+    sync();
+  });
+  readPlugins().then((plugins) => {
+    for (const { shipped, metadata } of plugins) {
+      if (!shipped) continue;
+      const { id, name } = metadata;
+      const checked = pluginRecord.simulation ? Object.hasOwn(pluginRecord.simulation, id) : !formats.size;
+      formats.set(id, metadata);
+      choices.append(h('label', h('input', { type: 'checkbox', value: id, checked }), name));
+    }
+    all.disabled = !formats.size;
+    sync();
+    if (!formats.size) status.textContent = 'No built-in plugins available.';
+  }).catch((error) => { status.textContent = error.message; });
+  return h('div',
+    h('h3', {}, 'Plugin updates'),
+    h('p.meta', {}, 'Choose one or more built-in plugins to show newer versions in this Library tab. Simulated updates never download or install files.'),
+    h('div.simulation-picker', { role: 'group', 'aria-label': 'Plugins to simulate' },
+      h('div', h('label', all, 'All built-in plugins'), selected), choices),
+    h('div.watch-row', start, end), status);
+}
+
+function debuggingPane(signal) {
   const kept = courtesy();
   const toggle = (name, label) => {
     const input = h('input.switch', {
@@ -442,11 +526,14 @@ function debuggingPane() {
     toggle('robots', 'Respect robots.txt rules'),
     h('p.meta', {}, 'Applies to automated discovery and background checks: sitemaps, followed links, and scheduled source checks.'),
     toggle('refusals', 'Honor Retry-After delays and stop after repeated refusals'),
-    h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and fetching stops for any site that returns five consecutive 403 or 429 responses.'));
+    h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and fetching stops for any site that returns five consecutive 403 or 429 responses.'),
+    pluginSimulation(signal), contentSimulation(signal));
 }
 
 export async function openSettings({ pane = 'sources', sites = [] } = {}) {
-  if (available && pane === 'sources') {
+  const controller = new AbortController();
+  const { signal } = controller;
+  if (unseenPlugins().length && pane === 'sources') {
     pane = 'plugins';
   }
   const { sources, autoHideTitleBar } = await readPreferences();
@@ -466,12 +553,14 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
   const muted = siteList([...sources.muted], { addLabel: 'Mute', removeLabel: 'Unmute', suggestions });
   const styles = siteStyles(sources.css, suggestions);
 
+  const updates = contentNotices(signal);
   const panes = {
     sources: {
       title: 'Content Updates',
       icon: ICONS.watch,
       element: h('section.settings-pane',
         h('h2', {}, 'Content Updates'),
+        updates.element,
         h('h3', {}, 'Watch for New Pages'),
         h('p.meta', {}, 'Automatically check each book\'s source for new pages after the configured interval has passed since its last fetch or check (for example, a daily check runs at 11 PM for a book fetched at 11 PM). A badge showing the new-page count appears beside the book in the library—click it to refetch. Books with a custom interval keep their own schedule.'),
         h('div.watch-row', h('label.toggle', {}, watchToggle, 'Check sources'), interval.element),
@@ -500,18 +589,31 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
     plugins: {
       title: 'Plugins',
       icon: ICONS.plugin,
-      element: pluginsPane(),
+      ...pluginsPane(signal),
     },
-    ...(DEBUG_BUILD ? { debugging: { title: 'Debugging', icon: ICONS.settings, element: debuggingPane() } } : {}),
+    ...(DEBUG_BUILD ? { debugging: { title: 'Debugging', icon: ICONS.settings } } : {}),
   };
   const tabs = h('div.settings-tabs', { role: 'tablist', 'aria-label': 'Settings' });
   const content = h('div.settings-content', { role: 'tabpanel' });
+  const drawTabs = () => {
+    const counts = { plugins: unseenPlugins().length, sources: pendingPages() };
+    for (const tab of tabs.children) {
+      const key = tab.dataset.pane;
+      tab.setAttribute('aria-selected', String(key === pane));
+      const badge = tab.querySelector('.notice-count');
+      if (!badge) continue;
+      badge.hidden = !counts[key];
+      badge.textContent = counts[key] || '';
+      tab.ariaDescription = counts[key] ? count(counts[key], key === 'plugins' ? 'plugin update' : 'new page') : null;
+    }
+  };
+  notices.addEventListener('plugins', drawTabs, { signal });
+  notices.addEventListener('books', drawTabs, { signal });
   const choose = (name) => {
     pane = name;
-    fill(tabs, Object.entries(panes).map(([key, { title, icon }]) => h('button', {
-      type: 'button', role: 'tab', 'aria-selected': String(key === pane), onclick: () => choose(key),
-    }, h('span.tool-icon', { innerHTML: icon }), title)));
+    drawTabs();
     content.setAttribute('aria-label', panes[pane].title);
+    if (name === 'debugging') panes.debugging.element ??= debuggingPane(signal);
     if (name === 'mcp') {
       const slot = h('div');
       panes.mcp.element = slot;
@@ -519,6 +621,8 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       mcpPane().then((panel) => fill(slot, panel)).catch((error) => fill(slot, h('p.error', error.message)));
     }
     fill(content, panes[pane].element);
+    if (name === 'plugins') panes.plugins.acknowledge();
+    if (name === 'sources') queueMicrotask(updates.acknowledge);
     content.scrollTop = 0;
   };
 
@@ -546,8 +650,14 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
     tabs,
     content,
     h('footer.settings-footer', message, actions));
+  for (const [key, { title, icon }] of Object.entries(panes)) {
+    tabs.append(h('button', {
+      type: 'button', role: 'tab', 'data-pane': key, 'aria-label': title, onclick: () => choose(key),
+    }, h('span.tool-icon', { innerHTML: icon }), title,
+    ['plugins', 'sources'].includes(key) ? h('span.notice-count', { 'aria-hidden': 'true' }) : null));
+  }
   choose(pane);
-  return show();
+  return show().finally(() => controller.abort());
 }
 
 

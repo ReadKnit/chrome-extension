@@ -96,7 +96,7 @@ function assistantPicker(setups, saved, onChoice) {
   let current = choices.find(({ id }) => id === saved) ?? choices[0];
   const buttons = h('div.mcp-assistants', { role: 'group', 'aria-label': 'Assistant' });
   const select = h('select', { onchange: () => choose(choices.find(({ id }) => id === select.value)) });
-  const app = h('label.mcp-app', 'App', h('span', select, h('span.tool-icon', { innerHTML: ICONS.chevron })));
+  const app = h('label.mcp-app', 'App', select);
   const guide = h('div.mcp-guide', { 'aria-live': 'polite' });
   const error = h('p.error', { role: 'alert', hidden: true });
 

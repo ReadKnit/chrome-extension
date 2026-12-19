@@ -2,6 +2,7 @@ import { VERSION, later, requiresNewerExtension } from './plugin-version.js';
 
 export const REPOSITORY = {
   head: 'https://api.github.com/repos/ReadKnit/js-plugins/commits/main',
+  trees: 'https://api.github.com/repos/ReadKnit/js-plugins/git/trees',
   files: 'https://raw.githubusercontent.com/ReadKnit/js-plugins',
 };
 
@@ -83,6 +84,9 @@ async function shipped() {
 
 async function kept(revision) {
   const folder = await (await updateFolder()).getDirectoryHandle(revision);
+  if (revision.startsWith('snapshot-')) {
+    return { ...JSON.parse(await textIn(folder, 'plugins.json')), revision };
+  }
   const read = (path) => textIn(folder, path);
   const index = indexOf(await read(INDEX));
   return { revision, version: index.version, ...await scriptsOf(index, read) };
@@ -117,36 +121,78 @@ async function textAt(address, headers = {}) {
   return response.text();
 }
 
+// Compare Git blob IDs so daily checks never download executable code.
+async function blobId(source) {
+  const bytes = new TextEncoder().encode(source);
+  const header = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const data = new Uint8Array(header.length + bytes.length);
+  data.set(header);
+  data.set(bytes, header.length);
+  const hash = await crypto.subtle.digest('SHA-1', data);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function repositoryFiles(repository, revision) {
+  const { tree, truncated } = JSON.parse(await textAt(`${repository.trees}/${revision}?recursive=1`));
+  if (truncated || !Array.isArray(tree)) throw new Error('Incomplete plugin file list');
+  return new Map(tree.map(({ path, sha }) => [path, sha]));
+}
+
+// Track each format's script and literal shared imports, including nested imports.
+// An unrelated release should not revive a dismissed update.
+async function changesFor(id, plugin, library, files) {
+  const changes = [];
+  const seen = new Set();
+  async function compare(path, source) {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const sha = files.get(path);
+    if (!source || sha !== await blobId(source)) changes.push(`${path}:${sha}`);
+    if (!source) return;
+    for (const [, name] of source.matchAll(/require\s*\(\s*['"]readknit\/([a-z0-9-]+)['"]/g)) {
+      await compare(`library/${name}.js`, library[`readknit/${name}`]);
+    }
+  }
+  await compare(`${id}.js`, plugin?.source);
+  return changes.join(',');
+}
+
 export async function checkPlugins(repository = REPOSITORY) {
   const revision = (await textAt(repository.head, { Accept: 'application/vnd.github.sha' })).trim();
   if (!/^[0-9a-f]{7,64}$/.test(revision)) {
     throw new Error(`${repository.head} did not return a valid commit hash`);
   }
   const index = indexOf(await textAt(`${repository.files}/${revision}/${INDEX}`));
-  if (requiresNewerExtension(index['min-extension-version'])) {
-    return null;
+  if (requiresNewerExtension(index['min-extension-version'])) return null;
+  const installed = await providedPlugins();
+  if (!later(index.version, installed.version)) return null;
+
+  const files = await repositoryFiles(repository, revision);
+  const updates = {};
+  for (const id of index.plugins) {
+    const plugin = installed.plugins.find((each) => each.id === id);
+    if (!files.has(`${id}.js`)) throw new Error(`Missing ${id}.js in the plugin repository`);
+    if (plugin?.release && !later(index.version, plugin.release)) continue;
+    const change = await changesFor(id, plugin, plugin?.library ?? installed.library, files);
+    if (change) updates[id] = change;
   }
-  const { version } = await providedPlugins();
-  if (!later(index.version, version)) {
-    return null;
-  }
-  return { revision, version: index.version, changes: index.changes.filter((entry) => later(entry.version, version)) };
+  const ids = Object.keys(updates);
+  if (!ids.length) return null;
+  return { revision, version: index.version, ids, updates, changes: index.changes.filter((entry) => later(entry.version, installed.version)) };
 }
 
-export async function updatePlugins(readPlugin, revision, repository = REPOSITORY) {
+export async function updatePlugins(readPlugin, revision, repository = REPOSITORY, ids, complete) {
   if (!/^[0-9a-f]{7,64}$/.test(revision)) {
     throw new Error('No plugin repository commit hash was specified');
   }
-  const texts = new Map();
-  const download = async (path) => {
-    texts.set(path, await textAt(`${repository.files}/${revision}/${path}`));
-    return texts.get(path);
-  };
+  const download = (path) => textAt(`${repository.files}/${revision}/${path}`);
   const index = indexOf(await download(INDEX));
   if (requiresNewerExtension(index['min-extension-version'])) {
     throw new Error(`This plugin update requires ReadKnit ${index['min-extension-version']} or later`);
   }
-  const { plugins, library } = await scriptsOf(index, download);
+  if (!ids?.length || !ids.every((id) => index.plugins.includes(id))) throw new Error('Invalid plugin selection');
+  const installed = await providedPlugins();
+  const { plugins, library } = await scriptsOf({ ...index, plugins: ids }, download);
   for (const { id, source } of plugins) {
     let metadata;
     try {
@@ -158,19 +204,25 @@ export async function updatePlugins(readPlugin, revision, repository = REPOSITOR
       throw new Error(`${id}.js declared mismatched plugin id "${metadata.id}"`);
     }
   }
+  // Publish a single snapshot only after every selected plugin has passed validation.
+  // Partial installs keep the previous shared helpers for the remaining formats.
+  const merged = new Map(installed.plugins.map((plugin) => [plugin.id, plugin]));
+  for (const plugin of plugins) merged.set(plugin.id, { ...plugin, release: index.version, library });
+  const snapshot = {
+    version: complete ? index.version : installed.version,
+    library: complete ? library : installed.library,
+    plugins: [...merged.values()].map((plugin) => {
+      if (!complete || !index.plugins.includes(plugin.id)) return plugin;
+      return { id: plugin.id, source: plugin.source };
+    }),
+  };
   const update = await updateFolder(true);
-  await update.removeEntry(revision, { recursive: true }).catch(() => {});
-  const folder = await update.getDirectoryHandle(revision, { create: true });
-  for (const [path, text] of texts) {
-    await writeIn(folder, path, text);
-  }
-  await writeIn(update, CURRENT, revision);
-  for await (const [name, handle] of update.entries()) {
-    if (handle.kind === 'directory' && name !== revision) {
-      await update.removeEntry(name, { recursive: true }).catch(() => {});
-    }
-  }
-  return index.version;
+  const name = `snapshot-${crypto.randomUUID()}`;
+  const folder = await update.getDirectoryHandle(name, { create: true });
+  await writeIn(folder, 'plugins.json', JSON.stringify(snapshot));
+  await writeIn(update, CURRENT, name);
+  if (installed.revision) await update.removeEntry(installed.revision, { recursive: true }).catch(() => {});
+  return snapshot.version;
 }
 
 export async function forgetUpdate() {

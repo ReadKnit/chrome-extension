@@ -1,3 +1,4 @@
+import { SETTINGS_TITLE, markingUpdates } from './settings-notices.js';
 import { h, fill, count } from './dom.js';
 import { missingText, searchWords } from './books.js';
 import { engine, engineApart } from './messages.js';
@@ -7,7 +8,7 @@ import { ReadingTools } from './reading-tools.js';
 import { SPEAKING_CSS, Speech } from './speech.js';
 import documents from './reader-assets/document.js';
 import typography from './reader-assets/reader.js';
-import { SETTINGS_TITLE, markingUpdates, openSettings } from './settings.js';
+import { openSettings } from './settings.js';
 import { cssOf, newPagesOf, siteOf, sitesOf } from './preferences.js';
 import { menu } from './menu.js';
 import { ICONS, toolButton } from './icons.js';

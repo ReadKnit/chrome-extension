@@ -130,6 +130,18 @@ function serve() {
       answer(200, 'text/plain', `${pluginsRepository.revision}\n`);
       return;
     }
+    if (path === `/js-plugins/trees/${pluginsRepository.revision}`) {
+      const read = (file) => pluginsRepository.changed(file, readFileSync(resolve(extension, 'plugins', file), 'utf8'));
+      const { plugins, library } = JSON.parse(read('index.json'));
+      const files = [...plugins.map((id) => `${id}.js`), ...library.map((id) => `library/${id}.js`)];
+      const tree = files.map((path) => {
+        const text = read(path);
+        const sha = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+        return { path, sha };
+      });
+      answer(200, MEDIA_TYPES.json, JSON.stringify({ tree }));
+      return;
+    }
     if (path.startsWith(`/js-plugins/files/${pluginsRepository.revision}/`)) {
       const file = path.slice(`/js-plugins/files/${pluginsRepository.revision}/`.length);
       answer(200, 'text/plain', pluginsRepository.changed(file, readFileSync(resolve(here, '../extension/plugins', file), 'utf8')));
@@ -492,6 +504,49 @@ test('empty library explains how to create a book and opens Settings across tabs
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
   await page.close();
+});
+
+test('Debugging simulates new pages in multiple books without changing watched sources', async () => {
+  const page = await libraryPage();
+  try {
+    const stored = () => page.evaluate(() => chrome.storage.local.get('watched'));
+    const before = await stored();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = page.locator('dialog.settings-sheet');
+    await settings.getByRole('tab', { name: 'Debugging' }).click();
+    const picker = settings.getByRole('group', { name: 'Books to simulate' });
+    const all = picker.getByLabel('All books');
+    const start = settings.getByRole('button', { name: 'Simulate new pages' });
+    assert.ok(await all.evaluate((input) => input.indeterminate));
+    await all.check();
+    await all.uncheck();
+    assert.ok(await start.isDisabled());
+    await all.check();
+    await picker.getByRole('checkbox', { name: 'Web Accessibility Guide' }).uncheck();
+    await picker.getByLabel('New pages in GitHub Docs').selectOption('4');
+    await start.click();
+    const tab = settings.getByRole('tab', { name: 'Content Updates' });
+    await tab.getByText('9').waitFor();
+    await tab.click();
+    await tab.locator('.notice-count').waitFor({ state: 'hidden' });
+    await settings.getByText('9 new pages in 3 books').waitFor();
+    const preview = settings.getByRole('button', { name: /^Preview 3 new pages/ });
+    await preview.click();
+    assert.equal(await settings.locator('.page-list li').count(), 3);
+    await screenshot(page, 'simulated-content');
+    await preview.click();
+    await settings.locator('.page-list li').first().waitFor({ state: 'hidden' });
+    await settings.getByRole('button', { name: 'Refetch GitHub Docs' }).click();
+    await settings.getByText('4 pages added').waitFor();
+    await settings.getByText('5 new pages in 2 books').waitFor();
+    await settings.getByRole('button', { name: 'Refetch all' }).click();
+    await settings.getByText('All selected books are up to date.').waitFor();
+    await settings.getByRole('button', { name: 'End content simulation' }).click();
+    await settings.locator('.content-notices').waitFor({ state: 'hidden' });
+    assert.deepEqual(await stored(), before);
+  } finally {
+    await page.close();
+  }
 });
 
 test('MCP setup follows the host platform and keeps browser-only users out of native setup', async () => {
@@ -2488,7 +2543,38 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   const fresh = row.getByRole('button', { name: 'Fetch 1 new page' });
   await fresh.waitFor();
   await screenshot(book, 'new-pages');
-  await fresh.click();
+  await revealTitleBar(book);
+  const gear = book.locator('button.tool.marked[aria-label="Settings"]');
+  await gear.click();
+  const notices = settings.locator('.content-notices');
+  await notices.getByText('1 new page in 1 book').waitFor();
+  await gear.waitFor({ state: 'detached' });
+  await settings.getByRole('tab', { name: 'Content Updates' }).locator('.notice-count').waitFor({ state: 'hidden' });
+  await notices.getByRole('button', { name: /^Preview 1 new page/ }).click();
+  const page = notices.locator('.page-list li');
+  assert.equal(await page.getAttribute('title'), `${base}/book/reader.html`);
+  assert.equal(await page.textContent(), 'Reader');
+  await screenshot(book, 'content-notices');
+  await settings.getByRole('tab', { name: 'Debugging' }).click();
+  await settings.getByRole('button', { name: 'Simulate update' }).click();
+  const plugins = settings.getByRole('tab', { name: 'Plugins' });
+  await plugins.getByText('1', { exact: true }).waitFor();
+  await plugins.click();
+  await plugins.locator('.notice-count').waitFor({ state: 'hidden' });
+  await gear.waitFor({ state: 'detached' });
+  const repeated = await book.evaluate(async () => {
+    const { value: { books: [latest] } } = await chrome.runtime.sendMessage({ to: 'engine', command: 'state' });
+    return chrome.runtime.sendMessage({ to: 'background', command: 'checkSource', id: latest.id });
+  });
+  assert.deepEqual(repeated.record.seen, [`${base}/book/reader.html`]);
+  assert.deepEqual(repeated.record.newPages, repeated.record.seen);
+  await settings.getByRole('button', { name: 'End simulation' }).click();
+  await settings.getByRole('tab', { name: 'Content Updates' }).click();
+  await fresh.waitFor();
+  await page.waitFor();
+  await notices.getByRole('button', { name: /^Refetch / }).click();
+  await notices.getByText('Refetched').waitFor();
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await book.locator('#sidebar .book-row.selected[aria-description="10 pages"]').waitFor({ timeout: 60_000 });
   await fresh.waitFor({ state: 'detached' });
 
@@ -3168,10 +3254,92 @@ test('stops requesting pages from a site after repeated consecutive refusals', a
   }
 });
 
+test('Debugging simulates plugin updates in one Library tab without changing installed plugins', async () => {
+  const page = await tabShowing(`chrome-extension://${id}/library.html`);
+  watched(page, 'plugin simulation');
+  try {
+    const gear = page.getByRole('button', { name: 'Settings', exact: true });
+    await gear.click();
+    const settings = page.locator('dialog.settings-sheet');
+    const debug = settings.getByRole('tab', { name: 'Debugging' });
+    const plugins = settings.getByRole('tab', { name: 'Plugins' });
+    const pick = settings.getByRole('group', { name: 'Plugins to simulate' });
+    const all = pick.getByLabel('All built-in plugins');
+    const simulate = settings.getByRole('button', { name: 'Simulate update' });
+    const current = shippedPluginVersion('jsonl');
+    const next = bumpPatch(current, 1);
+    await debug.click();
+    await all.check();
+    await all.uncheck();
+    assert.ok(await simulate.isDisabled());
+    await pick.getByLabel(/Sections JSONL/).check();
+    const before = await page.evaluate(() => chrome.storage.local.get('pluginsUpdate'));
+    await simulate.click();
+    await plugins.getByText('1', { exact: true }).waitFor();
+    await settings.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('button.marked[aria-label="Settings"]').click();
+    const row = settings.locator('li.plugin', { hasText: 'Sections JSONL' });
+    const download = row.getByRole('button', { name: /^Update Sections JSONL/ });
+    await download.waitFor();
+    await plugins.locator('.notice-count').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('button.marked[aria-label="Settings"]').count(), 0);
+    assert.equal(await download.textContent(), next);
+    await download.focus();
+    await row.getByText(`Simulated update · Version ${next}`).waitFor();
+    await download.press('Escape');
+    await row.locator('.plugin-notes').waitFor({ state: 'hidden' });
+    await download.click();
+    await row.locator('.plugin-version', { hasText: next }).waitFor();
+    await debug.click();
+    assert.ok(await pick.getByLabel(/Sections JSONL/).isChecked());
+    await pick.getByLabel(/EPUB/).check();
+    await pick.getByLabel(/GitHub Markdown/).check();
+    await pick.getByText('3 of 10 selected').waitFor();
+    assert.ok(await all.evaluate((input) => input.indeterminate));
+    await simulate.click();
+    await plugins.getByText('3', { exact: true }).waitFor();
+    await screenshot(page, 'debug-plugin-selection');
+    await plugins.click();
+    await settings.getByText('Simulation · 3 updates available').waitFor();
+    assert.deepEqual(await settings.locator('.plugin-update').evaluateAll((buttons) =>
+      buttons.map((button) => button.ariaLabel)), ['Update EPUB (.epub)', 'Update GitHub Markdown', 'Update Sections JSONL (.jsonl)']);
+    await download.click();
+    await settings.getByText('Simulation · 2 updates available').waitFor();
+    await settings.getByRole('button', { name: 'Update all' }).click();
+    await settings.getByText('Simulation · Up to date').waitFor();
+    await debug.click();
+    await all.check();
+    await pick.getByText('10 of 10 selected').waitFor();
+    await simulate.click();
+    await screenshot(page, 'debug-plugin-updates');
+    await plugins.click();
+    await plugins.locator('.notice-count').waitFor({ state: 'hidden' });
+    await settings.locator('.plugin-update').nth(9).waitFor();
+    const edges = await settings.locator('.plugin-update').evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().right));
+    assert.equal(new Set(edges).size, 1, 'Update buttons line up across short and long plugin titles');
+    assert.ok(await settings.locator('.plugin-update').evaluateAll((buttons) => {
+      const center = ({ y, height }) => y + height / 2;
+      return buttons.every((button) => Math.abs(center(button.getBoundingClientRect())
+        - center(button.closest('li').querySelector('.switch').getBoundingClientRect())) < 1);
+    }));
+    await screenshot(page, 'aligned-plugin-updates');
+    await settings.getByRole('button', { name: 'Update all' }).click();
+    await settings.getByText('Simulation · Up to date').waitFor();
+    await settings.getByRole('button', { name: 'End simulation' }).click();
+    await row.locator('.plugin-version', { hasText: current }).waitFor();
+    await settings.getByRole('button', { name: 'Check for Updates' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => chrome.storage.local.get('pluginsUpdate')), before);
+    assert.equal(await page.evaluate(async () => (await import('./plugin-repository.js')).revisionInUse()), null);
+  } finally {
+    await page.close();
+  }
+});
+
 test('checks for built-in plugin updates, badges Settings, applies opt-in updates, and rejects invalid update commits', async () => {
   const book = await openBookWithId(crawled);
   await book.evaluate((source) => chrome.storage.local.set({ pluginsRepository: source }),
-    { head: `${base}/js-plugins/head`, files: `${base}/js-plugins/files` });
+    { head: `${base}/js-plugins/head`, trees: `${base}/js-plugins/trees`, files: `${base}/js-plugins/files` });
   const versioned = (version, changes, jsonl) => (path, text) => {
     if (path === 'index.json') {
       const index = JSON.parse(text);
@@ -3181,7 +3349,7 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
   };
   const baseVersion = shippedPluginsVersion();
   const nextVersion = bumpPatch(baseVersion, 1);
-  const brokenVersion = bumpPatch(baseVersion, 2);
+  const brokenVersion = bumpPatch(baseVersion, 3);
   const jsonlVersion = shippedPluginVersion('jsonl');
   const settingsButton = book.getByRole('button', { name: 'Settings', exact: true });
   try {
@@ -3189,38 +3357,98 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
     pluginsRepository.changed = versioned(nextVersion, [{ version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
       (text) => text.replace(`version: "${jsonlVersion}"`, 'version: "9.9.9"'));
     let settings = await pluginSettings(book);
-    await settings.getByText(`ReadKnit's built-in plugins are at version ${baseVersion}.`).waitFor();
     await settings.locator('.plugin-name', { hasText: `Sections JSONL (.jsonl) ${jsonlVersion}` }).waitFor();
-    await settings.getByRole('button', { name: 'Check for Updates' }).click();
-    const update = settings.locator('.plugin-update');
-    await update.getByText(`Version ${nextVersion} is available`).waitFor({ timeout: 30_000 });
-    await update.getByText('Sections JSONL numbers its records').waitFor();
-    await settings.getByText(`ReadKnit's built-in plugins are at version ${baseVersion}.`).waitFor();
-    await settings.locator('.plugin-name', { hasText: `Sections JSONL (.jsonl) ${jsonlVersion}` }).waitFor();
+    const tab = settings.getByRole('tab', { name: 'Plugins', exact: true });
+    const jsonl = settings.locator('li.plugin', { hasText: 'Sections JSONL' });
+    const update = jsonl.getByRole('button', { name: /^Update Sections JSONL/ });
+    const height = (await jsonl.boundingBox()).height;
+    await settings.getByRole('tab', { name: 'Reading' }).click();
+    await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
+    await tab.getByText('1', { exact: true }).waitFor();
+    assert.match(await settingsButton.getAttribute('title'), /1 plugin update/);
     await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
     await settings.waitFor({ state: 'detached' });
-
-    await book.locator('button.tool.marked[aria-label="Settings"]').waitFor();
-    assert.match(await settingsButton.getAttribute('title'), new RegExp(`Version ${nextVersion.replaceAll('.', '\\.')} of ReadKnit's plugins is available`));
     await revealTitleBar(book);
     await settingsButton.click();
-    settings = book.locator('dialog.settings-sheet');
-    await settings.locator('.plugin-update').getByRole('button', { name: 'Update', exact: true }).click();
-    await settings.getByText(`ReadKnit's built-in plugins are at version ${nextVersion}.`).waitFor({ timeout: 30_000 });
+    await update.waitFor();
+    await tab.locator('.notice-count').waitFor({ state: 'hidden' });
+    assert.equal(await book.locator('button.tool.marked').count(), 0);
+    assert.equal(await settings.locator('.plugin-update').count(), 1);
+    assert.equal(await update.textContent(), `Release ${nextVersion}`);
+    assert.equal(await jsonl.getByRole('img', { name: 'Built into ReadKnit' }).count(), 1);
+    assert.equal(await jsonl.getByText('Enabled', { exact: true }).count(), 0);
+    assert.ok((await jsonl.boundingBox()).height <= height + 1);
+    await update.hover();
+    await jsonl.getByText('Sections JSONL numbers its records').waitFor();
+    const link = jsonl.getByRole('link', { name: 'Full release notes' });
+    await link.hover({ timeout: 3000 });
+    assert.equal(await link.getAttribute('href'), `https://github.com/ReadKnit/js-plugins/blob/${pluginsRepository.revision}/index.json`);
+    await screenshot(book, 'plugin-notes');
+    await settings.getByRole('tab', { name: 'Reading' }).click();
+    await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
+    assert.ok(await tab.locator('.notice-count').isHidden());
+    await tab.click();
+    await update.click();
+    await settings.getByText('Up to date', { exact: true }).waitFor({ timeout: 30_000 });
     await settings.locator('.plugin-name', { hasText: 'Sections JSONL (.jsonl) 9.9.9' }).waitFor();
     assert.equal(await settings.locator('.plugin-update').count(), 0);
     assert.equal(await book.locator('button.tool.marked').count(), 0);
     await addedPlugins(settings, 0);
 
+    pluginsRepository.revision = 'a2'.repeat(20);
+    const multiVersion = bumpPatch(baseVersion, 2);
+    const previous = pluginsRepository.changed;
+    pluginsRepository.changed = (file, text) => {
+      if (file === 'index.json') return JSON.stringify({ ...JSON.parse(text), version: multiVersion });
+      if (file === 'library/html.js') return text + '\n// Shared HTML update';
+      if (['epub.js', 'html.js', 'markdown.js', 'chunks.js'].includes(file)) {
+        return text.replace(`version: "${shippedPluginVersion(file.slice(0, -3))}"`, 'version: "8.8.8"');
+      }
+      return previous(file, text);
+    };
+    const check = settings.getByRole('button', { name: 'Check for Updates' });
+    await check.click();
+    // The unchanged JSONL script also depends on the updated HTML helper.
+    await settings.getByText('5 updates available').waitFor();
+    assert.equal(timesAsked(`/js-plugins/files/${pluginsRepository.revision}/epub.js`), 0);
+    const epub = settings.locator('li.plugin', { hasText: 'EPUB (.epub)' });
+    await epub.getByRole('button', { name: /^Update EPUB/ }).waitFor();
+    await screenshot(book, 'inline-updates');
+    await epub.getByRole('button', { name: /^Update EPUB/ }).click();
+    await epub.getByText('8.8.8').waitFor();
+    const formats = await book.evaluate(async () => {
+      const { providedPlugins } = await import('./plugin-repository.js');
+      const { plugins, library } = await providedPlugins();
+      return plugins.filter((plugin) => (plugin.library ?? library)['readknit/html'].includes('Shared HTML update'))
+        .map((plugin) => plugin.id);
+    });
+    assert.deepEqual(formats, ['epub']);
+    assert.equal(timesAsked(`/js-plugins/files/${pluginsRepository.revision}/html.js`), 0);
+    const chunks = settings.locator('li.plugin', { hasText: 'Embedding Chunks' });
+    await tab.locator('.notice-count').waitFor({ state: 'hidden' });
+    pluginsRepository.revision = 'a3'.repeat(20);
+    await check.click();
+    await settings.getByText('4 updates available').waitFor();
+    assert.equal(await settings.locator('.plugin-version', { hasText: '8.8.8' }).count(), 1);
+    await settings.getByRole('button', { name: 'Update all' }).click();
+    await settings.getByText('Up to date', { exact: true }).waitFor();
+    await chunks.getByText('8.8.8').waitFor();
+
     pluginsRepository.revision = 'b2'.repeat(20);
-    pluginsRepository.changed = versioned(brokenVersion, [{ version: brokenVersion, changes: ['Broken'] }, { version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
+    const multiple = pluginsRepository.changed;
+    const broken = versioned(brokenVersion, [{ version: brokenVersion, changes: ['Broken'] }, { version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
       () => 'module.exports = {};');
-    await settings.getByRole('button', { name: 'Check for Updates' }).click();
-    await settings.locator('.plugin-update').getByText(`Version ${brokenVersion} is available`).waitFor({ timeout: 30_000 });
-    assert.equal(await settings.locator('.plugin-update').getByText('Sections JSONL numbers its records').count(), 0);
-    await settings.locator('.plugin-update').getByRole('button', { name: 'Update', exact: true }).click();
+    pluginsRepository.changed = (file, text) => broken(file, multiple(file, text));
+    await settings.getByRole('tab', { name: 'Reading' }).click();
+    await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
+    await tab.getByText('1', { exact: true }).waitFor();
+    await tab.click();
+    await update.waitFor();
+    assert.equal(await update.textContent(), `Release ${brokenVersion}`);
+    assert.equal(await jsonl.getByText('Sections JSONL numbers its records').count(), 0);
+    await update.click();
     await settings.getByText('jsonl.js is not a valid plugin: Script does not export a valid plugin').waitFor({ timeout: 30_000 });
-    await settings.getByText(`ReadKnit's built-in plugins are at version ${nextVersion}.`).waitFor();
+    await update.waitFor();
     await settings.locator('.plugin-name', { hasText: 'Sections JSONL (.jsonl) 9.9.9' }).waitFor();
     await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
     await settings.waitFor({ state: 'detached' });

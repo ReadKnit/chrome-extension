@@ -1,5 +1,5 @@
 import {
-  PREFERENCE_KEYS, isWatching, nextCheckOf, readPreferences, setWatched,
+  PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences, setWatched,
 } from './preferences.js';
 import { isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
@@ -49,14 +49,31 @@ async function engine(command, details = {}) {
 const now = () => Math.floor(Date.now() / 1000);
 
 async function check(id, watched, unasked) {
+  const previous = watched[id];
   let record;
   try {
-    record = { checkedAt: now(), newPages: await engine('newPages', { id, unasked }) };
+    const updates = await engine('newPages', { id, unasked, withTitles: true });
+    const seen = new Set(previous?.seen ?? previous?.dismissed);
+    record = { ...updates, checkedAt: now(), seen: updates.newPages.filter((url) => seen.has(url)) };
   } catch (error) {
-    record = { checkedAt: now(), newPages: watched[id]?.newPages ?? [], error: error.message };
+    record = { newPages: [], ...previous, checkedAt: now(), error: error.message };
   }
   await setWatched(id, record);
   return record;
+}
+
+async function seenPages(notices) {
+  const { watched } = await readPreferences();
+  for (const { id, pages } of notices) {
+    const record = watched[id];
+    if (!record) continue;
+    const seen = new Set(record.seen ?? record.dismissed);
+    for (const url of pages) seen.add(url);
+    record.seen = record.newPages.filter((url) => seen.has(url));
+    delete record.dismissed;
+  }
+  await chrome.storage.local.set({ [WATCHED]: watched });
+  return { ok: true };
 }
 
 async function watchSources(only = null) {
@@ -103,6 +120,11 @@ async function checkPlugins(fresh = false) {
       await engine('forgetPluginsUpdate');
     }
     record = { checkedAt: now(), ...await engine('checkPlugins', { repository }) };
+    const seen = last?.available?.seen ?? last?.available?.dismissed;
+    if (record.available && seen) {
+      record.available.seen = seen.filter((id) =>
+        record.available.ids.includes(id) && record.available.updates[id] === last.available.updates?.[id]);
+    }
   } catch (error) {
     record = { checkedAt: now(), version: last?.version ?? null, available: last?.available ?? null, error: `Update check failed: ${error.message}` };
   }
@@ -110,18 +132,23 @@ async function checkPlugins(fresh = false) {
   return record;
 }
 
-async function updatePlugins() {
+async function changePlugins({ command, ids, revision }) {
   const { [PLUGINS_SOURCE]: repository = null, [PLUGINS_UPDATE]: last } = await chrome.storage.local.get([PLUGINS_SOURCE, PLUGINS_UPDATE]);
-  if (!last?.available) {
-    throw new Error('No plugin update is available');
+  const available = last?.available;
+  if (command === 'seenPlugins') {
+    // A check or install may have finished since the pane was displayed.
+    if (available?.ids && revision === available.revision) {
+      available.seen = available.ids;
+      await chrome.storage.local.set({ [PLUGINS_UPDATE]: last });
+    }
+    return last;
   }
-  let record;
-  try {
-    const version = await engine('updatePlugins', { revision: last.available.revision, repository });
-    record = { checkedAt: last.checkedAt, version, available: null };
-  } catch (error) {
-    record = { ...last, error: `Couldn't update to version ${last.available.version}: ${error.message}` };
+  if (!available?.ids || revision !== available.revision || !ids?.length || !ids.every((id) => available.ids.includes(id))) {
+    throw new Error('The available plugins changed. Check for updates again.');
   }
+  const remaining = available.ids.filter((id) => !ids.includes(id));
+  const version = await engine('updatePlugins', { revision, repository, ids, complete: !remaining.length });
+  const record = { checkedAt: last.checkedAt, version, available: remaining.length ? { ...available, ids: remaining } : null };
   await chrome.storage.local.set({ [PLUGINS_UPDATE]: record });
   return record;
 }
@@ -206,8 +233,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'checkPlugins':
       work = plugins(() => checkPlugins()).then((record) => ({ record }));
       break;
+    case 'seenPages':
+      work = watch(() => seenPages(message.notices));
+      break;
+    case 'seenPlugins':
     case 'updatePlugins':
-      work = plugins(() => updatePlugins()).then((record) => ({ record }));
+      work = plugins(() => changePlugins(message)).then((record) => ({ record }));
       break;
     case 'checkSource':
       work = watch(() => watchSources(message.id)).then((record) => ({ record }));

@@ -16,8 +16,8 @@ let shipped = null;
 async function shippedPlugins() {
   const provided = await providedPlugins();
   if (shipped?.provided !== provided) {
-    const plugins = Promise.all(provided.plugins.map(async ({ source }) => (
-      { ...await engine('readPlugin', { source }), source, shipped: true }
+    const plugins = Promise.all(provided.plugins.map(async ({ source, library }) => (
+      { ...await engine('readPlugin', { source, library }), source, library, shipped: true }
     ))).catch((error) => {
       if (shipped?.plugins === plugins) {
         shipped = null;

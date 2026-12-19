@@ -6,6 +6,28 @@ export function addressesOf(urls) {
   return (urls ?? []).flatMap((entry) => [entry.url, ...addressesOf(entry.sub_urls)]);
 }
 
+export function pageUpdates(listed, sections) {
+  const page = (address) => address.split('#')[0];
+  const kept = new Set();
+  const found = new Map();
+  function remember(chapters) {
+    for (const chapter of chapters ?? []) {
+      kept.add(page(chapter.source_url));
+      remember(chapter.sections);
+    }
+  }
+  function visit(entries) {
+    for (const entry of entries ?? []) {
+      const url = page(entry.url);
+      if (!kept.has(url) && !found.get(url)) found.set(url, entry.title?.trim() || '');
+      visit(entry.sub_urls);
+    }
+  }
+  remember(sections);
+  visit(listed);
+  return { newPages: [...found.keys()], pageTitles: [...found.values()] };
+}
+
 export function checkedSitemap(urls, excluded) {
   return (urls ?? []).flatMap((entry) => {
     const children = checkedSitemap(entry.sub_urls, excluded);

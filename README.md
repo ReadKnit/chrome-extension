@@ -51,7 +51,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 - **Read equations** offline. The preview displays MathML and typesets common TeX delimiters in prose, including `$…$`, `$$…$$`, `\(…\)` and `\[…\]`.
 - **Sort tables** by selecting a column heading. Select it twice for descending order and a third time to restore the original order. Sorting is available for regular tables with one header row and affects only the current preview.
 - **Listen** with **Speak**. While playing or paused, hover over a paragraph and click **Read from here** to jump to it. Click the voice name or speed in the toolbar to choose a local voice or adjust the speed.
-- **Schedule checks** for new pages. Choose which ones to add to your existing book.
+- **Schedule checks** in **Settings → Content Updates**. Expand a book’s new-page count to see page titles or URLs. Choose **Refetch** for one book or **Refetch all** for multiple books. Visiting the tab clears its notification count. The previews and Library badges stay available until you refetch.
 
 Hover over a book and click **…** to export, move, or delete it. Choose **Move to…** to pick an existing collection or create one. Each book belongs to at most one collection. Choose **Top level** to take it out. Empty collections stay in the sidebar so you can drag books back into them. To remove an empty collection, click **…** and choose **Remove Collection**.
 
@@ -90,7 +90,7 @@ Load a local `.js` file in **Settings → Plugins**. You can try the [AsciiDoc e
 
 To contribute a new format or improve an existing one, see the [ReadKnit plugin documentation](https://github.com/ReadKnit/js-plugins#change-a-format).
 
-All export plugins run in isolated JavaScript sandboxes without network or Chrome API access. Updates to the bundled plugins are opt-in.
+All export plugins run in isolated JavaScript sandboxes without network or Chrome API access. In **Settings → Plugins**, choose **Check for Updates** to check the built-in formats. The package badge marks a built-in plugin. Opening **Plugins** clears its notification. Available updates stay beside the plugin names until installed. Hover over or focus the download button for a summary and a link to the collection release notes. Click it to update that format, or choose **Update all** to install every available update.
 
 ## Connect an AI assistant
 
@@ -134,6 +134,10 @@ cargo install cargo-about --version 0.8.4 --locked
 ```
 
 The installer checks the engine and installs the extension dependencies. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`. To switch engines, rerun the installer with the desired source and reload the extension.
+
+To test update notices in an unpacked build, open **Settings → Debugging → Plugin updates**. Select any combination of built-in plugins or choose **All built-in plugins**, then click **Simulate update** or **Simulate updates**. Try the actions in **Plugins** without downloading or installing anything. Choose **End simulation** or reload the Library tab to see real updates again.
+
+Under **Debugging → Content updates**, choose books and a page count for each, then click **Simulate new pages**. An empty Library uses sample books. Open **Content Updates** to preview the pages and try refetching without changing the Library. Choose **End content simulation** or reload the tab to return to live notices.
 
 ### Run a second copy or package a release
 

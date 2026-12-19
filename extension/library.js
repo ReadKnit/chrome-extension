@@ -1,3 +1,4 @@
+import { SETTINGS_TITLE, markingUpdates, updateLibraryNotices } from './settings-notices.js';
 import { h, fill, count, sheet } from './dom.js';
 import { bookIcon, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
 import { engine, onEngineChange } from './messages.js';
@@ -9,7 +10,7 @@ import { enabledPlugins } from './plugins.js';
 import { countingApproximately } from './plugin-manifest.js';
 import { ICONS as BAR_ICONS, svg as icon, toolButton } from './icons.js';
 import { detailsOf, searchWords, sourceOf } from './books.js';
-import { SETTINGS_TITLE, editBookCss, editBookDetails, editBookWatch, markingUpdates, openSettings } from './settings.js';
+import { editBookCss, editBookDetails, editBookWatch, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
   TOP_LEVEL, cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
@@ -113,6 +114,7 @@ class LibraryPage {
     const hadBooks = Boolean(this.state.books.length);
     const previousError = this.state.errorMessage;
     this.state = await engine('state');
+    updateLibraryNotices(this.state);
     this.refreshSidebar();
     this.refreshTasks();
     this.screen?.update(this.state);

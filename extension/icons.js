@@ -28,6 +28,7 @@ export const ICONS = {
   link: svg('<path d="M9.2 2.8h4v4M13.2 2.8 7.6 8.4"/><path d="M11.6 9.4v2.8a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V5.4a1 1 0 0 1 1-1h2.8"/>'),
   watch: svg('<circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.3 1.4"/>'),
   library: svg('<path d="M3.2 2.6v10.6M6.6 2.6v10.6M9.7 4.2l2.9 9M1.8 13.4h12.4"/>'),
+  package: svg('<path d="m8 1 6.2 3.5v7L8 15l-6.2-3.5v-7zM1.8 4.5 8 8l6.2-3.5M8 8v7M5 2.7l6.2 3.5"/>'),
   plugin: svg('<path d="M6 2v3.5M10 2v3.5M4 5.5h8v2.5a4 4 0 0 1-8 0zM8 12v2.5"/>'),
   sidebar: svg('<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M6.25 2.75v10.5"/>'),
 };

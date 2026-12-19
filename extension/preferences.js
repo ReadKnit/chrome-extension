@@ -4,7 +4,7 @@ const BOOKS = 'bookPreferences';
 export const TOP_LEVEL = 'Top level';
 const COLLECTIONS = 'collectionPreferences';
 const SOURCES = 'sourcePreferences';
-const WATCHED = 'watched';
+export const WATCHED = 'watched';
 const AUTO_HIDE = 'autoHideTitleBar';
 
 export const PREFERENCE_KEYS = [BOOKS, SOURCES];
@@ -136,6 +136,7 @@ export async function setBookPreferences(id, patch) {
 }
 
 export async function forgetBook(id) {
+  await setWatched(id, null);
   await setBookPreferences(id, { css: null, watchHours: null, rank: null, collection: null });
 }
 

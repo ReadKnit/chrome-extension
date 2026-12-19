@@ -1,6 +1,6 @@
 import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
-import { addressesOf, sourceJson } from './books.js';
+import { pageUpdates, sourceJson } from './books.js';
 import { coverPng, faviconPng } from './cover.js';
 import { exportFolder, normalizeExportConfig } from './exports.js';
 import { describedBy, renderingOf } from './plugin-host.js';
@@ -432,7 +432,7 @@ export class Store {
     }
   }
 
-  async newPages(id, unasked = false) {
+  async newPages(id, unasked = false, withTitles = false) {
     const book = this.book(id);
     if (!book) {
       throw new Error(`Book ${id} was not found in the library`);
@@ -441,20 +441,18 @@ export class Store {
       this.discovery.call(unasked ? 'pagesUnasked' : 'pagesAgain', [book.source], { loader: this.loader() }),
       this.outline(id),
     ]);
-    const page = (address) => address.split('#')[0];
-    const chapters = (sections) => sections.flatMap((section) => [page(section.source_url), ...chapters(section.sections)]);
-    const kept = new Set(chapters(outline.sections));
-    return [...new Set(addressesOf(listed).map(page))].filter((address) => !kept.has(address));
+    const updates = pageUpdates(listed, outline.sections);
+    return withTitles ? updates : updates.newPages;
   }
 
   async countsWith(tokenizer) {
-    const { source } = (await providedPlugins()).plugins.find(({ id }) => id === 'chunks');
-    const { manifest } = await this.plugin(source);
+    const { source, library } = (await providedPlugins()).plugins.find(({ id }) => id === 'chunks');
+    const { manifest } = await this.plugin(source, library);
     const options = optionsOf(manifest);
     for (const name of tokenizersOf(manifest)) {
       options[name] = tokenizer;
     }
-    await renderingOf(source, EMPTY, {}, { css: '', cover: null, options });
+    await renderingOf(source, EMPTY, {}, { css: '', cover: null, options }, library);
   }
 
   async plugin(source, library = null) {
@@ -467,8 +465,8 @@ export class Store {
     return { version: (await providedPlugins()).version, available };
   }
 
-  updatePlugins(revision, repository) {
-    return updatePlugins((source, library) => this.plugin(source, library), revision, repository ?? undefined);
+  updatePlugins(revision, repository, ids, complete) {
+    return updatePlugins((source, library) => this.plugin(source, library), revision, repository ?? undefined, ids, complete);
   }
 
   forgetPluginsUpdate() {
@@ -528,9 +526,9 @@ export class Store {
     const added = new Map(plugins.map((plugin, at) => [plugin.metadata.id, { ...plugin, extension: extensions[at] }]));
     const loader = {
       render: async (plugin, document, handed) => {
-        const { metadata, source, extension } = added.get(plugin);
+        const { metadata, source, extension, library } = added.get(plugin);
         try {
-          return await renderingOf(source, document, handed, extension);
+          return await renderingOf(source, document, handed, extension, library);
         } catch (error) {
           throw Object.assign(error, { message: `${metadata.name}: ${error.message}` });
         }
