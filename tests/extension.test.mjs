@@ -3465,13 +3465,45 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.equal(await master.isChecked(), true);
   assert.equal(await picker.locator('.book-row input:checked').count(), own.length);
   assert.deepEqual(await settings.locator('.mcp-steps h3').allTextContents(),
-    ['Select books', 'Connect your assistant', 'Try asking your assistant']);
+    ['Select books', 'Connect your assistant', 'Try asking Claude']);
   assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(),
     ['list_collections', 'list_documents', 'get_document', 'read_section', 'search']);
-  assert.equal(await commands.count(), 1);
+  const agents = settings.getByRole('group', { name: 'Assistant', exact: true });
+  const agent = (name) => agents.getByRole('button', { name, exact: true });
+  const app = settings.getByRole('combobox', { name: 'App', exact: true });
+  assert.deepEqual(await agents.locator('button').allTextContents(), ['Claude', 'Codex', 'Gemini', 'Grok', 'Cursor', 'Other']);
+  assert.equal(await app.inputValue(), 'claude-code');
+  assert.equal(await commands.first().textContent(), 'claude mcp add --scope user --transport stdio readknit -- rknit mcp --chrome');
   await checkCopy(0);
-  const command = await commands.textContent();
-  assert.equal(command, 'rknit mcp --chrome');
+  await settings.getByText('Check the connection', { exact: true }).click();
+  await checkCopy(1);
+  assert.equal(await commands.last().textContent(), 'claude mcp list');
+  await app.selectOption('claude-desktop');
+  const config = { mcpServers: { readknit: { command: 'rknit', args: ['mcp', '--chrome'] } } };
+  assert.deepEqual(JSON.parse(await commands.textContent()), config);
+  for (const name of ['Gemini', 'Cursor', 'Grok', 'Other']) {
+    await agent(name).click();
+    assert.equal(await agent(name).getAttribute('aria-pressed'), 'true');
+    assert.equal(await app.count(), 0);
+    const text = await commands.first().textContent();
+    if (name === 'Grok') assert.equal(text, 'grok mcp add readknit -- rknit mcp --chrome');
+    else if (name === 'Other') assert.equal(text, 'rknit mcp --chrome');
+    else assert.deepEqual(JSON.parse(text), config);
+  }
+  await agent('Codex').click();
+  assert.equal(await commands.first().textContent(), 'codex mcp add readknit -- rknit mcp --chrome');
+  await app.selectOption('codex-config');
+  await checkCopy(0);
+  assert.match(await commands.textContent(), /^\[mcp_servers\.readknit\]/);
+  await settings.getByText('Try asking Codex').waitFor();
+  await settings.locator('.mcp-connect').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await screenshot(page, 'settings-mcp-assistant');
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.reload();
+  ({ settings, share } = await mcpSettings(page));
+  assert.equal(await agent('Codex').getAttribute('aria-pressed'), 'true');
+  assert.equal(await app.inputValue(), 'codex-config');
+  assert.equal(await master.isChecked(), true);
   const mcp = await assistant();
   t.after(() => mcp.close());
   await screenshot(page, 'settings-mcp');

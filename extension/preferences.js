@@ -166,6 +166,7 @@ export async function setWatched(id, record) {
 }
 
 export async function resetPreferences() {
+  await chrome.storage.local.remove('mcpAssistant');
   const { [BOOKS]: books = {}, [SOURCES]: sources = {} } = await chrome.storage.local.get([BOOKS, SOURCES]);
   const kept = Object.fromEntries(Object.entries(books).map(([id, { watchHours, ...rest }]) => [id, rest])
     .filter(([, record]) => Object.keys(record).length));

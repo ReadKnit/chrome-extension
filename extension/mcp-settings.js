@@ -1,6 +1,7 @@
 import { h, fill } from './dom.js';
 import { ICONS, toolButton } from './icons.js';
 import { engine, request } from './messages.js';
+import { assistantSetups } from './mcp-assistants.js';
 import { mcpPicker } from './mcp-picker.js';
 import { readPreferences } from './preferences.js';
 
@@ -11,7 +12,7 @@ export async function configureMcp(enabled) {
   return response;
 }
 
-function commandRow(text, name) {
+function copyRow(content, name) {
   const status = h('span', { role: 'status' });
   let timer;
   const copy = toolButton({
@@ -19,15 +20,19 @@ function commandRow(text, name) {
     onclick: async () => {
       clearTimeout(timer);
       try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(content.textContent);
         status.textContent = 'Copied';
       } catch {
-        status.textContent = 'Select the command and copy it manually.';
+        status.textContent = 'Select the text and copy it manually.';
       }
       timer = setTimeout(() => { status.textContent = ''; }, 2500);
     },
   });
-  return h('div.command-row', h('code.command', text), status, copy);
+  return h('div.command-row', content, status, copy);
+}
+
+function commandRow(text, name) {
+  return copyRow(h('code.command', text), name);
 }
 
 function step(title, ...content) {
@@ -85,9 +90,69 @@ function toolSettings(disabled, changed) {
   return controls;
 }
 
-async function sharingSteps({ profile, defaultProfile }, toggle) {
-  const [{ books }, preferences, { mcpSharing = { selected: false }, mcpDisabled = [] }] =
-    await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get(['mcpSharing', 'mcpDisabled'])]);
+function assistantPicker(setups, saved, onChoice) {
+  const names = Object.keys(setups);
+  const choices = Object.values(setups).flat();
+  let current = choices.find(({ id }) => id === saved) ?? choices[0];
+  const buttons = h('div.mcp-assistants', { role: 'group', 'aria-label': 'Assistant' });
+  const select = h('select', { onchange: () => choose(choices.find(({ id }) => id === select.value)) });
+  const app = h('label.mcp-app', 'App', h('span', select, h('span.tool-icon', { innerHTML: ICONS.chevron })));
+  const guide = h('div.mcp-guide', { 'aria-live': 'polite' });
+  const error = h('p.error', { role: 'alert', hidden: true });
+
+  function render() {
+    const name = names.find((name) => setups[name].includes(current));
+    const variants = setups[name];
+    for (const button of buttons.children) {
+      button.setAttribute('aria-pressed', String(button.textContent === name));
+    }
+    app.hidden = variants.length === 1;
+    fill(select, variants.map(({ id, app }) => h('option', { value: id }, app)));
+    select.value = current.id;
+    const heading = app.hidden && name !== 'Other' ? current.app + ' · ' + current.heading : current.heading;
+    fill(guide,
+      h('strong', heading),
+      h('p.meta', current.instructions),
+      commandRow(current.snippet, current.app + ' setup'),
+      h('p.meta', current.after),
+      h('details',
+        h('summary', h('span.tool-icon', { innerHTML: ICONS.chevron }), 'Check the connection'),
+        h('p.meta', current.verify),
+        current.check ? commandRow(current.check, 'verification command') : null,
+        h('p.meta', 'Keep Chrome open and sharing enabled. If the app can’t find rknit, run ',
+          h('code', 'command -v rknit'), ' in Terminal and use the full path it prints.')));
+    onChoice(name);
+  }
+
+  async function choose(next) {
+    if (next === current) return;
+    current = next;
+    error.hidden = true;
+    render();
+    try {
+      await chrome.storage.local.set({ mcpAssistant: next.id });
+    } catch (reason) {
+      error.textContent = 'Could not remember this assistant. ' + reason.message;
+      error.hidden = false;
+    }
+  }
+
+  for (const name of names) {
+    buttons.append(h('button', {
+      type: 'button', onclick: () => {
+        if (!setups[name].includes(current)) choose(setups[name][0]);
+      },
+    }, name));
+  }
+  render();
+  return h('div.mcp-connect',
+    h('p.meta', 'Choose where you use your assistant. Set up each app once for this Chrome profile.'),
+    buttons, app, guide, error);
+}
+
+async function sharingSteps(state, toggle, os) {
+  const [{ books }, preferences, { mcpSharing = { selected: false }, mcpDisabled = [], mcpAssistant }] =
+    await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get(['mcpSharing', 'mcpDisabled', 'mcpAssistant'])]);
   const prompts = h('div');
   let selected;
   let disabled = mcpDisabled;
@@ -99,7 +164,7 @@ async function sharingSteps({ profile, defaultProfile }, toggle) {
     }
     const title = selected.title || 'my most recently saved book';
     fill(prompts, h('ul.mcp-examples', enabled.map((name) =>
-      h('li', h('code', name), h('p', '“' + examples[name](title) + '”')))));
+      h('li', h('code', name), copyRow(h('span.prompt', examples[name](title)), name + ' prompt')))));
   }
   const picker = mcpPicker(books, preferences, mcpSharing, toggle, (book) => {
     selected = book;
@@ -109,14 +174,14 @@ async function sharingSteps({ profile, defaultProfile }, toggle) {
     disabled = next;
     showExamples();
   });
+  const heading = h('span');
+  const connect = assistantPicker(assistantSetups(state, os), mcpAssistant, (name) => {
+    heading.textContent = 'Try asking ' + (name === 'Other' ? 'your assistant' : name);
+  });
   return h('ol.mcp-steps',
     step('Select books', picker, tools),
-    step('Connect your assistant',
-      h('p.meta', 'Copy this command into your assistant’s local MCP server settings. ',
-        defaultProfile ? 'ReadKnit remembers this profile.' : 'The ID selects this profile.'),
-      commandRow(defaultProfile ? 'rknit mcp --chrome' : 'rknit mcp --chrome ' + profile, 'MCP server command'),
-      h('p.meta', 'Keep Chrome open while you use your assistant. Running this command in Terminal starts a server that waits for requests. Press Ctrl+C to stop it.')),
-    step('Try asking your assistant', prompts));
+    step('Connect your assistant', connect),
+    step(heading, prompts));
 }
 
 export async function mcpPane() {
@@ -145,7 +210,7 @@ export async function mcpPane() {
       fill(content);
       if (state.enabled) {
         try {
-          fill(content, await sharingSteps(state, toggle));
+          fill(content, await sharingSteps(state, toggle, os));
         } catch (error) {
           fill(content, h('p.error', { role: 'alert' }, 'Sharing is on, but the book list could not load. ' + error.message));
         }

@@ -180,3 +180,23 @@ test('collection search intersects sharing and membership before limiting ranked
   assert.deepEqual(await search('research'), []);
   assert.deepEqual(await search(), [hits[0]]);
 });
+
+test('assistant instructions target the active Chrome profile for every client', async () => {
+  const { assistantSetups } = await import('../extension/mcp-assistants.js');
+  const profile = '0123456789abcdef'.repeat(2);
+  for (const defaultProfile of [true, false]) {
+    const setups = assistantSetups({ profile, defaultProfile }, 'mac');
+    const args = defaultProfile ? ['mcp', '--chrome'] : ['mcp', '--chrome', profile];
+    const command = 'rknit ' + args.join(' ');
+    for (const { id, snippet } of Object.values(setups).flat()) {
+      if (['claude-desktop', 'gemini-cli', 'cursor'].includes(id)) {
+        assert.deepEqual(JSON.parse(snippet).mcpServers.readknit, { command: 'rknit', args });
+      } else if (id === 'codex-config') {
+        assert.deepEqual(JSON.parse(snippet.split('args = ')[1]), args);
+      } else {
+        assert.ok(snippet.endsWith(command), id);
+      }
+    }
+  }
+  assert.throws(() => assistantSetups({ profile: 'invalid profile' }, 'mac'), /Invalid Chrome profile/);
+});

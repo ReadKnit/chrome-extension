@@ -730,3 +730,25 @@ ul.plugin-approvals select, ul.plugin-approvals input { width: 100%; }
 .mcp-picker .book-list { max-height: 260px; scrollbar-gutter: auto; }
 .mcp-picker input { width: 14px; height: 14px; }
 .mcp-picker .collection label { padding: 6px 8px; }
+
+.mcp-connect { container-type: inline-size; }
+.mcp-assistants { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 4px; margin: 14px 0; background: var(--panel); border-radius: 10px; }
+.mcp-assistants button { background: none; color: var(--secondary); border-color: transparent; padding: 0 6px; }
+.mcp-assistants button[aria-pressed=true] { background: var(--raised); border-color: var(--line); color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 8%); }
+@container (max-width: 520px) {
+  .mcp-assistants { grid-template-columns: repeat(3, 1fr); }
+}
+.mcp-app { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--secondary); }
+.mcp-app > span { position: relative; display: inline-flex; align-items: center; }
+.mcp-app select { appearance: none; padding: 6px 34px 6px 10px; cursor: pointer; }
+.mcp-app .tool-icon { position: absolute; right: 11px; pointer-events: none; }
+.mcp-app svg, .mcp-guide summary svg { width: 14px; height: 14px; }
+.mcp-guide { overflow-wrap: anywhere; }
+.mcp-examples .prompt { flex: 1; min-width: 0; }
+.mcp-guide .command-row { align-items: flex-start; }
+.mcp-guide .command { white-space: pre-wrap; padding: 6px 0; }
+.mcp-guide details { margin-top: 12px; border-top: 1px solid var(--line); }
+.mcp-guide summary { display: flex; align-items: center; gap: 7px; min-height: 38px; padding-inline: 9px; color: var(--accent); cursor: pointer; font-weight: 500; }
+.mcp-guide summary:hover { background: var(--hover); }
+.mcp-guide details:not([open]) svg { rotate: -90deg; }
+.mcp-examples .command-row { margin: 5px 0 0; }
