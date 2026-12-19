@@ -25,7 +25,11 @@ function ask(question) {
 }
 
 const loader = {
-  page: (url) => new TextDecoder().decode(ask({ kind: 'page', url })),
+  page(url, chapter) {
+    const page = JSON.parse(new TextDecoder().decode(ask({ kind: 'page', url })));
+    // Older engines call page(url) and expect a string.
+    return chapter === undefined ? page.text : page;
+  },
   file: (url) => ask({ kind: 'file', url }),
   willDownload: (urls) => postMessage({ type: 'willDownload', call: current, urls }),
   hold: (site, seconds) => postMessage({ type: 'hold', call: current, site, seconds: seconds ?? null }),

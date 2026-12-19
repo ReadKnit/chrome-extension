@@ -110,7 +110,7 @@ export class Engine {
         throw Object.assign(new Error(`No loader was provided to handle ${asked}`), { code: 'unspecified' });
       }
       if (kind === 'page') {
-        answer = new TextEncoder().encode(await loader.page(url));
+        answer = new TextEncoder().encode(JSON.stringify(await loader.page(url)));
       } else if (kind === 'file') {
         answer = await loader.file(url);
       } else {

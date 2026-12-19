@@ -135,6 +135,16 @@ function serve() {
       answer(200, 'text/plain', pluginsRepository.changed(file, readFileSync(resolve(here, '../extension/plugins', file), 'utf8')));
       return;
     }
+    if (path === '/old-chapter') {
+      answer(302, 'text/plain', '', { location: '/moved/chapter' });
+      return;
+    }
+    if (path === '/moved/chapter') {
+      answer(200, MEDIA_TYPES.html,
+        '<!doctype html><title>Story</title><article><p>Read the <a href="next.html">next chapter</a> to continue this story about tallying.</p></article>',
+        { 'Cross-Origin-Embedder-Policy': 'credentialless', 'Cross-Origin-Resource-Policy': 'cross-origin' });
+      return;
+    }
     if (path === '/unlabeled.html') {
       answer(200, MEDIA_TYPES.html, `<!doctype html><html lang="en"><head><title>Plain Links</title></head><body>
         <div><ul>
@@ -1586,6 +1596,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   await book.mouse.move(0, 0);
   const arrows = contents.locator('.chapter-arrow');
   const opacity = () => arrows.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).opacity));
+  await book.waitForFunction(() => [...document.querySelectorAll('.chapter-arrow')].every((button) => getComputedStyle(button).opacity === '0'));
   assert.deepEqual(await opacity(), ['0', '0']);
   await rows.nth(2).hover();
   await hint.waitFor();
@@ -2981,6 +2992,64 @@ async function keepTo(page, name, kept) {
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
 }
+
+test('redirected chapters resolve relative links against the response URL', async () => {
+  const page = await libraryPage();
+  const document = await page.evaluate(async (base) => {
+    const { Engine } = await import('./engine/bridge.js');
+    const { loaderFor } = await import('./loading.js');
+    const engine = new Engine();
+    try {
+      const urls = [{ url: base + '/old-chapter' }];
+      return await engine.call('readPages', [{ urls }], { loader: loaderFor() });
+    } finally {
+      engine.stop('done');
+    }
+  }, base);
+  assert.equal(document.sections[0].attribution.source, base + '/old-chapter');
+  assert.ok(JSON.stringify(document.sections[0].blocks).includes(base + '/moved/next.html'));
+  assert.deepEqual(document.missing, []);
+});
+
+test('prefetch pauses immediately on Retry-After and skips queued and future requests beyond the limit', async () => {
+  const page = await libraryPage();
+  for (const seconds of [1, 120]) {
+    refusing(/^\/limited$/, { status: 429, retryAfter: seconds });
+    requests.clear();
+    const result = await page.evaluate(async ({ base, seconds }) => {
+      const { loaderFor, downloadsAtATime, setDownloadsAtATime } = await import('./loading.js');
+      const limit = downloadsAtATime();
+      const loader = loaderFor();
+      try {
+        setDownloadsAtATime(1);
+        const urls = ['/limited', '/assets/common.txt'].map((path) => base + path);
+        loader.willDownload(urls);
+        await loader.file(urls[0]).catch(() => {});
+        const start = performance.now();
+        const other = await loader.file(base.replace('127.0.0.1', 'other.test') + '/assets/mine.txt');
+        const otherTime = performance.now() - start;
+        const queued = await loader.file(urls[1]).then(() => true, () => false);
+        const elapsed = performance.now() - start;
+        if (seconds > 60) {
+          loader.willDownload([base + '/assets/english.json']);
+          await loader.file(base + '/assets/english.json').catch(() => {});
+        }
+        return { queued, elapsed, otherTime, other: other.length };
+      } finally {
+        loader.abort();
+        setDownloadsAtATime(limit);
+      }
+    }, { base, seconds });
+    assert.ok(result.other > 0);
+    assert.equal(result.queued, seconds === 1);
+    if (seconds === 1) {
+      assert.ok(result.elapsed >= 950);
+      assert.ok(result.otherTime < result.elapsed);
+    }
+    assert.equal(timesAsked('/assets/common.txt'), seconds === 1 ? 1 : 0);
+    assert.equal(timesAsked('/assets/english.json'), 0);
+  }
+});
 
 test('honors Retry-After delays on HTTP 429 unless disabled in Debugging settings', async () => {
   const again = async (address) => {

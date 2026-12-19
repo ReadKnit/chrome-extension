@@ -208,7 +208,8 @@ button.foot-button { gap: 1px; min-height: 30px; min-width: 30px; padding: 0 5px
 button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .foot-icon { display: inline-flex; }
 
-.book-header { --bar-height: 52px; flex: none; border-bottom: 1px solid var(--line); background: var(--panel); }
+.book { --bar-height: 52px; }
+.book-header { flex: none; border-bottom: 1px solid var(--line); background: var(--panel); }
 
 @media (hover: hover) and (pointer: fine) {
   /* Keep hover events in the reader until the chapter has its own handler. */
@@ -219,6 +220,7 @@ button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(-
     translate: 0 calc(-1 * var(--bar-height));
     transition: translate var(--hide-time, 180ms) cubic-bezier(.4, 0, .6, 1) 800ms;
   }
+  .book-header.auto-hide + .book-body { --overlay: var(--bar-height); }
   .book-header.auto-hide.scroll-hide { transition-delay: 0s; }
   .book-header.auto-hide:is(.reveal, .scroll-reveal, :has(:focus-visible, .rename-field, :popover-open)) {
     translate: 0; transition: translate var(--show-time, 220ms) cubic-bezier(.2, .8, .2, 1);
@@ -271,7 +273,7 @@ nav.contents {
   /* Reserve the toggle, padding and outer gaps, then fit whole title rows. */
   --title-step: 24px;
   --toggle-height: 32px;
-  --popover-gap: clamp(8px, 5cqh, 32px);
+  --popover-gap: max(var(--overlay, 0px), clamp(8px, 5cqh, 32px));
   --list-height: max(var(--title-step), round(down, 100cqh - var(--toggle-height) - 12px - 2 * var(--popover-gap), var(--title-step)));
   --density: 0.5;
   --unfold: cubic-bezier(.2, .78, .22, 1);
@@ -331,6 +333,25 @@ button.chapter:is(:hover, :focus-visible):not(.selected)::before { opacity: .65;
   .chapter::before { width: 21px; }
   .chapter.selected { font-weight: 600; }
   .rail-title { width: calc(100% - 52px); opacity: 1; transform: none; clip-path: inset(0); transition-duration: .2s, .32s, .29s; transition-delay: inherit; }
+}
+/* On short screens keep the entire rail below the sliding toolbar, even
+   while it is hidden. Reserve room for both arrows in the compact rail. */
+@media (hover: hover) and (pointer: fine) {
+  @container (height < 320px) {
+    .reader-stage nav.contents {
+      --space: calc(100cqh - var(--overlay, 0px));
+      --gap: clamp(2px, (var(--space) - 100px) / 4, 10px);
+      --room: calc(var(--space) - 2 * var(--gap) - 4px);
+      /* Fit three compact marks when possible. Both views show the same rows. */
+      --toggle-height: clamp(18px, round(down, (var(--room) - 1.5 * var(--title-step)) / 3, 1px), 32px);
+      --compact-room: calc(var(--room) - 3 * var(--toggle-height));
+      --expanded-room: calc(var(--room) - var(--toggle-height));
+      --list-height: max(var(--title-step), round(down, min(var(--expanded-room), 2 * var(--compact-room)), var(--title-step)));
+      inset-block: calc(var(--overlay, 0px) + var(--gap)) var(--gap);
+      max-height: calc(var(--room) + 4px);
+      padding-block: 2px;
+    }
+  }
 }
 button.chapters-button:hover, .contents.expanded button.chapter:hover { background: var(--hover); }
 button.chapter:focus-visible { outline-offset: -2px; }
