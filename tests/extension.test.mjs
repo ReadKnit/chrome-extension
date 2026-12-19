@@ -226,7 +226,8 @@ async function screenshot(page, name) {
 before(async () => {
   server = await serve();
   base = `http://127.0.0.1:${server.address().port}`;
-  profile = mkdtempSync(join(tmpdir(), 'readknit-profile-'));
+  // Keep the native host's profile pointer isolated and its Unix socket path short.
+  profile = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'readknit-profile-'));
   const downloads = join(profile, 'playwright-artifacts');
   mkdirSync(downloads);
   mkdirSync(join(profile, 'Default'));
@@ -234,6 +235,7 @@ before(async () => {
     download: { default_directory: downloads, prompt_for_download: false },
   }));
   context = await chromium.launchPersistentContext(profile, {
+    env: { ...process.env, HOME: profile },
     channel: 'chromium',
     headless: true,
     viewport: { width: 1280, height: 800 },
@@ -3247,8 +3249,8 @@ function rknitBuilt() {
   return resolve(rustCore, process.env.CARGO_TARGET_DIR || 'target', 'debug/rknit');
 }
 
-async function assistant(profileId) {
-  const server = spawn(rknitBuilt(), ['mcp', '--chrome', profileId], { stdio: ['pipe', 'pipe', 'ignore'] });
+async function assistant() {
+  const server = spawn(rknitBuilt(), ['mcp', '--chrome'], { env: { ...process.env, HOME: profile }, stdio: ['pipe', 'pipe', 'ignore'] });
   const answers = new Map();
   createInterface({ input: server.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
@@ -3342,17 +3344,17 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.deepEqual(await settings.locator('.mcp-steps h3').allTextContents(),
     ['Select books', 'Connect your assistant', 'Try asking your assistant']);
   assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(),
-    ['list_documents', 'get_document', 'read_section', 'search']);
+    ['list_collections', 'list_documents', 'get_document', 'read_section', 'search']);
   assert.equal(await commands.count(), 1);
   await checkCopy(0);
   const command = await commands.textContent();
-  assert.match(command, /^rknit mcp --chrome [0-9a-f]{32}$/);
-  const mcp = await assistant(command.split(' ').at(-1));
+  assert.equal(command, 'rknit mcp --chrome');
+  const mcp = await assistant();
   t.after(() => mcp.close());
   await screenshot(page, 'settings-mcp');
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   const listed = JSON.parse(await mcp.call('list_documents'));
-  assert.deepEqual(listed, own);
+  assert.deepEqual(listed, own.map(({ id, title, section_count, author }) => ({ id, title, section_count, ...(author && { author }) })));
   await assert.rejects(mcp.call('delete_document', { id: styled.id }));
   await assert.rejects(mcp.call('export', { id: styled.id, format: 'html', path: 'out.html' }));
   const kept = await page.evaluate(() => chrome.storage.local.get('bookPreferences'));
@@ -3404,6 +3406,11 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   const drawingBox = settings.getByLabel('Select A large drawing', { exact: true });
   await drawingBox.uncheck();
   assert.equal(await group.evaluate((box) => box.indeterminate), true);
+  assert.deepEqual(JSON.parse(await mcp.call('list_collections')), [{ name: 'Research', document_ids: [styled.id] }]);
+  const collections = settings.getByLabel('list_collections', { exact: true });
+  await collections.uncheck();
+  await assert.rejects(mcp.call('list_collections'));
+  await collections.check();
   assert.deepEqual(await selectedIds(), [styled.id]);
   assert.ok((await settings.locator('.mcp-examples').textContent()).includes(styled.title));
   assert.deepEqual(JSON.parse(await mcp.call('search', { query: 'drawing lines' })), []);

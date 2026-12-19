@@ -32,7 +32,7 @@ test('reads one section at a time and rejects every unsupported operation', () =
   library.free();
 });
 
-test('connecting sends only a profile ID and disabling drops pending responses', async () => {
+test('connecting remembers the profile and disabling drops pending responses', async () => {
   const sent = [];
   const stored = {};
   let receive;
@@ -58,18 +58,27 @@ test('connecting sends only a profile ID and disabling drops pending responses',
   await new Promise(setImmediate);
   await receive({ ready: true });
   const { profile } = await connecting;
-  assert.deepEqual(sent, [{ profile }]);
+  assert.deepEqual(sent, [{ profile, remember: true }]);
   const pending = receive({ id: 1, query: { method: 'list_documents' } });
   await new Promise(setImmediate);
   stored.mcpSharing = { selected: true, ids: [], collections: [] };
   finish(['Private book']);
   await pending;
   assert.deepEqual(sent.pop(), { id: 1, error: 'Library sharing changed. Try again.' });
+  const searching = receive({ id: 3, query: { method: 'search' } });
+  await new Promise(setImmediate);
+  stored.mcpDisabled = ['search'];
+  finish(['Private hit']);
+  await searching;
+  assert.match(sent.pop().error, /disabled/);
+  await receive({ id: 4, query: { method: 'search' } });
+  assert.match(sent.pop().error, /disabled/);
   const reading = receive({ id: 2, query: { method: 'list_documents' } });
+  await new Promise(setImmediate);
   assert.equal((await configure(false)).enabled, false);
   finish(['Private book']);
   await reading;
-  assert.deepEqual(sent, [{ profile }]);
+  assert.deepEqual(sent, [{ profile, remember: true }]);
   delete globalThis.chrome;
 });
 
@@ -82,33 +91,33 @@ test('only full collections follow new members, including after a rename', async
     set: async (value) => Object.assign(stored, value),
   } } };
   t.after(() => { delete globalThis.chrome; });
-  assert.equal(await mcpAccess(), null);
+  assert.equal((await mcpAccess()).allowed, null);
   const groups = new Map([['Essays', [{ id: 1 }, { id: 2 }]], ['', [{ id: 4 }]]]);
   stored.mcpSharing = selectionFor(groups, new Set([1, 4]), new Set());
   await saveBookOrder([1, 2, 3], [3], 'Essays');
-  assert.deepEqual(await mcpAccess(), [1, 4]);
+  assert.deepEqual((await mcpAccess()).allowed, [1, 4]);
   groups.get('Essays').push({ id: 3 });
   stored.mcpSharing = selectionFor(groups, new Set([1, 2, 3]), new Set());
   await renameCollection('Essays', 'Reading');
   await saveBookOrder([1, 2, 3, 4], [4], 'Reading');
-  assert.deepEqual(await mcpAccess(), [1, 2, 3, 4]);
+  assert.deepEqual((await mcpAccess()).allowed, [1, 2, 3, 4]);
   await saveBookOrder([1], [1], '');
-  assert.deepEqual(await mcpAccess(), [2, 3, 4]);
+  assert.deepEqual((await mcpAccess()).allowed, [2, 3, 4]);
   await removeCollection('Reading', [2, 3, 4]);
   await saveBookOrder([4], [4], 'Reading');
-  assert.deepEqual(await mcpAccess(), []);
+  assert.deepEqual((await mcpAccess()).allowed, []);
 });
 
 test('private hits do not consume the search limit or expose book contents', () => {
   const hits = [1, 2, 3, 4].map((document_id) => ({ document_id }));
   const library = {
-    documents: () => [{ id: 1 }, { id: 2 }],
+    documents: () => [{ id: 1 }, { id: 2, title: 'Two', section_count: 1, favicon: 'large', source: 'large' }],
     search: (_, limit) => hits.slice(0, limit),
     section: () => assert.fail('private section read'),
     outline: () => assert.fail('private outline read'),
   };
   const ask = (method, ids = [2, 4]) => readBook(library, { method, query: 'apple', limit: 2, id: 1 }, ids);
-  assert.deepEqual(ask('list_documents'), [{ id: 2 }]);
+  assert.deepEqual(ask('list_documents'), [{ id: 2, title: 'Two', section_count: 1 }]);
   assert.deepEqual(ask('search'), [hits[1], hits[3]]);
   assert.deepEqual(ask('search', []), []);
   assert.deepEqual(ask('list_documents', []), []);
@@ -137,8 +146,17 @@ test('checking registration uses a temporary profile and never serves books', as
   assert.match(sent[0].profile, /^[a-f0-9]{32}$/);
   assert.notEqual(sent[0].profile, saved);
   await receive({ ready: true });
-  assert.deepEqual(await checking, { enabled: false, profile: saved });
+  assert.deepEqual(await checking, { enabled: false, profile: saved, defaultProfile: false });
   assert.ok(disconnected);
   await receive({ id: 1, query: { method: 'list_documents' } });
   assert.equal(sent.length, 1);
+});
+
+test('outlines keep useful metadata without embedded assets or fetch configuration', () => {
+  const book = { id: 1, title: 'Book', author: 'Author', section_count: 2, description: 'Intro' };
+  const library = {
+    documents: () => [{ ...book, favicon: 'large', source: 'large', missing: [], reserved: [] }],
+    outline: () => ({ sections: [] }),
+  };
+  assert.deepEqual(readBook(library, { method: 'get_document', id: 1 }), { ...book, sections: [] });
 });

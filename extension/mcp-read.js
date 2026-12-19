@@ -1,13 +1,23 @@
+function summary({ id, title, author, section_count }) {
+  const book = { id, title, section_count };
+  if (author) book.author = author;
+  return book;
+}
+
 export function readBook(library, { method, id, section, query, limit }, allowed = null) {
   const ids = allowed === null ? null : new Set(allowed);
   const visible = (id) => !ids || ids.has(id);
   switch (method) {
     case 'list_documents':
-      return library.documents().filter((book) => visible(book.id));
+      return library.documents().filter((book) => visible(book.id)).map(summary);
     case 'get_document': {
-      const summary = library.documents().find((book) => book.id === id && visible(id));
-      if (!summary) throw new Error('Book not found');
-      return { ...summary, sections: library.outline(id).sections };
+      const book = library.documents().find((book) => book.id === id && visible(id));
+      if (!book) throw new Error('Book not found');
+      const detail = summary(book);
+      for (const key of ['publisher', 'description', 'lang_code', 'missing', 'reserved']) {
+        if (book[key]?.length) detail[key] = book[key];
+      }
+      return { ...detail, sections: library.outline(id).sections };
     }
     case 'search': {
       const wanted = limit ?? 20;

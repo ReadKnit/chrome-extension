@@ -22,8 +22,22 @@ export function selectionFor(groups, checked, empty) {
   return { selected: true, ids, collections };
 }
 
-export async function mcpAccess() {
-  const { mcpSharing, bookPreferences = {} } = await chrome.storage.local.get(['mcpSharing', 'bookPreferences']);
-  if (mcpSharing === undefined || mcpSharing?.selected === false) return null;
-  return [...sharedIds(mcpSharing, bookPreferences)];
+export async function mcpAccess(method) {
+  const { mcpSharing, bookPreferences = {}, mcpDisabled = [] } =
+    await chrome.storage.local.get(['mcpSharing', 'bookPreferences', 'mcpDisabled']);
+  if (mcpDisabled.includes(method)) throw new Error('This tool is disabled in Settings → MCP.');
+  const allowed = mcpSharing === undefined || mcpSharing?.selected === false
+    ? null : [...sharedIds(mcpSharing, bookPreferences)];
+  return { allowed, bookPreferences };
+}
+
+export function sharedCollections(books, preferences) {
+  const groups = new Map();
+  for (const { id } of books) {
+    const name = preferences[id]?.collection;
+    if (!name) continue;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(id);
+  }
+  return Array.from(groups, ([name, document_ids]) => ({ name, document_ids }));
 }

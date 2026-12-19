@@ -1,20 +1,24 @@
-import { mcpAccess } from './mcp-sharing.js';
+import { mcpAccess, sharedCollections } from './mcp-sharing.js';
 
 async function sharedRead(engine, query) {
-  const allowed = await mcpAccess();
-  const result = await engine('mcpRead', { query, allowed });
+  const { allowed } = await mcpAccess(query.method);
+  const collections = query.method === 'list_collections';
+  const result = await engine('mcpRead', {
+    query: collections ? { method: 'list_documents' } : query, allowed,
+  });
   // Don't send a pending read after the user narrows access.
-  const current = await mcpAccess();
+  const { allowed: current, bookPreferences } = await mcpAccess(query.method);
   const visible = current && new Set(current);
   if (visible && (!allowed || allowed.some((id) => !visible.has(id)))) {
     throw new Error('Library sharing changed. Try again.');
   }
   if (result === undefined) throw new Error('The browser library is unavailable.');
-  return result;
+  return collections ? sharedCollections(result, bookPreferences) : result;
 }
 
 export function mcpBridge(engine) {
   let port;
+  let defaultProfile = false;
   let pending = Promise.resolve();
 
   const newProfile = () => crypto.randomUUID().replaceAll('-', '');
@@ -32,11 +36,14 @@ export function mcpBridge(engine) {
         if (port === host) port = null;
         reject(new Error(reason || 'The ReadKnit host disconnected.'));
       });
-      host.onMessage.addListener(async ({ ready, id, query }) => {
+      host.onMessage.addListener(async ({ ready, defaultProfile: remembered, id, query }) => {
         if (ready) {
           clearTimeout(timer);
           if (probe) host.disconnect();
-          else port = host;
+          else {
+            port = host;
+            defaultProfile = remembered === true;
+          }
           resolve();
           return;
         }
@@ -50,7 +57,7 @@ export function mcpBridge(engine) {
         }
         if (port === host) host.postMessage(reply);
       });
-      host.postMessage({ profile });
+      host.postMessage(probe ? { profile } : { profile, remember: true });
     });
   }
 
@@ -75,7 +82,7 @@ export function mcpBridge(engine) {
       // Never bind the user's saved profile or accept queries just to test registration.
       await connect(newProfile(), true);
     }
-    return { enabled: Boolean(port), profile };
+    return { enabled: Boolean(port), profile, defaultProfile: Boolean(port && defaultProfile) };
   }
 
   return (enabled, checkHost = false) => {

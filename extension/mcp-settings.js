@@ -50,29 +50,71 @@ function setup(retry, reason) {
         retry, reason && h('p.error', { role: 'alert' }, reason))));
 }
 
-function examples(book) {
-  const title = book?.title || 'my most recently saved book';
-  const example = (tool, prompt) => h('li', h('code', tool), h('p', '“' + prompt + '”'));
-  return h('ul.mcp-examples',
-    example('list_documents', 'Which books have I shared with you?'),
-    example('get_document', 'Show me the outline of ' + title + '.'),
-    example('read_section', 'Summarize the first section of ' + title + '.'),
-    example('search', 'Find passages about climate change in my books.'));
+const examples = {
+  list_collections: () => 'Which collections contain shared books?',
+  list_documents: () => 'Which books have I shared with you?',
+  get_document: (title) => 'Show me the outline of ' + title + '.',
+  read_section: (title) => 'Summarize the first section of ' + title + '.',
+  search: () => 'Find passages about climate change in my books.',
+};
+
+function toolSettings(disabled, changed) {
+  const error = h('p.error', { role: 'alert', hidden: true });
+  const controls = h('fieldset.mcp-tools', h('legend', 'Allowed tools'));
+  for (const method of Object.keys(examples)) {
+    const box = h('input', { type: 'checkbox', checked: !disabled.includes(method) });
+    box.onchange = async () => {
+      controls.disabled = true;
+      error.hidden = true;
+      try {
+        const next = box.checked ? disabled.filter((name) => name !== method) : [...disabled, method];
+        await chrome.storage.local.set({ mcpDisabled: next });
+        disabled = next;
+        changed(next);
+      } catch (reason) {
+        box.checked = !box.checked;
+        error.textContent = reason.message;
+        error.hidden = false;
+      } finally {
+        controls.disabled = false;
+      }
+    };
+    controls.append(h('label', box, h('code', method)));
+  }
+  controls.append(error);
+  return controls;
 }
 
-async function sharingSteps(profile, toggle) {
-  const [{ books }, preferences, { mcpSharing = { selected: false } }] =
-    await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get('mcpSharing')]);
+async function sharingSteps({ profile, defaultProfile }, toggle) {
+  const [{ books }, preferences, { mcpSharing = { selected: false }, mcpDisabled = [] }] =
+    await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get(['mcpSharing', 'mcpDisabled'])]);
   const prompts = h('div');
+  let selected;
+  let disabled = mcpDisabled;
+  function showExamples() {
+    const enabled = Object.keys(examples).filter((name) => !disabled.includes(name));
+    if (!selected || !enabled.length) {
+      fill(prompts, h('p.meta', 'Select a book and a tool in step 1 to see example prompts.'));
+      return;
+    }
+    const title = selected.title || 'my most recently saved book';
+    fill(prompts, h('ul.mcp-examples', enabled.map((name) =>
+      h('li', h('code', name), h('p', '“' + examples[name](title) + '”')))));
+  }
   const picker = mcpPicker(books, preferences, mcpSharing, toggle, (book) => {
-    fill(prompts, book ? examples(book) : h('p.meta', 'Select a book in step 1 to see example prompts.'));
+    selected = book;
+    showExamples();
+  });
+  const tools = toolSettings(disabled, (next) => {
+    disabled = next;
+    showExamples();
   });
   return h('ol.mcp-steps',
-    step('Select books', picker),
+    step('Select books', picker, tools),
     step('Connect your assistant',
-      h('p.meta', 'Copy the entire command into your assistant’s local MCP server settings once. The ID after ',
-        h('code', '--chrome'), ' points to this Chrome profile’s library. ReadKnit fills it in for you.'),
-      commandRow('rknit mcp --chrome ' + profile, 'MCP server command'),
+      h('p.meta', 'Copy this command into your assistant’s local MCP server settings. ',
+        defaultProfile ? 'ReadKnit remembers this profile.' : 'The ID selects this profile.'),
+      commandRow(defaultProfile ? 'rknit mcp --chrome' : 'rknit mcp --chrome ' + profile, 'MCP server command'),
       h('p.meta', 'Keep Chrome open while you use your assistant. Running this command in Terminal starts a server that waits for requests. Press Ctrl+C to stop it.')),
     step('Try asking your assistant', prompts));
 }
@@ -103,7 +145,7 @@ export async function mcpPane() {
       fill(content);
       if (state.enabled) {
         try {
-          fill(content, await sharingSteps(state.profile, toggle));
+          fill(content, await sharingSteps(state, toggle));
         } catch (error) {
           fill(content, h('p.error', { role: 'alert' }, 'Sharing is on, but the book list could not load. ' + error.message));
         }
