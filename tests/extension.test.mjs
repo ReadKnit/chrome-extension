@@ -1485,7 +1485,8 @@ test('compact and expanded chapter rails fit the same chapters as the window res
     previous = compact.count;
     await openChapters(book);
     const expanded = await range();
-    assert.deepEqual(expanded, { ...compact, step: compact.step * 2 });
+    assert.equal(compact.step, 12);
+    assert.deepEqual(expanded, { ...compact, step: 30 });
     const stage = await book.locator('.reader-stage').boundingBox();
     const panel = await book.locator('nav.contents').boundingBox();
     const gap = panel.y - stage.y;
@@ -1584,6 +1585,7 @@ test('rail arrows refresh their title without moving the pointer and stop at boo
 
 test('nested headings preview offline, collapse independently and restore the previous reading position', async () => {
   const book = await openBookWithId(crawled);
+  await book.emulateMedia({ colorScheme: 'dark' });
   const preview = book.frameLocator('iframe.preview');
   const body = preview.locator('body');
   const rail = book.locator('nav.contents');
@@ -1593,6 +1595,19 @@ test('nested headings preview offline, collapse independently and restore the pr
   assert.ok(await moving.evaluate(row => row.classList.contains('deep')));
   await moving.click();
   await moving.and(rail.locator('[aria-current="location"]')).waitFor({ timeout: 3000 });
+  await openChapters(book);
+  const adjacent = rail.locator('.rail-heading', { hasText: 'Scope and Dropping' });
+  await adjacent.hover();
+  const highlights = await rail.locator('.rail-heading:is([aria-current], :hover)').evaluateAll(rows =>
+    rows.map(row => {
+      const style = getComputedStyle(row, '::after');
+      return { height: parseFloat(style.height), color: style.backgroundColor };
+    }));
+  assert.equal(highlights.length, 2);
+  assert.ok(highlights.every(mark => mark.height === 26));
+  assert.notEqual(highlights[0].color, highlights[1].color);
+  await screenshot(book, 'adjacent-headings');
+  await book.keyboard.press('Escape');
   await body.evaluate(() => scrollTo(0, 123));
   const position = () => body.evaluate(() => scrollY);
   const before = await position();

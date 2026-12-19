@@ -271,11 +271,11 @@ nav.contents {
   display: flex; flex-direction: column; width: min(340px, 100% - 6px); max-height: calc(100% - 8px);
   padding: 4px 0 8px; pointer-events: none;
   /* Reserve the toggle, padding and outer gaps, then fit whole title rows. */
-  --title-step: 24px;
+  --title-step: 30px;
   --toggle-height: 32px;
   --popover-gap: max(var(--overlay, 0px), clamp(8px, 5cqh, 32px));
   --list-height: max(var(--title-step), round(down, 100cqh - var(--toggle-height) - 12px - 2 * var(--popover-gap), var(--title-step)));
-  --density: 0.5;
+  --density: .4; /* 12px between marks */
   --unfold: cubic-bezier(.2, .78, .22, 1);
 }
 nav.contents[hidden] { display: none; }
@@ -341,6 +341,8 @@ button.chapter:is(:hover, :focus-visible):not(.selected)::before { opacity: .65;
 @media (hover: hover) and (pointer: fine) {
   @container (height < 320px) {
     .reader-stage nav.contents {
+      --title-step: 24px;
+      &:not(.expanded) { --density: .5; }
       --space: calc(100cqh - var(--overlay, 0px));
       --gap: clamp(2px, (var(--space) - 100px) / 4, 10px);
       --room: calc(var(--space) - 2 * var(--gap) - 4px);
@@ -355,7 +357,7 @@ button.chapter:is(:hover, :focus-visible):not(.selected)::before { opacity: .65;
     }
   }
 }
-button.chapters-button:hover, .contents.expanded button.chapter:hover { background: var(--hover); }
+button.chapters-button:hover { background: var(--hover); }
 button.chapter:focus-visible { outline-offset: -2px; }
 button.chapter .failed-mark { color: var(--warning); margin-right: 5px; }
 button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
@@ -388,8 +390,14 @@ button.rail-heading {
   .rail-heading .rail-title { position: static; width: auto; white-space: nowrap; }
   .chapter::before { display: none; }
   .chapter .rail-title { left: 30px; }
-  .rail-heading:hover { background: var(--hover); }
-  .rail-heading[aria-current] { color: var(--accent); background: var(--hover); font-weight: 600; }
+  /* Inset the highlights without shrinking the clickable rows. */
+  .chapter-rows > :is(.chapter, .rail-heading) { isolation: isolate; }
+  .chapter-rows > :is(.chapter:hover, .rail-heading:hover, .rail-heading[aria-current])::after {
+    content: ""; position: absolute; inset: 2px 5px; z-index: -1;
+    border-radius: 6px; background: var(--hover);
+  }
+  .rail-heading[aria-current] { color: var(--accent); font-weight: 600; }
+  .chapter-rows > .rail-heading[aria-current]::after { background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .rail-toggle { display: flex; position: relative; margin-top: calc(-1 * var(--title-step)); height: var(--title-step); }
 }
 button.rail-toggle {
