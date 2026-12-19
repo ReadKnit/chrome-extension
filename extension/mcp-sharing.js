@@ -22,12 +22,17 @@ export function selectionFor(groups, checked, empty) {
   return { selected: true, ids, collections };
 }
 
-export async function mcpAccess(method) {
+export async function mcpAccess(method, collection) {
   const { mcpSharing, bookPreferences = {}, mcpDisabled = [] } =
     await chrome.storage.local.get(['mcpSharing', 'bookPreferences', 'mcpDisabled']);
   if (mcpDisabled.includes(method)) throw new Error('This tool is disabled in Settings → MCP.');
   const allowed = mcpSharing === undefined || mcpSharing?.selected === false
     ? null : [...sharedIds(mcpSharing, bookPreferences)];
+  if (method === 'search' && collection != null) {
+    const candidates = allowed ?? Object.keys(bookPreferences).map(Number);
+    const members = candidates.filter((id) => collection && bookPreferences[id]?.collection === collection);
+    return { allowed: members, bookPreferences };
+  }
   return { allowed, bookPreferences };
 }
 

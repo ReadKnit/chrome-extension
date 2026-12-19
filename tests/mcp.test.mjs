@@ -160,3 +160,23 @@ test('outlines keep useful metadata without embedded assets or fetch configurati
   };
   assert.deepEqual(readBook(library, { method: 'get_document', id: 1 }), { ...book, sections: [] });
 });
+
+test('collection search intersects sharing and membership before limiting ranked hits', async (t) => {
+  const { mcpAccess } = await import('../extension/mcp-sharing.js');
+  const stored = { bookPreferences: {
+    1: { collection: 'Other' }, 2: { collection: 'Research' }, 3: { collection: 'Research' },
+  } };
+  globalThis.chrome = { storage: { local: { get: async () => structuredClone(stored) } } };
+  t.after(() => { delete globalThis.chrome; });
+  const hits = [1, 2, 3].map((document_id) => ({ document_id }));
+  const library = { search: (_, limit) => hits.slice(0, limit) };
+  const search = async (collection) => {
+    const { allowed } = await mcpAccess('search', collection);
+    return readBook(library, { method: 'search', query: 'apple', limit: 1 }, allowed);
+  };
+  assert.deepEqual(await search('Research'), [hits[1]]);
+  stored.mcpSharing = { selected: true, ids: [1, 3] };
+  assert.deepEqual(await search('Research'), [hits[2]]);
+  assert.deepEqual(await search('research'), []);
+  assert.deepEqual(await search(), [hits[0]]);
+});

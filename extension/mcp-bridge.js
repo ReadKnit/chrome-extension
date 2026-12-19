@@ -1,13 +1,13 @@
 import { mcpAccess, sharedCollections } from './mcp-sharing.js';
 
 async function sharedRead(engine, query) {
-  const { allowed } = await mcpAccess(query.method);
+  const { allowed } = await mcpAccess(query.method, query.collection);
   const collections = query.method === 'list_collections';
   const result = await engine('mcpRead', {
     query: collections ? { method: 'list_documents' } : query, allowed,
   });
   // Don't send a pending read after the user narrows access.
-  const { allowed: current, bookPreferences } = await mcpAccess(query.method);
+  const { allowed: current, bookPreferences } = await mcpAccess(query.method, query.collection);
   const visible = current && new Set(current);
   if (visible && (!allowed || allowed.some((id) => !visible.has(id)))) {
     throw new Error('Library sharing changed. Try again.');
@@ -52,6 +52,7 @@ export function mcpBridge(engine) {
         try {
           const result = await sharedRead(engine, query);
           reply = { id, result };
+          if (query.collection != null) reply.collection = query.collection;
         } catch (error) {
           reply = { id, error: error.message };
         }
