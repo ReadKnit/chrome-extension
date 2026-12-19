@@ -28,7 +28,7 @@ export async function mcpAccess(method, collection) {
   if (mcpDisabled.includes(method)) throw new Error('This tool is disabled in Settings → MCP.');
   const allowed = mcpSharing === undefined || mcpSharing?.selected === false
     ? null : [...sharedIds(mcpSharing, bookPreferences)];
-  if (method === 'search' && collection != null) {
+  if ((method === 'search' || method === 'list_documents') && collection != null) {
     const candidates = allowed ?? Object.keys(bookPreferences).map(Number);
     const members = candidates.filter((id) => collection && bookPreferences[id]?.collection === collection);
     return { allowed: members, bookPreferences };

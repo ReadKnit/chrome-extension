@@ -3401,8 +3401,10 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.equal(await settings.locator('.mcp-examples').count(), 0);
   const group = settings.getByLabel('Select all Research');
   await group.check();
-  const selectedIds = async () => JSON.parse(await mcp.call('list_documents')).map(({ id }) => id);
+  const selectedIds = async (collection) => JSON.parse(await mcp.call('list_documents', { collection })).map(({ id }) => id);
   assert.deepEqual(await selectedIds(), [drawn.id, styled.id]);
+  assert.deepEqual(await selectedIds('Research'), [drawn.id, styled.id]);
+  assert.deepEqual(await selectedIds('research'), []);
   const scoped = (collection) => mcp.call('search', { query: 'drawing lines', collection, limit: 1 }).then(JSON.parse);
   assert.equal((await scoped('Research'))[0].document_id, drawn.id);
   assert.deepEqual(await scoped('Unknown'), []);
@@ -3415,6 +3417,7 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   await assert.rejects(mcp.call('list_collections'));
   await collections.check();
   assert.deepEqual(await selectedIds(), [styled.id]);
+  assert.deepEqual(await selectedIds('Research'), [styled.id]);
   assert.deepEqual(await scoped('Research'), []);
   assert.ok((await settings.locator('.mcp-examples').textContent()).includes(styled.title));
   assert.deepEqual(JSON.parse(await mcp.call('search', { query: 'drawing lines' })), []);

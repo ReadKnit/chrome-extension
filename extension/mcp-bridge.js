@@ -52,7 +52,10 @@ export function mcpBridge(engine) {
         try {
           const result = await sharedRead(engine, query);
           reply = { id, result };
-          if (query.collection != null) reply.collection = query.collection;
+          if (query.collection != null) {
+            if (query.method === 'list_documents') reply.listedCollection = query.collection;
+            else reply.collection = query.collection;
+          }
         } catch (error) {
           reply = { id, error: error.message };
         }
