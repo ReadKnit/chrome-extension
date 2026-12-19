@@ -43,7 +43,7 @@ ReadKnit works best on sites designed for reading. Interactive web apps may not 
 
 ## Read and update your books
 
-- **Jump to a chapter** using the lines along the left edge of the page. The bold line marks your current chapter. Hover over a line to see its title or click it to jump. Use the up and down arrows to read the previous or next chapter. Click the list icon to reveal all titles. Press Escape to collapse the list.
+- **Jump to a chapter** using the lines along the left edge of the page. The bold line marks your current chapter. Shorter lines beneath the current chapter jump to headings. Hover over a chapter line and move onto its title to preview the headings below it. Choose a heading to jump there, then use Back to return to your previous position. Use the up and down arrows to read the previous or next chapter. Click the list icon to reveal all titles and use the chevrons to expand or collapse headings. Press Escape to collapse the list.
 - **Browse** all your books in one list in **Library**. Jump between chapters offline or search the full text of every book at once. ReadKnit saves a small copy of the site icon with the book when available. Otherwise the sidebar shows a solid cover colored by site. Refetching an older book without an icon checks the site's `/favicon.ico`.
 - **The title bar** stays visible when you open a book or change chapters until you scroll down. Scroll up or move the pointer to the top of the reader to bring it back. To keep it visible, turn off **Automatically hide the title bar** in **Settings → Reading**.
 - **Customize** the theme, font, column width, and text zoom in **Reading Tools**, or add your own CSS.

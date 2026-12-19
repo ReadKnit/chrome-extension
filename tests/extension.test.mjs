@@ -1502,6 +1502,7 @@ test('compact and expanded chapter rails fit the same chapters as the window res
 
 test('chapter rail holds the clicked row, scrolls independently and recenters after the pointer leaves', async () => {
   const book = await openBookWithId(crawled);
+  await book.locator('.rail-heading').first().waitFor();
   const viewport = book.viewportSize();
   await book.setViewportSize({ width: 1080, height: 196 });
   const rows = chaptersOf(book);
@@ -1581,6 +1582,50 @@ test('rail arrows refresh their title without moving the pointer and stop at boo
   await book.setViewportSize(viewport);
 });
 
+test('nested headings preview offline, collapse independently and restore the previous reading position', async () => {
+  const book = await openBookWithId(crawled);
+  const preview = book.frameLocator('iframe.preview');
+  const body = preview.locator('body');
+  const rail = book.locator('nav.contents');
+  await book.setViewportSize({ width: 1080, height: 640 });
+  const moving = rail.locator('.rail-heading', { hasText: 'Moving a Tally' });
+  await moving.waitFor();
+  assert.ok(await moving.evaluate(row => row.classList.contains('deep')));
+  await moving.click();
+  await moving.and(rail.locator('[aria-current="location"]')).waitFor({ timeout: 3000 });
+  await body.evaluate(() => scrollTo(0, 123));
+  const position = () => body.evaluate(() => scrollY);
+  const before = await position();
+  assert.ok(before > 0);
+  const chapter = chaptersOf(book).filter({ hasText: 'Counting and Borrowing' });
+  const hint = rail.locator('.chapter-hint');
+  await chapter.hover();
+  await hint.hover();
+  const destination = hint.getByRole('button', { name: 'Two Writers at Once', exact: true });
+  await destination.waitFor({ timeout: 3000 });
+  assert.equal(await position(), before);
+  assert.match(await preview.locator('h1.title_head').textContent(), /What Is a Tally/);
+  await screenshot(book, 'headings');
+  await hint.getByRole('button', { name: 'Collapse The Borrow Rules' }).click();
+  assert.ok(await destination.isHidden());
+  await hint.getByRole('button', { name: 'Expand The Borrow Rules' }).click();
+  await destination.click();
+  await preview.locator('h1.title_head', { hasText: 'Counting and Borrowing' }).waitFor();
+  await rail.locator('.rail-heading[aria-current="location"]', { hasText: 'Two Writers at Once' }).waitFor({ timeout: 3000 });
+  assert.ok(await position() > 0);
+  await book.goBack();
+  await preview.locator('h1.title_head', { hasText: 'What Is a Tally' }).waitFor();
+  assert.equal(await position(), before);
+  await openChapters(book);
+  await rail.getByRole('button', { name: 'Collapse The Counting Rules' }).click({ timeout: 3000 });
+  assert.equal(await moving.count(), 0);
+  await rail.getByRole('button', { name: 'Expand The Counting Rules' }).click();
+  await moving.waitFor();
+  await rail.getByRole('button', { name: /Collapse .*What Is a Tally/ }).click();
+  assert.equal(await moving.count(), 0);
+  await book.close();
+});
+
 test('chapter rail previews and unfolds titles, navigates and closes while the reader tracks scroll progress', async () => {
   const book = await openBookWithId(crawled);
   const preview = book.frameLocator('iframe.preview');
@@ -1610,7 +1655,8 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   await arrows.last().evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
   assert.deepEqual(await opacity(), ['0.45', '1']);
   assert.ok(marks[0].width < marks[1].width && marks[1].width < marks[2].width);
-  const before = await rows.nth(2).boundingBox();
+  const before = await contents.locator('.chapter-rows').boundingBox();
+  const compactWidth = (await rows.nth(2).boundingBox()).width;
   await button.click();
   await hint.waitFor({ state: 'hidden' });
   assert.equal(await button.getAttribute('aria-expanded'), 'true');
@@ -1618,7 +1664,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   const after = await rows.nth(2).boundingBox();
   const panel = await contents.boundingBox();
   assert.equal(panel.y + panel.height / 2, before.y + before.height / 2);
-  assert.ok(after.width > before.width);
+  assert.ok(after.width > compactWidth);
   await screenshot(book, 'chapters');
   await book.setViewportSize({ width: 680, height: 210 });
   await book.keyboard.press('End');
@@ -1636,7 +1682,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.equal(await rows.nth(2).getAttribute('aria-current'), 'page');
   await button.click();
   await book.keyboard.press('ArrowDown');
-  assert.ok(await rows.nth(3).evaluate((row) => row.matches(':focus')));
+  assert.ok(await contents.locator('.chapter.selected + .rail-toggle + .rail-heading').evaluate(row => row.matches(':focus')));
   await book.keyboard.press('Escape');
   assert.equal(await button.getAttribute('aria-expanded'), 'false');
   const appearance = (button) => button.evaluate((element) => {
@@ -1667,6 +1713,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   assert.equal(await rows.first().getAttribute('aria-current'), 'page');
   assert.equal(await rows.first().evaluate((row) => getComputedStyle(row, '::before').transitionDuration), '0s');
+  await book.emulateMedia({ reducedMotion: null });
 });
 
 async function downloadsSince(book, started, named) {

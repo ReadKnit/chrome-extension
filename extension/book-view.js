@@ -2,6 +2,7 @@ import { h, fill, count } from './dom.js';
 import { missingText, searchWords } from './books.js';
 import { engine, engineApart } from './messages.js';
 import { enhanceChapter } from './reader.js';
+import { HeadingRail } from './heading-rail.js';
 import { ReadingTools } from './reading-tools.js';
 import { SPEAKING_CSS, Speech } from './speech.js';
 import documents from './reader-assets/document.js';
@@ -84,6 +85,7 @@ export class BookView {
     this.toggle = toggle;
     this.steps = steps;
     this.chapters = [];
+    this.headings = new HeadingRail(this);
     this.selected = place?.chapter ?? null;
     this.place = place ?? {};
     this.request = 0;
@@ -154,6 +156,7 @@ export class BookView {
   async load() {
     try {
       const outline = await engine('outline', { id: this.id });
+      this.headings.reset();
       this.chapters = outline.sections;
       const rows = this.flatChapters();
       this.links = new documents.Links({
@@ -199,11 +202,11 @@ export class BookView {
     this.refreshHeader();
   }
 
-  navigate(chapter, fragment = null) {
-    this.steps.navigate({ book: this.id, chapter, fragment });
+  navigate(chapter, fragment = null, heading = null) {
+    this.steps.navigate({ book: this.id, chapter, fragment, heading });
   }
 
-  scrollTo({ scroll = null, fragment = null }, found = null) {
+  scrollTo({ scroll = null, fragment = null, heading = null }, found = null) {
     const document = this.preview.contentDocument;
     const window = this.preview.contentWindow;
     if (!document || !window) {
@@ -211,6 +214,11 @@ export class BookView {
     }
     if (scroll !== null) {
       window.scrollTo(0, scroll);
+      return;
+    }
+    if (heading != null && this.headings.targets[heading]) {
+      this.headings.targets[heading].scrollIntoView({ block: 'start' });
+      this.headings.track();
       return;
     }
     const target = fragment ? document.getElementById(fragment) ?? document.getElementsByName(fragment)[0] : found;
@@ -277,6 +285,7 @@ export class BookView {
     setByline(document, chapter, this.summary?.lang_code);
     enhanceChapter(document);
     const found = place.found ? markFound(document, place.found) : null;
+    this.headings.loaded(this.selected, chapter.headings, document);
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
     // Pointer events in the chapter do not bubble to the surrounding reader.
@@ -288,7 +297,7 @@ export class BookView {
       this.refreshProgress();
       clearTimeout(keeping);
       keeping = setTimeout(() => {
-        if (frame === this.preview) {
+        if (frame === this.preview && frame.dataset.chapter === String(this.selected)) {
           this.steps.keepScroll(frame.contentWindow.scrollY);
         }
       }, 200);
@@ -333,6 +342,7 @@ export class BookView {
   }
 
   refreshProgress() {
+    this.headings.track();
     const page = this.preview.contentDocument?.scrollingElement;
     const scrolls = page ? page.scrollHeight - page.clientHeight : 0;
     const read = scrolls > 0 ? Math.min(1, page.scrollTop / scrolls) : 0;
@@ -360,9 +370,13 @@ export class BookView {
     }
   }
 
-  select(display_order) {
-    if (this.contents.classList.contains('expanded')) this.closeContents();
-    this.navigate(display_order);
+  select(display_order, heading = null) {
+    this.closeContents();
+    // A rail jump can beat the debounced scroll handler. Save the position now.
+    if (this.preview.dataset.chapter === String(this.selected)) {
+      this.steps.keepScroll(this.preview.contentWindow.scrollY);
+    }
+    this.navigate(display_order, null, heading);
   }
 
 
@@ -526,7 +540,7 @@ export class BookView {
   refreshPlace(rows = this.flatChapters()) {
     const at = rows.findIndex(({ chapter }) => chapter.display_order === this.selected);
     const previous = this.chapterRows.querySelector('.selected');
-    const current = this.chapterRows.children[at];
+    const current = this.chapterRows.querySelectorAll('.chapter')[at];
     if (previous) {
       previous.classList.remove('selected');
       previous.removeAttribute('aria-current');
@@ -568,7 +582,13 @@ export class BookView {
         this.chapterRows.querySelector('.selected')?.focus({ preventScroll: true });
       },
     }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Chapters'));
-    this.chapterHint = h('div.chapter-hint', { hidden: true, 'aria-hidden': 'true' });
+    this.chapterHint = h('div.chapter-hint', {
+      hidden: true,
+      onpointerenter: () => {
+        const row = this.headings.hintRow;
+        if (row && !this.chapterHint.classList.contains('show-headings')) this.headings.preview(row);
+      },
+    });
     this.contents = h('nav.contents', { 'aria-label': 'Chapters', hidden: true },
       this.chaptersButton, this.previous, this.chapterRows, this.next, this.chapterHint);
     this.reader.prepend(this.contents);
@@ -580,6 +600,7 @@ export class BookView {
       this.browsingRail = true;
     };
     this.contents.onpointerleave = () => {
+      this.chapterHint.hidden = true;
       if (!this.browsingRail) return;
       recenterTimer = setTimeout(() => {
         this.browsingRail = false;
@@ -596,9 +617,10 @@ export class BookView {
     this.chapterRows.onkeydown = (event) => {
       cancelAnimationFrame(this.recenterFrame);
       if (event.altKey || event.metaKey || event.ctrlKey) return;
-      const rows = this.chapterRows.children;
+      const rows = [...this.chapterRows.querySelectorAll('.chapter, .rail-heading')].filter(row => row.offsetHeight);
+      const at = rows.indexOf(event.target.closest('.rail-toggle')?.previousElementSibling ?? event.target);
       const next = {
-        ArrowUp: event.target.previousElementSibling, ArrowDown: event.target.nextElementSibling,
+        ArrowUp: rows[at - 1], ArrowDown: rows[at + 1],
         Home: rows[0], End: rows[rows.length - 1],
       }[event.key];
       if (next instanceof HTMLButtonElement) {
@@ -606,7 +628,9 @@ export class BookView {
         next.focus();
       }
     };
-    this.chapterRows.onpointerleave = this.chapterRows.onfocusout = () => { this.chapterHint.hidden = true; };
+    this.chapterRows.onfocusout = (event) => {
+      if (!this.chapterHint.contains(event.relatedTarget)) this.chapterHint.hidden = true;
+    };
     this.chapterRows.onscroll = () => this.refreshRailHint();
   }
 
@@ -618,6 +642,10 @@ export class BookView {
   showChapterHint(row) {
     this.chapterHint.hidden = !row || row.disabled || this.contents.classList.contains('expanded');
     if (this.chapterHint.hidden) return;
+    this.headings.hintRow = row.matches('.chapter:not(.failed, .pending)') ? row : null;
+    this.chapterHint.classList.remove('show-headings');
+    this.chapterHint.classList.toggle('previewable', !!this.headings.hintRow);
+    this.chapterHint.style.maxHeight = '';
     this.chapterHint.textContent = row.ariaDescription ?? row.textContent;
     const bounds = row.getBoundingClientRect();
     const edge = this.chapterHint.offsetHeight / 2 + 4;
@@ -656,6 +684,7 @@ export class BookView {
     const first = step ? rows.scrollTop / step : 0;
     this.chapterHint.hidden = true;
     this.contents.classList.toggle('expanded', expanded);
+    this.headings.render();
     this.chaptersButton.setAttribute('aria-expanded', String(expanded));
     if (this.browsingRail && step) rows.scrollTop = first * rows.firstElementChild.offsetHeight;
     else this.centerChapter();
@@ -772,6 +801,7 @@ export class BookView {
       const failure = this.failureOf(chapter);
       return h('button.chapter', {
         type: 'button',
+        'data-order': chapter.display_order,
         className: `chapter${failure?.pending ? ' pending' : failure ? ' failed' : ''}`,
         tabIndex: -1,
         style: { transitionDelay: `${Math.min(index, 12) * 10}ms` },

@@ -48,6 +48,7 @@ const commands = {
   refetch: ({ id }) => store.refetch(id),
   retryMissing: ({ id }) => store.retryMissing(id),
   newPages: ({ id, unasked }) => store.newPages(id, unasked),
+  headings: ({ id, order }) => store.engine.call('headings', [id, order]),
   chapter: ({ id, order }) => store.engine.call('chapter', [id, order]),
   exportBooks: ({ ids, config, css, plugins }) => store.exportBooks(ids, config ?? null, css ?? {}, plugins ?? []),
   readPlugin: ({ source }) => store.plugin(source),

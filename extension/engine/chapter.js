@@ -27,6 +27,7 @@ export function renderChapter(library, id, order) {
       author: chapter.attribution.author,
       source: chapter.attribution.source,
       published: published(chapter),
+      headings: chapterHeadings(chapter.blocks),
       body: content.blocks(chapter.blocks),
       imageUrls: [...images.values()].filter(Boolean),
     };
@@ -34,4 +35,25 @@ export function renderChapter(library, id, order) {
     for (const url of images.values()) if (url) URL.revokeObjectURL(url);
     throw error;
   }
+}
+
+// Follow the renderer’s document order. Ordinals also identify headings with
+// no anchor or with the same title as another heading.
+export function chapterHeadings(blocks) {
+  const headings = [];
+  function visit(items) {
+    for (const block of items) {
+      if (block.type === 'heading') {
+        headings.push({ level: block.level, title: documents.plainText([block]).trim() });
+      } else if (block.type === 'list') {
+        block.items.forEach(visit);
+      } else if (block.type === 'quote') {
+        visit(block.blocks);
+      } else if (block.type === 'definitions') {
+        for (const entry of block.entries) if (entry.blocks) visit(entry.blocks);
+      }
+    }
+  }
+  visit(blocks);
+  return headings;
 }

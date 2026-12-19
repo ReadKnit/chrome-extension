@@ -142,7 +142,7 @@ class LibraryPage {
   navigate(place) {
     const now = history.state;
     const same = (key) => (now?.[key] ?? null) === (place[key] ?? null);
-    if (now && ['book', 'chapter', 'fragment', 'found'].every(same)) {
+    if (now && ['book', 'chapter', 'fragment', 'heading', 'found'].every(same)) {
       this.show(place);
       return;
     }

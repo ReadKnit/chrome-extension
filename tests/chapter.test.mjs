@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderChapter } from '../extension/engine/chapter.js';
+import { chapterHeadings, renderChapter } from '../extension/engine/chapter.js';
 
 test('rendering requests only the selected section and each referenced image once', async () => {
   const calls = [];
@@ -31,4 +31,19 @@ test('rendering requests only the selected section and each referenced image onc
   } finally {
     imageUrls.forEach((url) => URL.revokeObjectURL(url));
   }
+});
+
+test('heading previews preserve document order, skipped levels and repeated names without anchors', () => {
+  const heading = (level, text) => ({ type: 'heading', level, content: [{ type: 'text', text }] });
+  assert.deepEqual(chapterHeadings([
+    heading(2, 'First'),
+    { type: 'quote', blocks: [heading(4, 'Example')] },
+    { type: 'list', items: [[heading(4, 'Example')]] },
+    { type: 'definitions', entries: [{ type: 'description', blocks: [heading(3, 'More')] }] },
+  ]), [
+    { level: 2, title: 'First' },
+    { level: 4, title: 'Example' },
+    { level: 4, title: 'Example' },
+    { level: 3, title: 'More' },
+  ]);
 });

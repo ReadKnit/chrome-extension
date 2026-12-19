@@ -312,10 +312,12 @@ button.chapter::before {
 button.chapter.selected::before { opacity: 1; height: 4px; }
 button.chapter:is(:hover, :focus-visible):not(.selected)::before { opacity: .65; }
 .contents:not(.expanded) {
-  .chapter:has(+ .chapter + .chapter + .chapter:hover), .chapter:hover + .chapter + .chapter + .chapter { --length: 19px; }
-  .chapter:has(+ .chapter + .chapter:hover), .chapter:hover + .chapter + .chapter { --length: 28px; }
-  .chapter:has(+ .chapter:hover), .chapter:hover + .chapter { --length: 38px; }
-  .chapter:is(:hover, :focus-visible) { --length: 48px; }
+  .chapter-rows {
+    > :has(+ * + * + :hover), > :hover + * + * + * { --length: 19px; }
+    > :has(+ * + :hover), > :hover + * + * { --length: 28px; }
+    > :has(+ :hover), > :hover + * { --length: 38px; }
+    > :is(:hover, :focus-visible) { --length: 48px; }
+  }
   .chapter::before { width: var(--length, 12px); }
 }
 .rail-title {
@@ -362,6 +364,60 @@ button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
   background: var(--raised); color: var(--text); padding: 9px 12px; border-radius: 10px;
   overflow-wrap: anywhere; box-shadow: var(--shadow); font-weight: 500;
 }
+/* The compact rail shares one left edge at every heading depth. */
+button.rail-heading {
+  position: relative; display: flex; align-items: center; justify-content: start; pointer-events: auto;
+  height: calc(var(--title-step) * var(--density)); min-height: 0; width: 33px;
+  background: none; border: none; color: inherit; padding: 0; text-align: left; font-size: 12px;
+}
+.contents:not(.expanded) {
+  .chapter-rows:is(:hover, :focus-within) .rail-heading { width: 64px; }
+  .rail-heading::before {
+    content: ""; flex: none; width: var(--length, 9px); height: 2px; border-radius: 1px;
+    background: currentColor; opacity: .36; transition: width .14s ease-out, opacity .12s;
+  }
+  .rail-heading.deep::before { width: var(--length, 7px); }
+  .rail-heading[aria-current]::before { opacity: 1; height: 3px; }
+  .rail-heading:is(:hover, :focus-visible)::before { opacity: .85; }
+}
+@container (height < 320px) {
+  .contents:not(.expanded) button.rail-heading { display: none; }
+}
+.contents.expanded {
+  .rail-heading { width: 100%; color: var(--secondary); }
+  .rail-heading .rail-title { position: static; width: auto; white-space: nowrap; }
+  .chapter::before { display: none; }
+  .chapter .rail-title { left: 30px; }
+  .rail-heading:hover { background: var(--hover); }
+  .rail-heading[aria-current] { color: var(--accent); background: var(--hover); font-weight: 600; }
+  .rail-toggle { display: flex; position: relative; margin-top: calc(-1 * var(--title-step)); height: var(--title-step); }
+}
+button.rail-toggle {
+  width: 28px; flex: none; padding: 0; min-height: 0; color: var(--secondary);
+  border: none; background: none; justify-content: center;
+}
+.rail-toggle::before, .chapter-hint.previewable:not(.show-headings)::after {
+  content: ""; display: inline-block; width: 6px; height: 6px; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; rotate: -45deg;
+}
+.rail-toggle[aria-expanded=true]::before { rotate: 45deg; }
+.chapter-hint.previewable { left: 63px; pointer-events: auto; }
+.chapter-hint.previewable:not(.show-headings)::after { margin-left: 10px; rotate: 45deg; vertical-align: 3px; }
+.chapter-hint.show-headings {
+  translate: none; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 5px; width: min(270px, 100% - 70px);
+  button { border: none; background: none; color: inherit; }
+  button:not(.rail-toggle) {
+    display: block; text-align: left; white-space: normal; width: 100%; min-width: 0;
+    font-size: 12px; padding: 6px 8px; min-height: 26px;
+  }
+  button.hint-title { font-weight: 600; font-size: 13px; }
+  button:hover { background: var(--hover); }
+  .hint-headings { border-top: 1px solid var(--line); }
+  .hint-parent { display: flex; }
+  :is(.hint-headings, .hint-group) > button:not(.rail-toggle) { padding-left: 36px; }
+  .hint-group { margin-left: 16px; border-left: 1px solid var(--line); }
+}
 @media (hover: none), (pointer: coarse) {
   nav.contents { --title-step: 44px; --toggle-height: 44px; --density: 1; bottom: 44px; }
 }
@@ -369,7 +425,7 @@ button.chapter .pending-mark { color: var(--secondary); margin-right: 5px; }
   button.chapter-arrow { height: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  nav.contents::before, button.chapters-button, button.chapter-arrow, button.chapter::before, .contents .rail-title { transition: none !important; }
+  nav.contents::before, button.chapters-button, button.chapter-arrow, button.chapter::before, button.rail-heading::before, .contents .rail-title { transition: none !important; }
 }
 
 .book-header:has(.reading-tools:popover-open) button[aria-controls="reading-tools"] { background: var(--selected); color: var(--on-selected); }
