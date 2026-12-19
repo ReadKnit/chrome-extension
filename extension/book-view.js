@@ -371,7 +371,7 @@ export class BookView {
   }
 
   select(display_order, heading = null) {
-    this.closeContents();
+    this.dismissSelection();
     // A rail jump can beat the debounced scroll handler. Save the position now.
     if (this.preview.dataset.chapter === String(this.selected)) {
       this.steps.keepScroll(this.preview.contentWindow.scrollY);
@@ -600,7 +600,7 @@ export class BookView {
       this.browsingRail = true;
     };
     this.contents.onpointerleave = () => {
-      this.chapterHint.hidden = true;
+      if (!this.railExit) this.chapterHint.hidden = true;
       if (!this.browsingRail) return;
       recenterTimer = setTimeout(() => {
         this.browsingRail = false;
@@ -629,7 +629,7 @@ export class BookView {
       }
     };
     this.chapterRows.onfocusout = (event) => {
-      if (!this.chapterHint.contains(event.relatedTarget)) this.chapterHint.hidden = true;
+      if (!this.railExit && !this.chapterHint.contains(event.relatedTarget)) this.chapterHint.hidden = true;
     };
     this.chapterRows.onscroll = () => this.refreshRailHint();
   }
@@ -640,6 +640,7 @@ export class BookView {
   }
 
   showChapterHint(row) {
+    if (this.railExit) return;
     this.chapterHint.hidden = !row || row.disabled || this.contents.classList.contains('expanded');
     if (this.chapterHint.hidden) return;
     this.headings.hintRow = row.matches('.chapter:not(.failed, .pending)') ? row : null;
@@ -678,6 +679,8 @@ export class BookView {
   }
 
   setRailExpanded(expanded) {
+    this.railExit?.cancel();
+    this.railExit = null;
     // Keep the same first chapter even though the spacing changes.
     const rows = this.chapterRows;
     const step = rows.firstElementChild?.offsetHeight;
@@ -690,7 +693,37 @@ export class BookView {
     else this.centerChapter();
   }
 
+  dismissSelection() {
+    const expanded = this.contents.classList.contains('expanded');
+    const panel = expanded ? this.contents : this.chapterHint;
+    if (panel.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.closeContents();
+      return;
+    }
+
+    // Keep the outgoing outline intact while the new chapter loads behind it.
+    this.railExit?.cancel();
+    const exit = panel.animate([
+      { opacity: 1, transform: 'translateX(0)' },
+      { opacity: 0, transform: 'translateX(-8px)' },
+    ], { duration: 170, easing: 'ease-out', fill: 'forwards' });
+    this.railExit = exit;
+    exit.onfinish = () => {
+      if (this.railExit !== exit) return;
+      this.closeContents();
+      // The panel has already faded. Finish the ordinary fold transitions
+      // before the next paint so its background and titles don't flash back.
+      if (expanded) {
+        for (const animation of panel.getAnimations({ subtree: true })) {
+          if (animation instanceof CSSTransition) animation.finish();
+        }
+      }
+    };
+  }
+
   closeContents() {
+    this.railExit?.cancel();
+    this.railExit = null;
     if (this.contents.classList.contains('expanded')) {
       this.setRailExpanded(false);
       if (this.contents.contains(document.activeElement)) this.chaptersButton.focus({ preventScroll: true });

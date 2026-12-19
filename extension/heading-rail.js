@@ -36,8 +36,10 @@ export class HeadingRail {
     this.targets = [...document.querySelectorAll('h1:not(.title_head),h2,h3,h4,h5,h6')];
     this.active = -1;
     this.pages.set(order, outline(headings));
-    this.render();
+    // Closing an expanded list will render the new compact rows in closeContents.
     this.track();
+    if (this.view.railExit && this.view.contents.classList.contains('expanded')) return;
+    this.render();
     if (!this.view.browsingRail) this.view.centerChapter();
   }
 

@@ -1676,9 +1676,17 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   await preview.locator('body').evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await book.waitForFunction(() => document.querySelector('.read-track').getAttribute('aria-valuenow') === '100');
   await preview.locator('body').evaluate(() => scrollTo(0, 0));
-  await rows.nth(2).click();
+  await rows.nth(2).evaluate(row => {
+    row.click();
+    const rail = row.closest('nav');
+    const exit = rail.getAnimations().find(animation => animation.effect.getKeyframes().at(-1).opacity === '0');
+    if (!exit) throw new Error('Expected the chapter list to fade out');
+    exit.pause();
+  });
   await preview.locator('h1.title_head', { hasText: titles[2] }).waitFor();
-  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  await contents.evaluate(rail => rail.getAnimations().forEach(animation => animation.finish()));
+  await contents.locator('.chapters-button[aria-expanded=false]').waitFor();
   assert.equal(await rows.nth(2).getAttribute('aria-current'), 'page');
   await button.click();
   await book.keyboard.press('ArrowDown');
