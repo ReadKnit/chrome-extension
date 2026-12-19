@@ -3,7 +3,7 @@ import { ICONS } from './icons.js';
 import { bookIcon, groupBooks } from './library-rows.js';
 import { sharedIds, selectionFor } from './mcp-sharing.js';
 
-export function mcpPicker(books, preferences, saved, toggle) {
+export function mcpPicker(books, preferences, saved, toggle, onSelection) {
   const groups = groupBooks(books, preferences);
   // Only the library checkbox grants access to future top-level books.
   let entire = !saved.selected;
@@ -50,6 +50,7 @@ export function mcpPicker(books, preferences, saved, toggle) {
     const collections = [...headers.values()];
     master.checked = entire || (books.length + collections.length > 0 && n === books.length && collections.every((box) => box.checked));
     master.indeterminate = !master.checked && (n > 0 || collections.some((box) => box.checked));
+    onSelection(books.find(({ id }) => checked.has(id)));
     total.textContent = n + ' of ' + books.length + ' selected';
   }
 
@@ -117,7 +118,7 @@ export function mcpPicker(books, preferences, saved, toggle) {
       await chrome.storage.local.set({ mcpSharing: next });
       saved = next;
     } catch (reason) {
-      controls.replaceWith(mcpPicker(books, preferences, saved, toggle), error);
+      controls.replaceWith(mcpPicker(books, preferences, saved, toggle, onSelection), error);
       error.textContent = 'Could not save sharing settings. ' + reason.message;
       error.hidden = false;
     } finally {

@@ -1,5 +1,4 @@
-import { commandRow, mcpExample } from './mcp-example.js';
-import { mcpPicker } from './mcp-picker.js';
+import { configureMcp, mcpPane } from './mcp-settings.js';
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
 import { ICONS } from './icons.js';
@@ -8,7 +7,7 @@ import {
   resetPreferences, setBookPreferences, saveSettings, siteCssOf, siteOf, siteOfAddress,
 } from './preferences.js';
 import { detailsOf, sourceOf } from './books.js';
-import { engine, request } from './messages.js';
+import { engine } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
 import { PLUGINS_REPOSITORY, providedPlugins } from './plugin-repository.js';
 import { PLUGINS_UPDATE } from './plugin-storage.js';
@@ -213,82 +212,6 @@ function advanced() {
   ];
 }
 
-
-async function configureMcp(enabled) {
-  const message = { to: 'background', command: 'mcp', enabled };
-  const response = enabled === undefined ? await request(message) : await chrome.runtime.sendMessage(message);
-  if (response?.error || !response) throw new Error(response?.error || 'MCP is unavailable.');
-  return response;
-}
-
-async function mcpPane() {
-  const { os } = await chrome.runtime.getPlatformInfo();
-  const platform = { mac: 'macOS', linux: 'Linux' }[os];
-  if (!platform) return h('section.settings-pane', h('h2', {}, 'MCP'),
-    h('p.meta', {}, 'MCP sharing is supported on macOS and Linux.'));
-  const status = h('p.error.library-status', { role: 'alert', hidden: true });
-  const assistant = h('div');
-  const label = h('span', { 'aria-live': 'polite' }, 'Disabled');
-  const scope = h('div');
-  const toggle = h('input.switch', {
-    type: 'checkbox', 'aria-label': 'Share the library with ReadKnit on this computer',
-    onchange: () => refresh(toggle.checked),
-  });
-
-  async function refresh(enabled) {
-    toggle.disabled = true;
-    status.hidden = true;
-    scope.onchange = null;
-    fill(scope);
-    fill(assistant);
-    let connected = false;
-    try {
-      const state = await configureMcp(enabled);
-      connected = state.enabled;
-      if (!connected) {
-        fill(assistant, h('p.meta', 'Then enable sharing above to review your books and see the command for your assistant.'));
-        return;
-      }
-      fill(assistant,
-        h('h3', 'Connect your assistant once'),
-        h('p.meta', 'Add this as a local MCP server in your assistant’s settings. If it asks for separate fields, use rknit as the command and the remaining words as arguments.'),
-        commandRow('rknit mcp --chrome ' + state.profile, 'MCP server command'),
-        h('p.meta', 'This command uses your Chrome profile ID. Your assistant starts the server as needed. Keep Chrome open and sharing enabled. If you run it directly in Terminal, it waits silently for requests. Press Ctrl+C to stop it.'),
-        mcpExample(state.profile, scope));
-      const [{ books }, preferences, { mcpSharing = { selected: false } }] =
-        await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get('mcpSharing')]);
-      fill(scope, mcpPicker(books, preferences, mcpSharing, toggle));
-    } catch (error) {
-      status.hidden = false;
-      status.textContent = (connected ? 'Sharing is on, but the book list could not load. ' : 'Could not connect to ReadKnit. ') + error.message;
-    } finally {
-      toggle.checked = connected;
-      label.textContent = connected ? 'Enabled' : 'Disabled';
-      toggle.disabled = false;
-    }
-  }
-  await refresh();
-  const example = (tool, prompt) => h('li', h('code', tool), h('p.meta', '“' + prompt + '”'));
-  return h('section.settings-pane',
-    h('h2', 'MCP'),
-    h('h3', 'Share Library on ' + platform),
-    h('p.meta', 'Local MCP clients can list, search and read checked books, including pages saved while signed in. All books are selected the first time. ReadKnit remembers your selection when you disable sharing. Changes apply immediately.'),
-    h('div.watch-row', h('label.toggle', toggle, label)),
-    status, scope,
-    h('h3', 'Set up Chrome once'),
-    h('p.meta', 'Before enabling sharing, run these commands in Terminal. The first installs rknit and can be run again to update it.'),
-    commandRow('cargo install rknit', 'installation command'),
-    h('p.meta', 'Register the extension with Chrome. Repeat this only if the extension ID or the location of rknit changes.'),
-    commandRow('rknit share --extension ' + chrome.runtime.id, 'registration command'),
-    assistant,
-    h('h3', 'Try asking your assistant'),
-    h('p.meta', 'Once connected, ask in plain language. Your assistant uses these read-only tools.'),
-    h('ul.mcp-examples',
-      example('list_documents', 'Which books can you see in my ReadKnit library?'),
-      example('get_document', 'Show me the table of contents of the most recently saved book.'),
-      example('read_section', 'Summarize the first section of that book in three bullet points.'),
-      example('search', 'Search my books for ‘climate change’ and list the matching chapters.')));
-}
 
 const KINDS = { media: 'Media', json: 'JSON data', text: 'Text' };
 
@@ -589,8 +512,9 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       type: 'button', role: 'tab', 'aria-selected': String(key === pane), onclick: () => choose(key),
     }, h('span.tool-icon', { innerHTML: icon }), title)));
     content.setAttribute('aria-label', panes[pane].title);
-    if (name === 'mcp' && !panes.mcp.element.childNodes.length) {
-      const slot = panes.mcp.element;
+    if (name === 'mcp') {
+      const slot = h('div');
+      panes.mcp.element = slot;
       fill(slot, h('p.meta', 'Checking access…'));
       mcpPane().then((panel) => fill(slot, panel)).catch((error) => fill(slot, h('p.error', error.message)));
     }

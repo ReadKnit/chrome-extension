@@ -1,6 +1,6 @@
 import { mcpAccess } from './mcp-sharing.js';
 
-export async function sharedRead(engine, query) {
+async function sharedRead(engine, query) {
   const allowed = await mcpAccess();
   const result = await engine('mcpRead', { query, allowed });
   // Don't send a pending read after the user narrows access.
@@ -17,7 +17,9 @@ export function mcpBridge(engine) {
   let port;
   let pending = Promise.resolve();
 
-  function connect(profile) {
+  const newProfile = () => crypto.randomUUID().replaceAll('-', '');
+
+  function connect(profile, probe = false) {
     return new Promise((resolve, reject) => {
       const host = chrome.runtime.connectNative('org.readknit.library');
       const timer = setTimeout(() => {
@@ -33,11 +35,12 @@ export function mcpBridge(engine) {
       host.onMessage.addListener(async ({ ready, id, query }) => {
         if (ready) {
           clearTimeout(timer);
-          port = host;
+          if (probe) host.disconnect();
+          else port = host;
           resolve();
           return;
         }
-        if (port !== host || !query) return;
+        if (probe || port !== host || !query) return;
         let reply;
         try {
           const result = await sharedRead(engine, query);
@@ -51,9 +54,9 @@ export function mcpBridge(engine) {
     });
   }
 
-  async function configure(enabled) {
+  async function configure(enabled, checkHost) {
     const stored = await chrome.storage.local.get(['mcpProfile', 'mcpEnabled']);
-    const profile = stored.mcpProfile ?? crypto.randomUUID().replaceAll('-', '');
+    const profile = stored.mcpProfile ?? newProfile();
     if (enabled === false) {
       port?.disconnect();
       port = null;
@@ -68,12 +71,15 @@ export function mcpBridge(engine) {
         await chrome.storage.local.remove('mcpEnabled');
         throw error;
       }
+    } else if (!port && checkHost) {
+      // Never bind the user's saved profile or accept queries just to test registration.
+      await connect(newProfile(), true);
     }
     return { enabled: Boolean(port), profile };
   }
 
-  return (enabled) => {
-    pending = pending.catch(() => {}).then(() => configure(enabled));
+  return (enabled, checkHost = false) => {
+    pending = pending.catch(() => {}).then(() => configure(enabled, checkHost));
     return pending;
   };
 }

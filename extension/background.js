@@ -194,7 +194,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let work;
   switch (message.command) {
     case 'mcp':
-      work = configureMcp(message.enabled);
+      work = configureMcp(message.enabled, message.checkHost);
       break;
     case 'stopEngine':
       work = chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })

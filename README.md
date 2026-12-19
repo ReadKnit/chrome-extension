@@ -96,14 +96,13 @@ All export plugins run in isolated JavaScript sandboxes without network or Chrom
 
 Books always stay in Chrome. On macOS and Linux, you can let local MCP clients list, search and read shared books, including pages saved while signed in. The extension sends only requested results. It never moves books or shares the database file.
 
-1. **Once on this computer**, open **Settings → MCP** and run the two Terminal commands shown there. The first installs [rknit](https://github.com/ReadKnit/rknit). Run it again to update. The second registers the extension with Chrome. Repeat registration if the extension ID or the path to `rknit` changes.
-2. **Enable sharing** and review the checked books. All books are shared the first time. Use the Library checkbox for all current and future books, or choose individual books and collections. Fully checked collections include future additions. Uncheck any member to keep new additions private.
-3. **Once per assistant**, add the displayed `rknit mcp --chrome PROFILE` command as a local MCP server. If your client separates the command and arguments, use `rknit` with arguments `mcp`, `--chrome` and your profile ID.
-4. **Whenever you use the assistant**, keep Chrome running and sharing enabled. The assistant starts the server as needed. Changes apply immediately. Disabling sharing stops new reads and remembers your selection. Previously returned results remain with the client.
+Open **Settings → MCP**. Chrome checks whether it can reach [rknit](https://github.com/ReadKnit/rknit) without sharing any books. If you see the setup walkthrough, run the two Terminal commands shown there and click **Check again**. The first installs or updates `rknit`. The second registers the extension with Chrome. Repeat registration if the extension ID or the path to `rknit` changes.
 
-Use **Run list_documents** to preview the metadata your assistant can read. To check the connection from Terminal, expand **Test the MCP connection in Terminal** and copy the Python 3 example. It prints the shared books as JSON and exits. Running `rknit mcp --chrome PROFILE` by itself waits for an MCP client on standard input. Press Ctrl+C to stop it. Use the profile ID shown after enabling sharing. The extension ID is for registration only.
+Turn on sharing with the switch beside **MCP**. All books are shared the first time. Disabling sharing stops new reads and remembers your selection. Previously returned results remain with the client.
 
-Try asking “Which books can you see in my ReadKnit library?” (`list_documents`), then “Show me the newest book’s table of contents” (`get_document`) and “Summarize its first section” (`read_section`). To look across books, ask “Which chapters mention climate change?” (`search`).
+1. **Select books.** Use the Library checkbox for all current and future books, or choose individual books and collections. Fully checked collections include future additions. Uncheck any member to keep new additions private. Changes apply immediately.
+2. **Connect your assistant.** Copy the displayed `rknit mcp --chrome PROFILE` command into your assistant’s local MCP server settings once. ReadKnit supplies the profile ID for this Chrome library. If your client separates the command and arguments, use `rknit` with arguments `mcp`, `--chrome` and the displayed profile ID. Keep Chrome running and sharing enabled. Running the command in Terminal starts a server that waits for requests until you press Ctrl+C.
+3. **Try asking your assistant.** Ask “Which books can you see in my ReadKnit library?” (`list_documents`), then “Show me the newest book’s table of contents” (`get_document`) and “Summarize its first section” (`read_section`). To look across books, ask “Which chapters mention climate change?” (`search`).
 
 If an earlier version moved books to a local SQLite file, they remain there. Stop older MCP servers and replace their file-based configuration to use the browser library.
 
@@ -143,7 +142,7 @@ The installer checks the engine and installs the extension dependencies. In `chr
 
 ### Run the tests
 
-The Playwright tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`. One test builds the `rknit` command from that checkout. Install Rust and Python 3 and put `epubcheck` on your `PATH` before running the suite.
+The Playwright tests serve saved pages from a checkout of [ReadKnit/rknit](https://github.com/ReadKnit/rknit) at `../rknit`. One test builds the `rknit` command from that checkout. Install Rust and put `epubcheck` on your `PATH` before running the suite.
 
 ```bash
 npx playwright install chromium

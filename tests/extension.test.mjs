@@ -6,7 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -488,9 +488,9 @@ test('MCP setup follows the host platform and keeps browser-only users out of na
     await page.evaluate((os) => { chrome.runtime.getPlatformInfo = async () => ({ os }); }, os);
     const { settings, share } = await mcpSettings(page);
     if (platform) {
-      await settings.getByRole('heading', { name: `Share Library on ${platform}` }).waitFor();
-      await settings.getByText('Disabled', { exact: true }).waitFor();
-      assert.equal(await share.isEnabled(), true);
+      await settings.getByRole('heading', { name: 'Connect Chrome to ReadKnit' }).waitFor();
+      assert.equal(await share.count(), 0);
+      assert.equal(await settings.locator('.mcp-steps > li').count(), 3);
     } else {
       await settings.getByText(/supported on macOS and Linux/).waitFor();
       assert.equal(await share.count(), 0);
@@ -3284,7 +3284,6 @@ async function mcpSettings(page) {
   return {
     settings,
     share: settings.getByRole('checkbox', { name: 'Share the library with ReadKnit on this computer' }),
-    said: settings.locator('.library-status'),
   };
 }
 
@@ -3299,25 +3298,54 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   const styled = own.at(-1);
   await page.evaluate((bookId) => chrome.storage.local.set({ bookPreferences: { [bookId]: { css: 'p { color: teal; }' } } }), styled.id);
 
-  let { settings, share, said } = await mcpSettings(page);
+  let { settings, share } = await mcpSettings(page);
   const commands = settings.locator('code.command');
   const picker = settings.locator('.mcp-picker');
   const master = settings.getByLabel('Select all books', { exact: true });
   assert.equal(await settings.getByRole('radio').count(), 0);
   assert.equal(await picker.count(), 0);
-  assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(),
-    ['list_documents', 'get_document', 'read_section', 'search']);
+  assert.equal(await share.count(), 0);
   assert.deepEqual(await commands.allTextContents(), ['cargo install rknit', `rknit share --extension ${id}`]);
-  await share.check();
-  await said.filter({ hasText: 'Could not connect' }).waitFor();
-  assert.equal(await share.isChecked(), false);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => { window.copiedCommand = text; };
+  });
+  const checkCopy = async (i) => {
+    const button = settings.locator('.command-row button').nth(i);
+    const icon = await button.innerHTML();
+    await button.click();
+    assert.equal(await page.evaluate(() => window.copiedCommand), await commands.nth(i).textContent());
+    assert.equal(await button.innerHTML(), icon);
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), '');
+  };
+  await screenshot(page, 'settings-mcp-setup');
+  await checkCopy(0);
+  await checkCopy(1);
+  const retry = settings.getByRole('button', { name: 'Check again' });
+  await retry.click();
+  await settings.getByRole('alert').waitFor();
+  assert.equal(await share.count(), 0);
   execFileSync(rknitBuilt(), ['share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts')]);
+  await retry.click();
+  await settings.getByText('Disabled', { exact: true }).waitFor();
+  assert.equal(await commands.count(), 0);
+  assert.equal(await picker.count(), 0);
+  assert.deepEqual(await page.evaluate(() => chrome.storage.local.get(['mcpEnabled', 'mcpProfile'])), {});
+  await settings.getByRole('tab', { name: 'Reading' }).click();
+  await settings.getByRole('tab', { name: 'MCP' }).click();
+  await settings.getByText('Disabled', { exact: true }).waitFor();
+  assert.equal(await commands.count(), 0);
   await share.check();
   await settings.getByText('Enabled', { exact: true }).waitFor();
   await picker.waitFor();
   assert.equal(await master.isChecked(), true);
   assert.equal(await picker.locator('.book-row input:checked').count(), own.length);
-  const command = await commands.nth(2).textContent();
+  assert.deepEqual(await settings.locator('.mcp-steps h3').allTextContents(),
+    ['Select books', 'Connect your assistant', 'Try asking your assistant']);
+  assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(),
+    ['list_documents', 'get_document', 'read_section', 'search']);
+  assert.equal(await commands.count(), 1);
+  await checkCopy(0);
+  const command = await commands.textContent();
   assert.match(command, /^rknit mcp --chrome [0-9a-f]{32}$/);
   const mcp = await assistant(command.split(' ').at(-1));
   t.after(() => mcp.close());
@@ -3368,40 +3396,16 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   ({ settings, share } = await mcpSettings(page));
   await master.uncheck();
   assert.deepEqual(JSON.parse(await mcp.call('list_documents')), []);
-  const run = settings.getByRole('button', { name: 'Run list_documents' });
-  const preview = settings.locator('.mcp-result');
-  await run.click();
-  await preview.waitFor();
-  assert.deepEqual(JSON.parse(await preview.textContent()), []);
+  assert.equal(await settings.locator('.mcp-examples').count(), 0);
   const group = settings.getByLabel('Select all Research');
   await group.check();
-  assert.equal(await preview.isVisible(), false);
   const selectedIds = async () => JSON.parse(await mcp.call('list_documents')).map(({ id }) => id);
   assert.deepEqual(await selectedIds(), [drawn.id, styled.id]);
   const drawingBox = settings.getByLabel('Select A large drawing', { exact: true });
   await drawingBox.uncheck();
   assert.equal(await group.evaluate((box) => box.indeterminate), true);
   assert.deepEqual(await selectedIds(), [styled.id]);
-  await run.click();
-  await preview.waitFor();
-  const expected = JSON.parse(await mcp.call('list_documents'));
-  assert.deepEqual(JSON.parse(await preview.textContent()), expected);
-  await settings.locator('.mcp-example summary').click();
-  await page.evaluate(() => {
-    navigator.clipboard.writeText = async (text) => { window.copiedCommand = text; };
-  });
-  const buttons = settings.locator('.command-row button');
-  assert.equal(await buttons.count(), 4);
-  for (let i = 0; i < 4; i++) {
-    await buttons.nth(i).click();
-    assert.equal(await page.evaluate(() => window.copiedCommand), await commands.nth(i).textContent());
-  }
-  const script = await commands.nth(3).textContent();
-  const output = execFileSync('/bin/sh', [], {
-    input: script, encoding: 'utf8', timeout: 15000,
-    env: { ...process.env, PATH: dirname(rknitBuilt()) + ':' + process.env.PATH },
-  });
-  assert.deepEqual(JSON.parse(output), expected);
+  assert.ok((await settings.locator('.mcp-examples').textContent()).includes(styled.title));
   assert.deepEqual(JSON.parse(await mcp.call('search', { query: 'drawing lines' })), []);
   await assert.rejects(mcp.call('get_document', { id: drawn.id }));
   await assert.rejects(mcp.call('read_section', { id: drawn.id, section: 1 }));

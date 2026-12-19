@@ -115,3 +115,30 @@ test('private hits do not consume the search limit or expose book contents', () 
   assert.throws(() => ask('get_document'), /Book not found/);
   assert.throws(() => ask('read_section'), /Book not found/);
 });
+
+test('checking registration uses a temporary profile and never serves books', async (t) => {
+  const saved = 'a'.repeat(32);
+  const sent = [];
+  let receive, disconnected = false;
+  const host = {
+    onDisconnect: { addListener() {} },
+    onMessage: { addListener(listener) { receive = listener; } },
+    postMessage(message) { sent.push(message); },
+    disconnect() { disconnected = true; },
+  };
+  globalThis.chrome = {
+    runtime: { connectNative: () => host },
+    storage: { local: { get: async () => ({ mcpProfile: saved }) } },
+  };
+  t.after(() => { delete globalThis.chrome; });
+  const configure = mcpBridge(() => assert.fail('Registration check tried to read books'));
+  const checking = configure(undefined, true);
+  await new Promise(setImmediate);
+  assert.match(sent[0].profile, /^[a-f0-9]{32}$/);
+  assert.notEqual(sent[0].profile, saved);
+  await receive({ ready: true });
+  assert.deepEqual(await checking, { enabled: false, profile: saved });
+  assert.ok(disconnected);
+  await receive({ id: 1, query: { method: 'list_documents' } });
+  assert.equal(sent.length, 1);
+});
