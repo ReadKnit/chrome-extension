@@ -71,8 +71,8 @@ test('public installs only the verified, compatible WASM asset of the latest rel
   writeFileSync(join(pkg, 'rknit_wasm_bg.wasm'), 'new');
   writeFileSync(join(pkg, 'THIRD-PARTY-LICENSES.md'), 'notices');
   const archive = join(cwd, 'release.tgz');
-  function release(methods, corrupt = false) {
-    writeFileSync(join(pkg, 'rknit_wasm.js'), `export function initSync() {} export class Library { ${methods} }`);
+  function release(methods, corrupt = false, discovery = true) {
+    writeFileSync(join(pkg, 'rknit_wasm.js'), `export function initSync() {} ${discovery ? "export function discoverPages() {}" : ""} export class Library { ${methods} }`);
     execFileSync('tar', ['-czf', archive, 'package'], { cwd });
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     writeFileSync(join(cwd, 'release.json'), JSON.stringify({
@@ -104,6 +104,10 @@ exit 1
   assert.match(rejected.stderr, /Incompatible engine/);
   assert.equal(readFileSync(installed, 'utf8'), 'previous');
   assert.equal(existsSync(join(cwd, 'npm-ran')), false);
+
+  release('section() {} asset() {}', false, false);
+  assert.match(run('--public').stderr, /Incompatible engine: discoverPages/);
+  assert.equal(readFileSync(installed, 'utf8'), 'previous');
 
   release('section() {} asset() {}');
   const accepted = run('--public');

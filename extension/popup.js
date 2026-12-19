@@ -4,13 +4,6 @@ import { captureTips, grip } from './guides.js';
 import { ICONS } from './icons.js';
 import { engine, onEngineChange } from './messages.js';
 
-const SOURCE_NAMES = {
-  navigation: 'Navigation',
-  article_list: 'Article list',
-  feed: 'Feed',
-  sitemap_xml: 'Sitemap',
-};
-
 let tab = null;
 let session = null;
 
@@ -67,7 +60,10 @@ function pageCard(page) {
   const name = page.title || new URL(page.url).host;
   return h('div.page-card',
     h('span.page-tile', { 'aria-hidden': 'true' }, name.trim().charAt(0).toUpperCase()),
-    h('div.page-line', { title: page.url }, h('strong', {}, name), h('span.meta', {}, page.url)));
+    h('div.page-line', { title: page.url }, h('strong', {}, name), h('span.meta', {}, page.url)),
+    h('button.reload', {
+      onclick: lookAgain, disabled: session.discovering, 'aria-label': 'Reload', title: 'Scan this page again for links', innerHTML: ICONS.refetch,
+    }));
 }
 
 let dragged = null;
@@ -174,21 +170,6 @@ function outline() {
   return rows;
 }
 
-function listNames(lists) {
-  const names = lists.map(({ source, label, first }) => {
-    const name = label?.trim();
-    if (source === 'navigation') return name || first || SOURCE_NAMES.navigation;
-    const kind = SOURCE_NAMES[source] ?? source;
-    return name && name.toLowerCase() !== kind.toLowerCase() ? name + ' · ' + kind : kind;
-  });
-  return lists.map(({ first, url_count }, i) => {
-    let name = names[i];
-    if (first && first !== name && names.indexOf(name) !== names.lastIndexOf(name)) name += ' · ' + first;
-    const short = name.length > 36 ? name.slice(0, 35).trimEnd() + '…' : name;
-    return { title: name, text: short + ' · ' + count(url_count, 'link') };
-  });
-}
-
 function render() {
   if (!session) {
     return;
@@ -211,19 +192,10 @@ function render() {
   }
   const scrolled = view.querySelector('.popup-outline')?.scrollTop ?? 0;
   const typing = document.activeElement === links;
-  const names = listNames(session.candidates);
   const outlineBox = h('div.popup-outline', outline());
   fill(view,
     pageCard(session.page),
 
-    h('div.toc-row',
-      session.candidates.length || session.discovering ? h('label.from', {}, 'Page list',
-        h('select.candidates', { disabled: session.candidates.length === 0, onchange: (event) => ask('select', { id: Number(event.target.value) }) },
-          session.selectedId === null ? h('option', { selected: true, disabled: session.candidates.length > 0 }, session.discovering ? 'Searching…' : 'This page only') : null,
-          session.candidates.map((c, i) => h('option', { value: c.id, selected: c.id === session.selectedId, title: names[i].title, 'data-source': c.source }, names[i].text)))) : h('span.meta.spacer', {}, 'No page lists found'),
-      h('button.reload', {
-        onclick: lookAgain, disabled: session.discovering, 'aria-label': 'Reload', title: 'Scan this page again for links', innerHTML: ICONS.refetch,
-      })),
     session.discovering ? h('p.working', {}, h('span.spinner'), 'Scanning for pages…') : null,
     session.message ? h('p.message', {}, session.message) : null,
 

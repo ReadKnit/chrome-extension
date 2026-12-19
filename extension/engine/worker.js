@@ -111,7 +111,7 @@ const calls = {
   exportPlugins: async (id, exports, every) => (await opened()).exportPlugins(
     id, exports.map(({ metadata, assets, folder }) => ({ plugin: pluginOf(metadata), assets, folder })), every),
   checkPluginMetadata: async (metadata) => wasm.checkPluginMetadata(metadata),
-  discoverToc: async (html, url, searchSite) => wasm.discoverToc(html, url, searchSite, loader),
+  discoverPages: async (html, url, searchSite) => wasm.discoverPages(html, url, searchSite, loader),
   linksInHtml: async (html, url) => wasm.linksInHtml(html, url),
 };
 

@@ -60,12 +60,12 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const directory = process.argv[2];
-const { Library, initSync } = await import(pathToFileURL(directory + '/rknit_wasm.js'));
+const { Library, initSync, discoverPages } = await import(pathToFileURL(directory + '/rknit_wasm.js'));
 const files = ['rknit_wasm.js', 'rknit_wasm_bg.wasm', 'THIRD-PARTY-LICENSES.md'];
 const data = await Promise.all(files.map((file) => readFile(directory + '/' + file)));
 initSync({ module: data[1] });
-if (typeof Library.prototype.section !== 'function' || typeof Library.prototype.asset !== 'function') {
-  console.error('Incompatible engine: Library.section() and Library.asset() are required. Choose a compatible --commit SHA or --local PATH.');
+if (typeof discoverPages !== 'function' || typeof Library.prototype.section !== 'function' || typeof Library.prototype.asset !== 'function') {
+  console.error('Incompatible engine: discoverPages(), Library.section() and Library.asset() are required. Choose a compatible --commit SHA or --local PATH.');
   process.exit(1);
 }
 execFileSync('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund'], { stdio: 'inherit' });

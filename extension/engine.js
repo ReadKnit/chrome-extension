@@ -28,7 +28,6 @@ const commands = {
   closeSession: ({ tabId }) => { sessions.delete(tabId); },
   open: ({ tabId, page }) => sessionOf(tabId).open(page),
   lookAgain: ({ tabId, page }) => { sessionOf(tabId).lookAgain(page); },
-  select: ({ tabId, id }) => sessionOf(tabId).select(id),
   setChecked: ({ tabId, id, checked }) => sessionOf(tabId).setChecked(id, checked),
   checkAll: ({ tabId }) => sessionOf(tabId).checkAll(),
   uncheckAll: ({ tabId }) => sessionOf(tabId).uncheckAll(),

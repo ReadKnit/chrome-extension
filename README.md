@@ -35,7 +35,7 @@ Try saving just the chapter on ownership from _The Rust Programming Language_.
 
 ### Choose your own pages
 
-ReadKnit finds chapter lists, article lists, RSS and Atom feeds, and sitemaps. Use **Pick in Page** to select a group of links on the page. You can also paste extra URLs and drag pages into reading order.
+ReadKnit combines chapter lists, article lists, RSS and Atom feeds, and sitemaps into one list. Each page appears once. Use **Pick in Page** to select a group of links on the page. You can also paste extra URLs and drag pages into reading order.
 
 Pages load in your existing Chrome session without opening extra tabs. That includes dynamically rendered articles and pages you’re signed in to read. Save only content you have permission to read and use.
 
@@ -123,7 +123,7 @@ Choose exactly one engine source when you run the installer.
 | `scripts/fetch_engine.sh --commit SHA` | Fetch and verify a full 40-character [rknit commit SHA](https://github.com/ReadKnit/rknit/commits/main/) and build it in a temporary checkout. |
 | `scripts/fetch_engine.sh --public` | Download the prebuilt WASM archive from the [latest public release](https://github.com/ReadKnit/rknit/releases/latest) and verify its SHA-256 checksum. No Rust toolchain is needed. |
 
-All modes require `Library.section()` and `Library.asset()` for on-demand reading. If the latest release lacks these methods, `--public` stops without replacing the installed engine. Choose a compatible commit or local checkout instead.
+All modes require `discoverPages()` for merged discovery and `Library.section()` and `Library.asset()` for on-demand reading. If the latest release lacks these methods, `--public` stops without replacing the installed engine. Choose a compatible commit or local checkout instead.
 
 For `--local` and `--commit`, first install Rust and LLVM with WebAssembly support. Match the `wasm-bindgen-cli` version to the engine’s `Cargo.lock`. For example, for an engine using `wasm-bindgen` 0.2.130, run
 

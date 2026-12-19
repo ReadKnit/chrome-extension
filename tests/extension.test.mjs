@@ -522,28 +522,29 @@ test('New Book scans the current page immediately and persists the concurrent do
   await tab.close();
 });
 
-test('discovers RSS feeds and site sitemaps as candidate tables of contents', async () => {
+async function scanned(popup) {
+  await popup.locator('button.reload:enabled').waitFor({ timeout: 30_000 });
+}
+
+test('combines the feed and sitemap into one list with each page shown once', async () => {
   const tab = await tabShowing(`${base}/book/news.html`);
   const popup = await popupOver(tab);
-  const options = popup.locator('select.candidates option');
-  await options.filter({ hasText: 'Sitemap' }).waitFor({ state: 'attached', timeout: 30_000 });
-  await options.filter({ hasText: 'Feed' }).waitFor({ state: 'attached' });
-  const sitemapText = await options.filter({ hasText: 'Sitemap' }).textContent();
-  const feedText = await options.filter({ hasText: 'Feed' }).textContent();
-  assert.match(sitemapText, /^\/book\/ · Sitemap · 8 links$/);
-  assert.match(feedText, /^.+ · Feed · 3 links$/);
-  assert.doesNotMatch(feedText, /Feed · Feed:/);
+  await scanned(popup);
+  assert.equal(await popup.locator('select.candidates').count(), 0);
+  const urls = await popup.locator('label.entry').evaluateAll((rows) => rows.map((row) => row.title));
+  assert.equal(urls.length, 9);
+  assert.equal(new Set(urls).size, urls.length);
+  assert.ok(urls.includes(`${base}/book/ch15-02-merging.html`));
+  await popup.getByText('What Is a Tally?', { exact: true }).waitFor();
   await popup.close();
   await tab.close();
 });
 
-test('renders unlabeled in-page link lists without duplicating the source label', async () => {
+test('keeps in-page link titles when the sitemap repeats their addresses', async () => {
   const tab = await tabShowing(`${base}/unlabeled.html`);
   const popup = await popupOver(tab);
-  const option = popup.locator('select.candidates option').first();
-  await option.waitFor({ state: 'attached', timeout: 30_000 });
-  const text = await option.textContent();
-  assert.equal(text, 'Chapter One · 3 links');
+  await scanned(popup);
+  assert.equal(await popup.locator('label.entry', { hasText: 'Chapter One' }).count(), 1);
   await popup.close();
   await tab.close();
 });
@@ -551,7 +552,7 @@ test('renders unlabeled in-page link lists without duplicating the source label'
 test('crawls a discovered table of contents in parallel without opening tabs or windows and titles the book after its first chapter', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?crawl`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing', '4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   await putFirst(popup, '4.1. What Is a Tally?');
   await popup.getByRole('button', { name: 'Fetch 5 Pages' }).waitFor();
@@ -613,7 +614,7 @@ test('library stays readable while fetching, and canceling a fetch stops immedia
 test('new book appears progressively in the library with unread chapters marked pending until complete', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?so-far`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   await keepOnly(popup, ['4.2. Counting and Borrowing', '4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   slower.set('/book/ch08-02-labels.html', 15_000);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 4 Pages' }));
@@ -647,7 +648,7 @@ test('new book appears progressively in the library with unread chapters marked 
 test('unreachable selected link appears as a failed chapter showing the HTTP error reason', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?failed`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   await keepOnly(popup, ['4.1. What Is a Tally?', '1.1. Installation']);
   await putFirst(popup, '1.1. Installation');
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
@@ -863,7 +864,7 @@ test('Pick in Page avoids duplicates and reports progress against the current pa
 test('in-progress fetch shows its first-page title across tabs and updates to the saved book title when complete', async () => {
   const contents = await tabShowing(`${base}/book/toc.html?under-way`);
   let popup = await popupOver(contents);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   await keepOnly(popup, ['4.2. Counting and Borrowing']);
   await putFirst(popup, '4.2. Counting and Borrowing');
   pace.ms = 600;
@@ -876,7 +877,7 @@ test('in-progress fetch shows its first-page title across tabs and updates to th
   const item = popup.locator('.fetch-item').first();
   await item.locator('.fetch-title', { hasText: /^4\.2\. Counting and Borrowing$/ }).waitFor();
   assert.equal(await item.locator('progress').count(), 1);
-  await popup.locator('select.candidates option', { hasText: 'Feed' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   assert.match(await popup.locator('.page-line').textContent(), /news\.html/);
   assert.ok(await popup.getByRole('button', { name: /^Fetch \d+ Pages?$/ }).isEnabled());
   await screenshot(popup, 'fetches');
@@ -2358,10 +2359,8 @@ test('site CSS styles all books from that site and per-book Custom CSS overrides
 test('source watching respects muted sites, custom intervals, manual Check Now, and robots.txt rules', async () => {
   const tab = await tabShowing(`${base}/book/news.html?watched`);
   const popup = await popupOver(tab);
-  const feed = popup.locator('select.candidates option', { hasText: 'Feed' });
-  await feed.waitFor({ state: 'attached', timeout: 30_000 });
-  await popup.locator('select.candidates').selectOption(await feed.getAttribute('value'));
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 4 Pages' }));
+  await scanned(popup);
+  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 9 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
   await fetch.getByRole('button', { name: 'Open Book' }).click();
@@ -2369,7 +2368,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await popup.close();
   await tab.close();
   const row = book.locator('#sidebar .book-row.selected');
-  await book.locator('#sidebar .book-row.selected[aria-description="4 pages"]').waitFor();
+  await book.locator('#sidebar .book-row.selected[aria-description="9 pages"]').waitFor();
 
   await revealTitleBar(book);
   await book.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -2399,7 +2398,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   });
   await book.waitForFunction(async (due) => (await chrome.alarms.get('watch'))?.scheduledTime === due, due);
 
-  feedEntries.push({ title: 'Method Syntax', path: '/book/ch05-03-method-syntax.html' });
+  feedEntries.push({ title: 'Reader', path: '/book/reader.html' });
   await row.click({ button: 'right' });
   await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
   await sheet.getByRole('button', { name: 'Check Now' }).click();
@@ -2409,7 +2408,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await fresh.waitFor();
   await screenshot(book, 'new-pages');
   await fresh.click();
-  await book.locator('#sidebar .book-row.selected[aria-description="5 pages"]').waitFor({ timeout: 60_000 });
+  await book.locator('#sidebar .book-row.selected[aria-description="10 pages"]').waitFor({ timeout: 60_000 });
   await fresh.waitFor({ state: 'detached' });
 
   robots.text = 'User-agent: *\nDisallow: /book/\n';
@@ -2987,7 +2986,7 @@ test('honors Retry-After delays on HTTP 429 unless disabled in Debugging setting
   const again = async (address) => {
     const tab = await tabShowing(address);
     const popup = await popupOver(tab);
-    await popup.locator('select.candidates option', { hasText: 'Feed' }).waitFor({ state: 'attached', timeout: 30_000 });
+    await scanned(popup);
     refusing(/^\/book\/news\.html$/, { status: 429, retryAfter: 3, left: 1 });
     const fetch = await started(popup, await thisPageAlone(popup));
     await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
@@ -3011,7 +3010,7 @@ test('honors Retry-After delays on HTTP 429 unless disabled in Debugging setting
 test('stops requesting pages from a site after repeated consecutive refusals', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?refused`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   const pages = Number((await popup.getByRole('button', { name: /^Fetch \d+ Pages$/ }).textContent()).match(/\d+/)[0]);
   assert.ok(pages > 8, `${pages} pages`);
   await popup.getByLabel('Concurrent downloads').fill('1');
@@ -3456,7 +3455,7 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
 test('reordering chapters via drag/keyboard and inserting links persists custom order across refetches', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?arranged`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
   assert.ok(await rowOf(popup, 'This page').locator('input').isDisabled());
@@ -3502,7 +3501,7 @@ test('reordering chapters via drag/keyboard and inserting links persists custom 
     return { chapters: outline.sections.map((section) => section.source_url), source, fresh: await ask('newPages', { id }) };
   });
   assert.deepEqual(kept.chapters, pages);
-  assert.deepEqual([kept.source.toc, kept.source.includes_address, kept.source.arranged.map((page) => page.url)], ['navigation', true, pages]);
+  assert.deepEqual([kept.source.toc, kept.source.includes_address, kept.source.arranged.map((page) => page.url)], ['merged', true, pages]);
   assert.deepEqual(kept.fresh, []);
 
   await refetchBook(book);
@@ -3602,7 +3601,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
 test('starting a fetch scrolls its progress card into view in a short popup window', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?view`);
   const popup = await popupOver(tab);
-  await popup.locator('select.candidates option[data-source="navigation"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+  await scanned(popup);
   await keepOnly(popup, ['4.2. Counting and Borrowing']);
 
   await popup.setViewportSize({ width: 420, height: 380 });
@@ -4053,7 +4052,7 @@ test('capture and reading tips stay beside usable controls and stay dismissed', 
   await popup.emulateMedia({ colorScheme: 'dark' });
   const tips = popup.locator('.outline-panel .guide');
   await tips.getByText('Checked pages become chapters. This page is always included.').waitFor();
-  assert.equal(await popup.locator('select.candidates option:checked').textContent(), 'Sidebar · 26 links');
+  assert.equal(await popup.locator('select.candidates').count(), 0);
   const outline = popup.locator('.popup-outline');
   const entry = outline.locator('.entry-row').filter({ has: popup.locator('input:enabled') }).first();
   await entry.hover();
