@@ -297,10 +297,9 @@ button.chapter-arrow:active:not(:disabled) { opacity: .65; transition: none; }
 .contents.expanded .chapter-arrow { display: none; }
 button.chapters-button { padding-left: 7px; font-size: 12px; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) {
-  .contents:not(:hover, :has(:focus-visible), .expanded) > button:not(:has(.guide-label)) { opacity: 0; }
+  .contents:not(:hover, :has(:focus-visible), .expanded) > button { opacity: 0; }
 }
-.chapters-button:has(.guide-label) { opacity: 1; width: fit-content; gap: 6px; background: var(--raised); color: var(--text); }
-.contents.expanded .guide-label, .contents:not(.expanded) .chapters-button .rail-title { display: none; }
+.contents:not(.expanded) .chapters-button .rail-title { display: none; }
 .chapter-rows { position: relative; max-height: calc(var(--list-height) * var(--density)); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
 .chapter-rows:is(:hover, :focus-within) button.chapter { width: 64px; }
 button.chapter { transition-property: none; display: flex; pointer-events: auto; width: 33px; height: calc(var(--title-step) * var(--density)); font-size: 13px; font-weight: 400; }
@@ -427,8 +426,6 @@ select.candidates { flex: 1; min-width: 0; height: 34px; }
 .outline-bar button:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
 .outline-panel { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: -4px; }
 .popup-outline { max-height: 226px; overflow-y: auto; padding: 10px 4px; }
-.outline-bar button.page-help { border-color: var(--line-strong); color: var(--secondary); border-radius: 50%; min-height: 17px; width: 17px; padding: 0; font-size: 11px; margin-left: 3px; }
-.popup-body:has(.guide.capture) .page-help { visibility: hidden; }
 .entry-row { position: relative; display: flex; align-items: center; border-radius: 6px; border-block: 2px solid transparent; }
 .entry-row:hover, .entry-row:focus-within { background: var(--hover); }
 .entry-row.dragged { opacity: 0.45; }
@@ -587,30 +584,6 @@ ul.plugin-approvals select, ul.plugin-approvals input { width: 100%; }
 .watch-status { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 12px; margin: 6px 0 12px; border-radius: 8px; background: var(--panel); }
 .watch-status p { margin: 2px 0; }
 
-.guide { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; line-height: 1.5; }
-.guide.capture { background: var(--panel); border-top: 1px solid var(--line); padding: 7px 8px 7px 12px; }
-.row-key, .row-key > span { display: flex; align-items: center; gap: 4px; }
-.row-key { flex-wrap: wrap; gap: 2px 18px; color: var(--secondary); }
-.row-key .grip { color: var(--accent); cursor: default; width: 10px; font-size: 14px; }
-.plus-key { display: inline-flex; color: var(--accent); border: 1px solid var(--line-strong); background: var(--raised); border-radius: 50%; }
-.plus-key svg { width: 14px; height: 14px; }
-.guide.library { position: relative; padding: 2px 6px 2px 10px; margin: 7px 0; color: var(--on-selected); background: var(--selected); border-radius: 7px; }
-.guide.library::before { content: ""; position: absolute; left: 66px; bottom: 100%; border: 6px solid transparent; border-bottom-color: var(--selected); }
-button.hide-tips { flex: none; padding: 0; width: 26px; min-height: 26px; color: inherit; }
-.guide-label { font-size: 12px; white-space: nowrap; }
-button.tool.icon-only:has(.guide-label) { width: auto; padding: 0 8px; }
-@media (max-width: 1080px) {
-  .toolbar-start .guide-label, .toolbar-end .tool-group:last-child .guide-label { display: none; }
-  .toolbar-start button.tool.icon-only, .toolbar-end .tool-group:last-child button.tool.icon-only { padding: 0; width: 30px; }
-}
-@media (max-width: 790px) {
-  .book-toolbar .guide-label { display: none; }
-  .book-toolbar button.tool.icon-only:has(.guide-label) { padding: 0; width: 30px; }
-}
-
-
-.library-search { padding-right: 3px; height: 36px; }
-.library-search .foot-button { min-height: 28px; }
 .library-foot[hidden] { display: none; }
 .library-foot .foot-button { white-space: nowrap; font-size: 12px; color: var(--accent); }
 .library-foot .book-sort { width: 40px; color: var(--secondary); }

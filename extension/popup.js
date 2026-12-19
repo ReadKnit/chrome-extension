@@ -1,6 +1,5 @@
 import { DOWNLOADS_AT_A_TIME, downloadsAtATime, setDownloadsAtATime } from './loading.js';
 import { h, fill, count, info } from './dom.js';
-import { captureTips, grip } from './guides.js';
 import { ICONS } from './icons.js';
 import { engine, onEngineChange } from './messages.js';
 
@@ -148,7 +147,7 @@ function outline() {
           }
         },
       },
-      session.listedCount > 1 ? grip() : null,
+      session.listedCount > 1 ? h('span.grip', { 'aria-hidden': 'true', title: 'Drag to reorder or press Alt + ↑ or ↓' }, '⋮⋮') : null,
       h('label.entry', { title: entry.url },
         h('input', {
           type: 'checkbox', checked: own || !excluded.has(entry.url), disabled: own,
@@ -201,7 +200,6 @@ function render() {
 
     h('div.outline-bar',
       h('span.meta', {}, session.listedCount === 1 ? '1 page selected' : `${session.pageCount} of ${count(session.listedCount, 'page')} selected`),
-      h('button.quiet.page-help', { title: 'Show page tips', 'aria-label': 'Show page tips', onclick: () => captureTips(outlineBox, true) }, '?'),
       h('span.spacer'),
       session.listedCount > 1 ? [
         h('button.small', { onclick: () => ask('checkAll') }, 'Select All'),
@@ -234,7 +232,6 @@ function render() {
 
     fetches());
   outlineBox.scrollTop = scrolled;
-  if (!session.discovering && !adding) captureTips(outlineBox);
   if (adding && (at !== addingAt || typing)) {
     links.focus();
     links.scrollIntoView({ block: 'nearest' });

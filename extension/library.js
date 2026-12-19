@@ -1,5 +1,4 @@
 import { h, fill, count, sheet } from './dom.js';
-import { readingTips } from './guides.js';
 import { bookIcon, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
 import { engine, onEngineChange } from './messages.js';
 import { BookView, statusLine } from './book-view.js';
@@ -97,8 +96,7 @@ class LibraryPage {
     this.barSlot = h('div.toggle-slot');
     fill(sidebar, h('div.sidebar-inner',
       h('div.brand', h('img', { src: 'icons/icon32.png', alt: '' }), h('span', {}, 'ReadKnit'), h('span.brand-section', {}, '- Library'), this.sidebarSlot),
-      h('div.library-search', h('span.foot-icon', { innerHTML: ICONS.search }), this.searchField,
-        h('button.foot-button', { title: 'Show reading tips', 'aria-label': 'Show reading tips', onclick: () => this.showTips(true) }, '?')),
+      h('div.library-search', h('span.foot-icon', { innerHTML: ICONS.search }), this.searchField),
       this.notice,
       this.bookList,
       this.footBar));
@@ -648,11 +646,6 @@ class LibraryPage {
     this.refreshSidebar({ navigating: true });
   }
 
-  showTips(replay = false) {
-    const ready = !this.folded && !this.state.refetches[this.route]?.isWorking;
-    readingTips(this.screen, ready && this.rowOf(this.route), replay);
-  }
-
   bookRow(book) {
     const refetch = this.state.refetches[book.id];
     const fetch = refetch?.isWorking ? refetch.fetch : null;
@@ -925,7 +918,6 @@ class LibraryPage {
     }
     if (navigating && !this.query.trim() && this.order.length) {
       this.refreshSelection();
-      this.showTips();
       return;
     }
     const { books, errorMessage } = this.state;
@@ -940,7 +932,6 @@ class LibraryPage {
       const header = [...this.bookList.querySelectorAll('.collection')].find((item) => item.title === collection);
       header?.querySelector(focused.matches('.collection-more') ? '.collection-more' : '.collection-toggle')?.focus({ preventScroll: true });
     }
-    this.showTips();
     const visible = new Set(this.order);
     this.picked = new Set([...this.picked].filter((id) => visible.has(id)));
     this.refreshSelection();
