@@ -1,3 +1,4 @@
+import { enableTour, refreshTour, collectionTour, prepareReader } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates, updateLibraryNotices } from './settings-notices.js';
 import { h, fill, count, sheet } from './dom.js';
 import { bookIcon, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
@@ -121,7 +122,9 @@ class LibraryPage {
     if (this.route === null
       ? this.drawn && (hadBooks !== Boolean(this.state.books.length) || previousError !== this.state.errorMessage)
       : !this.state.books.some((book) => book.id === this.route)) {
-      this.open(null);
+      // A fetch in another tab must not turn the install tab into a
+      // second Library tour and consume the tips meant for the reader.
+      this.open(null, history.state?.welcome ? history.state : null);
     }
     if (this.query) {
       this.search(this.query);
@@ -532,7 +535,7 @@ class LibraryPage {
     const exporting = this.exporting(book);
     const actions = [
       { label: 'Export…', act: () => this.export([book]), disabled: exporting },
-      { label: 'Move to…', act: () => this.chooseCollection([book.id]) },
+      { label: 'Move to…', action: 'move', act: () => this.chooseCollection([book.id]) },
     ];
     const remove = { label: 'Delete…', act: () => this.deleteBooks([book]), destructive: true, disabled: exporting };
     if (compact) return [...actions, SEPARATOR, remove];
@@ -621,7 +624,37 @@ class LibraryPage {
   }
 
 
+  welcome() {
+    const error = h('p.error', { role: 'alert', hidden: true });
+    const download = h('button.primary', {
+      onclick: async () => {
+        download.disabled = true;
+        error.hidden = true;
+        try {
+          const book = await engine('sample');
+          await this.reload();
+          this.navigate({ book });
+        } catch (failure) {
+          error.textContent = `Couldn't open the sample: ${failure.message}`;
+          error.hidden = false;
+          download.disabled = false;
+        }
+      },
+    }, h('span.tool-icon', { innerHTML: BAR_ICONS.export }), 'Download sample book');
+    return h('div.welcome',
+      h('div.sample-cover', { 'aria-hidden': 'true' },
+        h('span', { innerHTML: icon('<path d="M1 5q1.75-2 3.5 0t3.5 0 3.5 0 3.5 0M1 8q1.75-2 3.5 0t3.5 0 3.5 0 3.5 0M1 11q1.75-2 3.5 0t3.5 0 3.5 0 3.5 0"/>', 0.7) }),
+        'The Living Coast'),
+      h('h1', {}, 'Welcome to ReadKnit'),
+      h('p', 'On a page you want to save, open Chrome’s Extensions menu and choose ReadKnit.'),
+      h('div.welcome-route', h('span.tool-icon', { innerHTML: icon('<path d="M2 3h4a2 2 0 1 1 4 0h3v3a2 2 0 1 1 0 4v3H9a2 2 0 1 0-4 0H2v-3a2 2 0 1 0 0-4Z"/>') }),
+        'Extensions', h('span.meta', '→'), h('img', { src: 'icons/icon32.png', alt: '' }), 'ReadKnit'),
+      h('p', 'Or try the reader with ', h('em', 'The Living Coast'), '.'),
+      download, error);
+  }
+
   open(id, place = null) {
+    if (id !== null && localStorage.getItem(FOLDED) === null && prepareReader()) this.folded = true;
     this.screen?.close();
     this.drawn = true;
     this.route = id;
@@ -641,10 +674,12 @@ class LibraryPage {
     fill(view, this.screen?.element ?? h('section.settings',
       h('div.empty-bar', this.barSlot, h('div.tool-group', settings)),
       this.taskLines,
-      h('h1', {}, 'Library'),
-      this.state.errorMessage ? h('p.error', { role: 'alert' }, this.state.errorMessage) : h('p.meta', {}, this.state.books.length
-        ? 'Select a book from the sidebar to read, edit, refetch, or export it.'
-        : 'Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.')));
+      this.state.errorMessage || (this.state.books.length && !place?.welcome) ? [
+        h('h1', {}, 'Library'),
+        this.state.errorMessage ? h('p.error', { role: 'alert' }, this.state.errorMessage)
+          : h('p.meta', {}, 'Select a book from the sidebar to read, edit, refetch, or export it.'),
+      ] : this.welcome()));
+
     this.refreshSidebar({ navigating: true });
   }
 
@@ -819,6 +854,7 @@ class LibraryPage {
   }
 
   async moveBooks(moved, collection, target = null, after = false) {
+    const firstCollection = collection && !this.collections().length;
     const order = target === null ? this.manualOrder(collection) : this.order;
     const ids = order.filter((id) => !moved.has(id) && this.collectionOf(id) === collection);
     const index = target === null ? ids.length : ids.indexOf(target) + Number(after);
@@ -827,6 +863,7 @@ class LibraryPage {
       this.preferences.books = await saveBookOrder(ids, moved, collection);
       if (target !== null) this.setSort({ added: 'off', title: 'off' });
       else this.refreshSidebar();
+      if (firstCollection) collectionTour(this, collection);
     } catch (error) {
       this.say(error.message);
     }
@@ -835,6 +872,10 @@ class LibraryPage {
   collectionHeader(name, books, { collapsed = false } = {}) {
     const toggle = () => setCollectionCollapsed(name, !collapsed).catch((error) => this.say(error.message));
     let pending;
+    const rename = () => {
+      clearTimeout(pending);
+      this.renameInline(button, name, 'Collection name', (next) => renameCollection(name, next));
+    };
     const button = h('button.collection-toggle', {
       'aria-expanded': String(!collapsed),
       'aria-label': name,
@@ -844,23 +885,18 @@ class LibraryPage {
         clearTimeout(pending);
         if (event.detail === 1) pending = setTimeout(() => button.isConnected && toggle(), 300);
       },
-      ondblclick: () => {
-        clearTimeout(pending);
-        this.renameInline(button, name, 'Collection name', (next) => renameCollection(name, next));
-      },
+      ondblclick: rename,
     }, h('span', { innerHTML: BAR_ICONS.chevron }), h('span.collection-name', {}, name),
     h('span.collection-count', {}, String(books.length)));
-    const more = h('button.collection-more', {
-      title: 'More actions', 'aria-label': `More actions for ${name}`, 'aria-haspopup': 'menu',
-      innerHTML: ICONS.more,
-      onclick: () => {
-        clearTimeout(pending);
-        const { left, bottom } = more.getBoundingClientRect();
-        const remove = () => {
-          const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
-          return removeCollection(name, ids).catch((error) => this.say(error.message));
-        };
-        menu.open(books.length ? [
+    const open = (x, y) => {
+      clearTimeout(pending);
+      const remove = () => {
+        const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
+        return removeCollection(name, ids).catch((error) => this.say(error.message));
+      };
+      const items = [{ label: 'Rename', act: rename }];
+      if (books.length) {
+        items.push(
           { label: 'Export Books…', act: () => this.export(books, name) },
           {
             label: 'Ungroup Books', title: 'Remove the collection and keep its books at the top level',
@@ -871,12 +907,30 @@ class LibraryPage {
             label: 'Delete Books…', title: 'Delete the collection and all its books from the library',
             destructive: true, act: () => this.deleteBooks(books, name),
           },
-        ] : [
-          { label: 'Remove Collection', act: remove },
-        ], { name: 'Collection', x: left, y: bottom });
+        );
+      } else {
+        items.push({ label: 'Remove Collection', act: remove });
+      }
+      menu.open(items, { name: 'Collection', x, y });
+    };
+    const more = h('button.collection-more', {
+      title: 'More actions', 'aria-label': `More actions for ${name}`, 'aria-haspopup': 'menu',
+      innerHTML: ICONS.more,
+      onclick: () => {
+        const { left, bottom } = more.getBoundingClientRect();
+        open(left, bottom);
       },
     });
-    const header = h('div.collection', { title: name }, button, more);
+    const header = h('div.collection', {
+      title: name,
+      oncontextmenu: event => {
+        if (event.target.closest('.rename-field')) return;
+        event.preventDefault();
+        if (more.disabled) return;
+        if (event.clientX || event.clientY) open(event.clientX, event.clientY);
+        else more.click();
+      },
+    }, button, more);
     this.dragSource(header, { name }, name);
     return this.dropTarget(header, name);
   }
@@ -934,6 +988,7 @@ class LibraryPage {
       const header = [...this.bookList.querySelectorAll('.collection')].find((item) => item.title === collection);
       header?.querySelector(focused.matches('.collection-more') ? '.collection-more' : '.collection-toggle')?.focus({ preventScroll: true });
     }
+    refreshTour();
     const visible = new Set(this.order);
     this.picked = new Set([...this.picked].filter((id) => visible.has(id)));
     this.refreshSelection();
@@ -993,11 +1048,15 @@ class LibraryPage {
       'aria-label': 'Select all books',
       onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
     });
-    fill(this.footBar, buttons, h('span.spacer'),
+    this.sortButtons = h('span.sort-buttons', buttons);
+    fill(this.footBar, this.sortButtons, h('span.spacer'),
       this.selectionActions, h('label', this.selectAll));
   }
 }
 
+const asked = new URLSearchParams(location.search);
+const welcome = asked.has('welcome');
+if (welcome) enableTour();
 const page = new LibraryPage();
 onEngineChange(() => page.reload());
 onPreferencesChange((preferences) => page.preferencesChanged(preferences));
@@ -1016,10 +1075,9 @@ try {
 }
 let place = history.state;
 if (!place) {
-  const asked = new URLSearchParams(location.search);
-  const book = asked.get('book') ? Number(asked.get('book')) : page.state.books[0]?.id ?? null;
-  place = { book, chapter: asked.get('chapter') ? Number(asked.get('chapter')) : null, step: 0 };
-  history.replaceState(place, '', addressOf(place));
+  const book = welcome ? null : asked.get('book') ? Number(asked.get('book')) : page.state.books[0]?.id ?? null;
+  place = { welcome, book, chapter: asked.get('chapter') ? Number(asked.get('chapter')) : null, step: 0 };
+  history.replaceState(place, '', welcome ? location.href : addressOf(place));
 }
 page.show(place);
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));

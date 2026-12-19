@@ -55,6 +55,26 @@ async function pickInPage() {
 }
 
 const view = h('div.popup-body');
+const sampleError = h('p.error', { role: 'alert', hidden: true });
+const sample = h('button.quiet', {
+  onclick: async () => {
+    sample.disabled = true;
+    sampleError.hidden = true;
+    try {
+      await openLibrary(await engine('sample'));
+    } catch (error) {
+      sampleError.textContent = `Couldn't open the sample: ${error.message}`;
+      sampleError.hidden = false;
+      sample.disabled = false;
+    }
+  },
+}, 'Read a sample →');
+const sleeping = h('div.sleeping',
+  h('img', { src: 'sleeping-book.svg', alt: '' }),
+  h('strong', {}, 'This page is a little sleepy'),
+  h('p', {}, 'No readable links here. Open an article or a chapter list, then click ReadKnit again.'),
+  sample, sampleError);
+
 function pageCard(page) {
   const name = page.title || new URL(page.url).host;
   return h('div.page-card',
@@ -110,7 +130,7 @@ function outline() {
         rows.push(addingRow(depth));
       }
       const row = h('div.entry-row', {
-        draggable: session.listedCount > 1, tabIndex: own ? 0 : -1,
+        draggable: session.listedCount > 1, tabIndex: -1,
         'data-entry': entry.id,
         style: { paddingLeft: `${depth * 16}px` },
         ondragstart: (event) => {
@@ -150,11 +170,11 @@ function outline() {
       session.listedCount > 1 ? h('span.grip', { 'aria-hidden': 'true', title: 'Drag to reorder or press Alt + ↑ or ↓' }, '⋮⋮') : null,
       h('label.entry', { title: entry.url },
         h('input', {
-          type: 'checkbox', checked: own || !excluded.has(entry.url), disabled: own,
+          type: 'checkbox', checked: !excluded.has(entry.url),
           onchange: (event) => ask('setChecked', { id: entry.id, checked: event.target.checked }),
         }),
         h('span.entry-text', h('span.entry-title', {}, name)),
-        own ? h('span.entry-tag', { title: 'The current page is always included in the book' }, 'This page') : null),
+        own ? h('span.entry-tag', {}, 'This page') : null),
       [false, true].map((below) => h(`button.insert.${below ? 'below' : 'above'}`, {
         onclick: () => ask('beginAdding', { id: entry.id, below }), 'aria-label': `Add pages ${below ? 'below' : 'above'} ${name}`, title: below ? 'Insert links below' : 'Insert links above', innerHTML: ICONS.plus,
       })));
@@ -179,9 +199,7 @@ function render() {
   }
   drawAfterDrag = false;
   if (!session.page) {
-    fill(view,
-      h('p.message', {}, 'ReadKnit can\'t read this page. Open a web page you want to turn into a book, then reopen ReadKnit.'),
-      fetches());
+    fill(view, sleeping, fetches());
     return;
   }
   const { adding } = session;
@@ -199,11 +217,11 @@ function render() {
     session.message ? h('p.message', {}, session.message) : null,
 
     h('div.outline-bar',
-      h('span.meta', {}, session.listedCount === 1 ? '1 page selected' : `${session.pageCount} of ${count(session.listedCount, 'page')} selected`),
+      h('span.meta', {}, session.listedCount === 1 && session.pageCount ? '1 page selected' : `${session.pageCount} of ${count(session.listedCount, 'page')} selected`),
       h('span.spacer'),
       session.listedCount > 1 ? [
         h('button.small', { onclick: () => ask('checkAll') }, 'Select All'),
-        h('button.small', { onclick: () => ask('uncheckAll'), title: 'Keep only the current page selected' }, 'Deselect All'),
+        h('button.small', { onclick: () => ask('uncheckAll') }, 'Deselect All'),
       ] : null),
     h('div.outline-panel', outlineBox),
 
@@ -214,7 +232,7 @@ function render() {
       info('Also fetch same-site pages linked from each selected page, placing them right after the page that links to them. This can make the book much larger. Pages disallowed for automated clients in robots.txt are skipped.')),
 
     h('div.fetch-row',
-      h('button.primary', { onclick: () => { showFetch = true; ask('fetchPages'); } }, `Fetch ${count(session.pageCount, 'Page')}`),
+      h('button.primary', { disabled: !session.pageCount, onclick: () => { showFetch = true; ask('fetchPages'); } }, `Fetch ${count(session.pageCount, 'Page')}`),
       h('label.downloads', {},
         'Concurrent downloads',
         h('input', {
@@ -253,15 +271,15 @@ function fetchItem(fetch) {
       busy ? null : h('button.small.link', { onclick: () => ask('dismissFetch', { id: fetch.id }), title: 'Remove from this list', 'aria-label': `Remove ${fetch.title} from this list` }, '×')),
     fetch.state === 'fetching' ? [h('progress', { value: fetch.fraction, max: 1 }), h('p.meta', {}, fetch.progressText)] : null,
     fetch.state === 'fetching' && fetch.bookId !== null
-      ? h('p.meta', {}, 'You can start reading stored chapters while the rest download. ', h('button.small', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
+      ? h('p.meta', {}, 'You can start reading stored chapters while the rest download. ', h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
       : null,
     busy ? h('button.small', {
       onclick: () => ask('cancelFetch', { id: fetch.id }), disabled: fetch.cancelling, title: fetch.bookId === null ? 'Cancel fetch without creating a book' : 'Cancel fetch and keep chapters already downloaded',
     }, 'Cancel') : null,
-    fetch.state === 'done' ? h('p.ok', {}, 'Saved to library. ', h('button.small', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book')) : null,
+    fetch.state === 'done' ? h('p.ok', {}, 'Saved to library. ', h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book')) : null,
     fetch.state === 'cancelled' && fetch.bookId === null ? h('p.meta', {}, 'Canceled — no book was created.') : null,
     fetch.state === 'cancelled' && fetch.bookId !== null
-      ? h('p.meta', {}, 'Canceled — downloaded chapters were kept; remaining pages are marked missing. ', h('button.small', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
+      ? h('p.meta', {}, 'Canceled — downloaded chapters were kept; remaining pages are marked missing. ', h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
       : null,
     fetch.state === 'failed' ? h('p.error', {}, fetch.reason) : null,
     fetch.failures.length ? h('p.warning', { title: fetch.failures.slice(0, 20).join('\n') }, `${count(fetch.failures.length, 'item')} couldn't be downloaded`) : null);
@@ -282,14 +300,14 @@ async function start() {
       h('img', { src: 'icons/icon32.png', alt: '' }),
       h('h1', {}, 'New Book'),
       h('span.spacer'),
-      h('button.quiet', { onclick: () => openLibrary(), title: 'Open your library to read, edit, and export books' }, 'Library')),
+      h('button', { onclick: () => openLibrary(), title: 'Open your library to read, edit, and export books' },
+        h('span.tool-icon', { innerHTML: ICONS.library }), 'Library')),
     view);
   fill(view, h('p.working', {}, h('span.spinner'), 'Reading page…'));
   onEngineChange(refresh);
   const page = await pageInTab();
-  if (page) {
-    await ask('open', { page });
-  }
+  if (page) await ask('open', { page });
+  else await engine('closeSession', { tabId: tab.id });
   await refresh();
 }
 

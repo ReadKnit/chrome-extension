@@ -137,7 +137,7 @@ export async function setBookPreferences(id, patch) {
 
 export async function forgetBook(id) {
   await setWatched(id, null);
-  await setBookPreferences(id, { css: null, watchHours: null, rank: null, collection: null });
+  await setBookPreferences(id, { css: null, watchHours: null, hideMissing: null, rank: null, collection: null });
 }
 
 export async function saveBookOrder(ids, moved, collection) {

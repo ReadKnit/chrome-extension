@@ -1,3 +1,4 @@
+import { readerTour, closeTour } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates } from './settings-notices.js';
 import { h, fill, count } from './dom.js';
 import { missingText, searchWords } from './books.js';
@@ -9,7 +10,7 @@ import { SPEAKING_CSS, Speech } from './speech.js';
 import documents from './reader-assets/document.js';
 import typography from './reader-assets/reader.js';
 import { openSettings } from './settings.js';
-import { cssOf, newPagesOf, siteOf, sitesOf } from './preferences.js';
+import { cssOf, newPagesOf, setBookPreferences, siteOf, sitesOf } from './preferences.js';
 import { menu } from './menu.js';
 import { ICONS, toolButton } from './icons.js';
 
@@ -119,6 +120,8 @@ export class BookView {
   }
 
   close() {
+    closeTour('reader');
+    this.headings.reset();
     document.documentElement.style.removeProperty('--reader-background');
     this.releaseImages();
     this.speech.stop();
@@ -289,6 +292,7 @@ export class BookView {
     this.headings.loaded(this.selected, chapter.headings, document);
     this.scrollTo(place, found);
     this.speech.shown(document, this.selected);
+    readerTour(this);
     // Pointer events in the chapter do not bubble to the surrounding reader.
     document.addEventListener('pointermove', (event) => this.peekTitleBar(event, frame));
     this.followTitleBarScroll(frame);
@@ -415,7 +419,7 @@ export class BookView {
     window.addEventListener('blur', () => this.header.classList.remove('reveal'), { signal });
     window.addEventListener('pagehide', () => this.releaseImages(), { signal });
     document.addEventListener('mousedown', (event) => {
-      if (!this.contents.contains(event.target) && !menu.element.contains(event.target)) {
+      if (!this.contents.contains(event.target) && !menu.element.contains(event.target) && !event.target.closest('.tour')) {
         this.closeContents();
       }
     }, { signal });
@@ -582,7 +586,7 @@ export class BookView {
         this.setRailExpanded(true);
         this.chapterRows.querySelector('.selected')?.focus({ preventScroll: true });
       },
-    }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Chapters'));
+    }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Table of Contents'));
     this.chapterHint = h('div.chapter-hint', {
       hidden: true,
       onpointerenter: () => {
@@ -590,7 +594,7 @@ export class BookView {
         if (row && !this.chapterHint.classList.contains('show-headings')) this.headings.preview(row);
       },
     });
-    this.contents = h('nav.contents', { 'aria-label': 'Chapters', hidden: true },
+    this.contents = h('nav.contents', { 'aria-label': 'Table of Contents', hidden: true },
       this.chaptersButton, this.previous, this.chapterRows, this.next, this.chapterHint);
     this.reader.prepend(this.contents);
     let recenterTimer;
@@ -645,8 +649,12 @@ export class BookView {
     this.chapterHint.hidden = !row || row.disabled || this.contents.classList.contains('expanded');
     if (this.chapterHint.hidden) return;
     this.headings.hintRow = row.matches('.chapter:not(.failed, .pending)') ? row : null;
-    this.chapterHint.classList.remove('show-headings');
-    this.chapterHint.classList.toggle('previewable', !!this.headings.hintRow);
+    this.chapterHint.classList.remove('show-headings', 'previewable');
+    if (this.headings.hintRow) {
+      this.headings.read(Number(row.dataset.order)).then(nodes => {
+        if (nodes?.length && this.headings.hintRow === row) this.chapterHint.classList.add('previewable');
+      });
+    }
     this.chapterHint.style.maxHeight = '';
     this.chapterHint.textContent = row.ariaDescription ?? row.textContent;
     const bounds = row.getBoundingClientRect();
@@ -773,10 +781,14 @@ export class BookView {
     }
     const missing = missingText(summary.missing);
     const dismissMissing = this.dismissable(`missing:${missing}`);
-    if (missing && !refetch?.isWorking && dismissMissing) {
+    if (missing && !refetch?.isWorking && dismissMissing && !this.preferences().books[this.id]?.hideMissing) {
       lines.push(statusLine('warning', [
         `⚠ ${missing}`,
         h('button.small', { onclick: () => this.ask('retryMissing', {}, 'Couldn\'t retry missing items'), title: 'Retry only the pages and images that failed to download' }, 'Retry Missing'),
+        h('button.small', {
+          title: 'Hide missing page and image warnings for this book',
+          onclick: () => setBookPreferences(this.id, { hideMissing: true }).catch(error => this.show(error.message, true)),
+        }, "Don't show again"),
       ], { title: summary.missing.slice(0, 20).map((m) => `${m.address}: ${m.reason}`).join('\n'), dismiss: dismissMissing }));
     }
     const newPages = newPagesOf(summary, this.preferences());

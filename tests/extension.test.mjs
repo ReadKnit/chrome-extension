@@ -256,16 +256,30 @@ before(async () => {
   writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({
     download: { default_directory: downloads, prompt_for_download: false },
   }));
-  context = await chromium.launchPersistentContext(profile, {
+  context = await launch(profile);
+  const welcome = await installed(context);
+  await welcome.evaluate(() => localStorage.setItem('readknit.tour', 'off'));
+  await welcome.close();
+  const cdp = await context.newCDPSession(context.pages()[0]);
+  await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
+});
+
+async function installed(browser) {
+  const url = `chrome-extension://${id}/library.html?welcome`;
+  const page = browser.pages().find((tab) => tab.url() === url) ?? await browser.waitForEvent('page', { predicate: (tab) => tab.url() === url, timeout: 10000 });
+  await page.waitForSelector('.welcome .primary');
+  return page;
+}
+
+async function launch(profile) {
+  return chromium.launchPersistentContext(profile, {
     env: { ...process.env, HOME: profile },
     channel: 'chromium',
     headless: true,
     viewport: { width: 1280, height: 800 },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP other.test 127.0.0.1, MAP api.github.com ~NOTFOUND'],
   });
-  const cdp = await context.newCDPSession(context.pages()[0]);
-  await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
-});
+}
 
 after(async () => {
   await context?.close();
@@ -289,7 +303,7 @@ async function tabShowing(address) {
 }
 
 async function popupOver(tab) {
-  const popup = await context.newPage();
+  const popup = await tab.context().newPage();
   watched(popup, 'popup');
   await popup.goto(`chrome-extension://${id}/popup.html?tab=0`);
   const tabId = await popup.evaluate(async (address) => (await chrome.tabs.query({ url: address }))[0].id, tab.url());
@@ -299,9 +313,11 @@ async function popupOver(tab) {
 }
 
 async function keepOnly(popup, titles) {
-  if (!titles.length && !await popup.locator('label.entry input:enabled').count()) return;
+  if (!titles.length && !await popup.getByRole('button', { name: 'Deselect All' }).count()) return;
   await popup.getByRole('button', { name: 'Deselect All' }).click();
-  await popup.locator('.outline-bar', { hasText: /^1 of / }).waitFor();
+  await popup.locator('.outline-bar', { hasText: /^0 of / }).waitFor();
+  assert.ok(await popup.locator('.fetch-row .primary').isDisabled());
+  await rowOf(popup, 'This page').locator('input').check();
   for (const title of titles) {
     const box = popup.locator('label.entry', { hasText: title }).first().locator('input');
     await box.check();
@@ -495,7 +511,7 @@ test('a stalled library read keeps the sidebar accessible and reports the failed
 
 test('empty library explains how to create a book and opens Settings across tabs', async () => {
   const page = await libraryPage();
-  await page.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
+  await page.getByRole('heading', { name: 'Welcome to ReadKnit' }).waitFor();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
   await settings.getByRole('checkbox', { name: 'Check sources for new pages' }).waitFor();
@@ -504,6 +520,28 @@ test('empty library explains how to create a book and opens Settings across tabs
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
   await page.close();
+});
+
+test('unreadable tabs offer a sample that opens in the normal reader', async (t) => {
+  const page = await libraryPage();
+  const popup = await context.newPage();
+  t.after(() => Promise.all([popup.close(), page.close()]));
+  const tab = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+  await popup.goto(`chrome-extension://${id}/popup.html?tab=${tab}`);
+  await popup.getByText('This page is a little sleepy').waitFor();
+  await popup.getByRole('button', { name: 'Library', exact: true }).locator('svg').waitFor();
+  await popup.getByRole('button', { name: 'Read a sample' }).waitFor();
+  assert.equal(await page.locator('.welcome a').count(), 0);
+  await page.getByRole('button', { name: 'Download sample book' }).click();
+  await page.locator('.book-row.selected', { hasText: 'The Living Coast' }).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Reading Tools' }).waitFor();
+  await openChapters(page);
+  assert.equal(await chaptersOf(page).count(), 3);
+  const book = Number(new URL(page.url()).searchParams.get('book'));
+  const again = await page.evaluate(() => chrome.runtime.sendMessage({ to: 'engine', command: 'sample' }));
+  assert.equal(again.value, book);
+  await page.evaluate((id) => chrome.runtime.sendMessage({ to: 'engine', command: 'delete', id }), book);
+  await page.getByRole('button', { name: 'Download sample book' }).waitFor();
 });
 
 test('Debugging simulates new pages in multiple books without changing watched sources', async () => {
@@ -736,6 +774,12 @@ test('unreachable selected link appears as a failed chapter showing the HTTP err
   await screenshot(book, 'failed-chapter');
   await warning.getByRole('button', { name: 'Dismiss' }).click();
   await warning.waitFor({ state: 'detached' });
+  await book.reload();
+  await warning.getByRole('button', { name: "Don't show again" }).click();
+  await warning.waitFor({ state: 'detached' });
+  await book.reload();
+  await failed.waitFor({ state: 'attached' });
+  assert.equal(await warning.count(), 0);
   await book.close();
   await popup.close();
   await tab.close();
@@ -1651,6 +1695,10 @@ test('nested headings preview offline, collapse independently and restore the pr
   await moving.click();
   await moving.and(rail.locator('[aria-current="location"]')).waitFor({ timeout: 3000 });
   await openChapters(book);
+  const expand = rail.getByRole('button', { name: /Expand .*Counting and Borrowing/ });
+  await expand.click();
+  await rail.getByRole('button', { name: /Collapse .*Counting and Borrowing/ }).click();
+  await expand.waitFor();
   const adjacent = rail.locator('.rail-heading', { hasText: 'Scope and Dropping' });
   await adjacent.hover();
   const highlights = await rail.locator('.rail-heading:is([aria-current], :hover)').evaluateAll(rows =>
@@ -1701,7 +1749,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   const button = book.getByRole('button', { name: 'Chapters', exact: true });
-  const contents = book.getByRole('navigation', { name: 'Chapters', exact: true });
+  const contents = book.getByRole('navigation', { name: 'Table of Contents', exact: true });
   const rows = chaptersOf(book);
   const titles = await rows.allTextContents();
   assert.equal(titles.length, 5);
@@ -3857,7 +3905,7 @@ test('reordering chapters via drag/keyboard and inserting links persists custom 
   await scanned(popup);
   await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
-  assert.ok(await rowOf(popup, 'This page').locator('input').isDisabled());
+  assert.ok(await rowOf(popup, 'This page').locator('input').isEnabled());
   assert.ok(await rowOf(popup, 'This page').locator('input').isChecked());
 
   const added = `${base}/book/news.html?arranged`;
@@ -3963,7 +4011,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
   await advanced('Delete All Content…', false, /^Delete every book in the library\?\n\nThis cannot be undone\./);
   assert.deepEqual((await kept()).books, before);
   await advanced('Delete All Content…', true, /cannot be undone/);
-  await book.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
+  await book.getByRole('heading', { name: 'Welcome to ReadKnit' }).waitFor();
   now = await kept();
   assert.deepEqual([now.books, now.stored.bookPreferences], [[], undefined]);
   assert.deepEqual(now.stored.sourcePreferences.css, { 'example.com': 'p { color: red; }' });
@@ -3981,7 +4029,7 @@ test('Settings → Advanced confirms each destructive action before resetting se
   await other.locator('dialog.settings-sheet').getByRole('button', { name: 'Reset Everything…', exact: true }).click();
   await read;
   assert.match(asked, /^Reset everything\? This deletes every book in the library, your settings, custom CSS/);
-  await other.getByText('Open a web page you want to turn into a book, then click the ReadKnit icon in Chrome\'s toolbar.').waitFor();
+  await other.getByRole('heading', { name: 'Welcome to ReadKnit' }).waitFor();
   const left = await other.evaluate(async () => ({
     stored: Object.keys(await chrome.storage.local.get(['bookPreferences', 'sourcePreferences', 'pluginOptions', 'plugins', 'mcpEnabled', 'mcpProfile'])),
     books: (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books.length,
@@ -4250,7 +4298,8 @@ test('custom book order and collections survive changes to sort and reloads', as
   await study.waitFor({ state: 'detached' });
   await toggle.click();
   await heading.locator('[aria-expanded=false]').waitFor();
-  await action(heading, 'Export Books…');
+  await heading.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Export Books…' }).click();
   const sheet = page.locator('dialog.export-sheet');
   await sheet.getByRole('heading', { name: 'Export 2 Books' }).waitFor();
   await chooseOnly(sheet, 'EPUB (.epub)');
@@ -4410,15 +4459,23 @@ test('deleting the last book leaves an empty collection until explicitly removed
   await page.getByRole('menuitem', { name: 'Delete…' }).click();
   await heading.locator('.collection-count', { hasText: '0' }).waitFor();
   await page.reload();
-  await heading.hover();
-  await heading.locator('.collection-more').click();
-  assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Remove Collection']);
+  await heading.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Collection' });
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Rename', 'Remove Collection']);
+  await menu.getByRole('menuitem', { name: 'Rename' }).click();
+  const field = page.getByRole('textbox', { name: 'Collection name' });
+  await field.fill('Later');
+  await field.press('Enter');
+  const renamed = page.locator('.collection[title="Later"]');
+  await renamed.hover();
+  await renamed.locator('.collection-more').click();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Rename', 'Remove Collection']);
   await page.getByRole('menuitem', { name: 'Remove Collection' }).click();
-  await heading.waitFor({ state: 'detached' });
+  await renamed.waitFor({ state: 'detached' });
   await page.close();
 });
 
-test('a single page offers link insertion without selection or reorder controls', async () => {
+test('a single page can be unchecked and offers link insertion without bulk or reorder controls', async () => {
   unavailable.set('/sitemap.xml', 404);
   const tab = await tabShowing(base + '/pictures.html?only');
   const popup = await popupOver(tab);
@@ -4427,6 +4484,10 @@ test('a single page offers link insertion without selection or reorder controls'
   assert.equal(await popup.locator('.guide, .page-help').count(), 0);
   assert.equal(await popup.locator('.entry-row .grip, .outline-bar button.small').count(), 0);
   const row = popup.locator('.entry-row');
+  await row.getByRole('checkbox').uncheck();
+  await popup.getByText('0 of 1 page selected').waitFor();
+  assert.ok(await popup.locator('.fetch-row .primary').isDisabled());
+  await row.getByRole('checkbox').check();
   await row.focus();
   await row.locator('.insert.below').waitFor();
   await row.locator('.insert.below').click();
@@ -4486,4 +4547,165 @@ test('library remains usable when the offscreen engine restarts during startup',
     await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
     assert.equal(await page.locator('.sidebar-notice').textContent(), '');
   }
+});
+
+test('guided tour follows the popup, reader and collections without changing book choices', { timeout: 45000 }, async (t) => {
+  const browser = await launch(mkdtempSync(join(tmpdir(), 'readknit-tour-')));
+  t.after(() => browser.close());
+  const welcome = await installed(browser);
+  await welcome.getByText('Welcome to ReadKnit').waitFor();
+  const tab = await browser.newPage();
+  await tab.goto(base + '/book/toc.html?tour');
+  await screenshot(tab, 'page');
+  const popup = await popupOver(tab);
+  await popup.setViewportSize({ width: 480, height: 600 });
+  await popup.emulateMedia({ colorScheme: 'dark' });
+  await scanned(popup);
+  assert.equal(await popup.locator('.tour').count(), 0);
+  await screenshot(popup, 'popup-1');
+  await keepOnly(popup, ['4.1. What Is a Tally?']);
+  await screenshot(popup, 'popup-2');
+  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
+  await fetch.getByText('Saved to library.').waitFor();
+  await fetch.locator('.open-book').waitFor({ timeout: 4000 });
+  await screenshot(popup, 'popup-3');
+  await browser.addInitScript(fakeVoices);
+  const opened = browser.waitForEvent('page', tab => tab.url().includes('library.html?book='));
+  await fetch.locator('.open-book').click();
+  const page = await opened;
+  watched(page, 'guided reader');
+  page.setDefaultTimeout(4000);
+  const next = page.locator('.tour-next');
+  await page.locator('.tour-target[aria-label="Settings"]').waitFor();
+  await next.click();
+  await page.locator('.tour-target[aria-label="Reading Tools"]').click();
+  await page.locator('.tour-target[aria-label="Speak"]').waitFor();
+  await next.click();
+  await page.locator('.chapters-button.tour-target').click();
+  await page.locator('.book-actions.tour-target').waitFor();
+  assert.equal(await page.locator('.book-row').count(), 1);
+  await next.click();
+  await page.locator('.selection-actions.tour-target').waitFor();
+  await next.click();
+  await page.locator('.sort-buttons.tour-target').waitFor();
+  await next.click();
+  await page.locator('.tour-toast button').click();
+  await page.evaluate(() => chrome.runtime.sendMessage({ to: 'engine', command: 'sample' }));
+  await page.locator('.book-row').nth(1).waitFor();
+  assert.equal(await page.locator('.tour').count(), 0);
+
+  const picker = await popupOver(tab);
+  await scanned(picker);
+  await keepOnly(picker, ['4.1. What Is a Tally?']);
+  await rowOf(picker, 'This page').locator('input').uncheck();
+  const another = await started(picker, picker.getByRole('button', { name: 'Fetch 1 Page', exact: true }));
+  await another.getByText('Saved to library.').waitFor();
+  await page.locator('.book-row').nth(2).waitFor();
+  const row = page.locator('.book-row').first();
+  await row.hover();
+  await row.locator('.book-more').click();
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  await page.getByLabel('Collection name').fill('Field guides');
+  await page.locator('dialog .primary').click();
+  await page.locator('.tour-film').waitFor();
+  const heading = page.locator('.collection');
+  await page.locator('.tour-cue', { hasText: 'Drag to collection' }).waitFor();
+  await tourScreenshot(page, 'library-drop');
+  await page.locator('.tour-cue', { hasText: 'Added' }).waitFor();
+  await tourScreenshot(page, 'library-added');
+  assert.equal(await heading.locator('.collection-count').textContent(), '1');
+  await page.locator('.book-row:not(.in-collection)').first().dragTo(heading);
+  await page.locator('.collection-count', { hasText: '2' }).waitFor();
+  await page.locator('.tour-toast').waitFor();
+  assert.equal(await page.locator('.tour-layer').count(), 0);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.tour-toast')).opacity === '1');
+  await tourScreenshot(page, 'library-result');
+  await page.locator('.tour-toast').waitFor({ state: 'detached', timeout: 7500 });
+  await page.reload();
+  await page.locator('.book-row').first().waitFor();
+  assert.equal(await page.locator('.tour').count(), 0);
+
+  const reading = await page.evaluate(() => localStorage.getItem('readingTools'));
+  await revealTitleBar(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Debugging' }).click();
+  const reopened = browser.waitForEvent('page', tab => tab.url().endsWith('/library.html?welcome'));
+  await page.getByRole('button', { name: 'Reset new user experience' }).click();
+  await (await reopened).getByText('Welcome to ReadKnit').waitFor();
+  const again = await popupOver(tab);
+  await scanned(again);
+  assert.equal(await again.locator('.tour').count(), 0);
+  await again.close();
+  await page.reload();
+  await page.locator('.tour-target[aria-label="Settings"]').waitFor();
+  await page.setViewportSize({ width: 400, height: 700 });
+  for (let i = 1; i <= 7; i++) {
+    assert.equal(await page.locator('.tour .meta').textContent(), i + '/7');
+    await next.click();
+  }
+  await page.locator('.tour-toast button').click();
+  assert.equal(await page.locator('.tour-layer, .tour-toast, .tour-example, dialog[open]').count(), 0);
+  assert.deepEqual(await page.locator('.collection-count').allTextContents(), ['2']);
+  assert.equal(await page.evaluate(() => localStorage.getItem('readingTools')), reading);
+});
+
+async function tourScreenshot(page, name) {
+  if (!process.env.READKNIT_SCREENSHOTS) return;
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter(a => a.effect.getTiming().iterations === 1 && a.effect.getTiming().duration < 600)
+    .map(a => a.finished.catch(() => {}))));
+  await screenshot(page, name);
+}
+
+test('reader tour arrows expose the real controls beside the tip without starting speech', { timeout: 35000 }, async t => {
+  const browser = await launch(mkdtempSync(join(tmpdir(), 'readknit-reader-tour-')));
+  t.after(() => browser.close());
+  const page = await installed(browser);
+  watched(page, 'reader tour');
+  page.setDefaultTimeout(5000);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await page.getByRole('button', { name: 'Download sample book' }).waitFor();
+  await screenshot(page, 'install');
+  assert.equal(await page.locator('.tour-layer').count(), 0);
+  await page.locator('.welcome .primary').click();
+  await page.frameLocator('iframe.preview').getByText('Reading the tide', { exact: true }).first().waitFor();
+  const next = page.locator('.tour-next');
+  const previous = page.locator('.tour-prev');
+  const controls = ['[aria-label="Settings"]', '[aria-label="Reading Tools"]', '[aria-label="Speak"]',
+    '.chapters-button', '.book-actions', '.selection-actions', '.sort-buttons'];
+  async function check(index) {
+    const target = page.locator(controls[index] + '.tour-target');
+    await target.waitFor();
+    assert.equal(await page.locator('.tour .meta').textContent(), (index + 1) + '/7');
+    const [rect, tip] = await target.evaluate(el => [
+      el.getBoundingClientRect().toJSON(), document.querySelector('.tour').getBoundingClientRect().toJSON(),
+    ]);
+    assert.equal((await next.boundingBox()).height, 24);
+    assert.equal(await previous.count(), index ? 1 : 0);
+    assert.ok(tip.x + tip.width <= rect.x || tip.x >= rect.x + rect.width ||
+      tip.y + tip.height <= rect.y || tip.y >= rect.y + rect.height, JSON.stringify({ index, rect, tip }));
+    if (index < 3) {
+      assert.ok(tip.y > rect.y + rect.height && tip.y < rect.y + rect.height + 30);
+      assert.ok(tip.x < rect.x + rect.width / 2 && tip.x + tip.width > rect.x + rect.width / 2);
+    }
+  }
+  for (let i = 0; i < controls.length; i++) {
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))));
+    await check(i);
+    await tourScreenshot(page, 'reader-' + (i + 1));
+    if (i < controls.length - 1) await next.click();
+  }
+  await check(6);
+  await previous.click();
+  await check(5);
+  await page.locator('.tour-skip').click();
+  await page.locator('.tour-layer').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('readknit.tour')), 'off');
+  await openChapters(page);
+  assert.equal(await page.locator('.chapter').count(), 3);
+  assert.equal(await page.locator('.rail-toggle').count(), 0);
+  await page.getByRole('button', { name: 'Speak', exact: true }).waitFor();
 });

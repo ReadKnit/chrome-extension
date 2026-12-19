@@ -1,9 +1,11 @@
 import { Store } from './store.js';
 import { NewBook } from './new-book.js';
+import { saveSample } from './sample.js';
 import { isOwn } from './messages.js';
 
 const store = new Store();
 const sessions = new Map();
+let sample;
 
 function sessionOf(tabId) {
   if (!sessions.has(tabId)) {
@@ -14,6 +16,10 @@ function sessionOf(tabId) {
 
 const commands = {
   ready: () => true,
+  sample: async () => {
+    await read;
+    return sample ??= saveSample(store).finally(() => { sample = null; });
+  },
   state: async () => {
     await read;
     return store.state();

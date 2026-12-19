@@ -105,7 +105,7 @@ export class Speech {
     this.refresh();
   }
 
-  async start(document, chapter) {
+  async start(document, chapter, { autoplay = true } = {}) {
     this.open = true;
     this.load(document, chapter);
     this.refresh();
@@ -114,7 +114,7 @@ export class Speech {
     chrome.tts.onVoicesChanged.addListener(this.voicesChanged);
     const turn = this.turn;
     await this.loadVoices();
-    if (this.open && this.turn === turn) this.play();
+    if (autoplay && this.open && this.turn === turn) this.play();
   }
 
   enableParagraphPlayback(document) {

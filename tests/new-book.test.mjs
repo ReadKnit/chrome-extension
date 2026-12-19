@@ -18,20 +18,24 @@ function scanningBook() {
   return { book, async answer(urls) { pending.shift()(urls); await Promise.resolve(); } };
 }
 
-test('Deselect All survives late results and Reload, keeping only the current page and explicit choices', async () => {
+test('Deselect All survives late results and Reload, keeping only explicit choices', async () => {
   const { book, answer } = scanningBook();
   await answer([first]);
+  book.setChecked(book.ownId, false);
+  assert.equal(book.source.includes_address, false);
   book.uncheckAll();
+  assert.equal(book.snapshot().pageCount, 0);
+  book.fetchPages();
   const id = book.entries[1].id;
   book.setChecked(id, true);
   const full = [first, { url: 'https://example.org/book' }, second];
   await answer(full);
-  assert.deepEqual(addressesOf(book.sitemap), [first.url, 'https://example.org/book']);
+  assert.deepEqual(addressesOf(book.sitemap), [first.url]);
   assert.equal(book.entries[0].id, id);
   assert.deepEqual(book.source.toc_pages, [first.url]);
   book.lookAgain(page);
   await answer(full);
-  assert.deepEqual(book.source.excluded, [second.url]);
+  assert.deepEqual(book.source.excluded, ['https://example.org/book', second.url]);
   book.checkAll();
   assert.equal(book.snapshot().pageCount, 3);
 });

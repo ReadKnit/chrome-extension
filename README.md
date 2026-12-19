@@ -27,7 +27,7 @@ Requires Chrome 134 or later.
 Try saving just the chapter on ownership from _The Rust Programming Language_.
 
 1. Open [What Is Ownership?](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) and click the ReadKnit icon in Chrome.
-2. In **New Book**, select **4. Understanding Ownership**, **4.2. References and Borrowing**, and **4.3. The Slice Type**. ReadKnit already includes the page you’re on (4.1).
+2. In **New Book**, select **4. Understanding Ownership**, **4.2. References and Borrowing**, and **4.3. The Slice Type**. Leave the current page (4.1) checked.
 3. Click **Fetch 4 Pages**. Track progress as ReadKnit saves a clean, linked copy of the chapter in the background.
 4. Open **Library** and search for `borrowing`. Select a result to jump to the highlighted passage.
 
@@ -35,7 +35,7 @@ Try saving just the chapter on ownership from _The Rust Programming Language_.
 
 ### Choose your own pages
 
-ReadKnit combines chapter lists, article lists, RSS and Atom feeds, and sitemaps into one list. Each page appears once. Use **Pick in Page** to select a group of links on the page. You can also paste extra URLs and drag pages into reading order.
+ReadKnit combines chapter lists, article lists, RSS and Atom feeds, and sitemaps into one list. Each page appears once. You can uncheck the current page. Select at least one page to enable **Fetch**. Use **Pick in Page** to select a group of links on the page. You can also paste extra URLs and drag pages into reading order.
 
 Pages load in your existing Chrome session without opening extra tabs. That includes dynamically rendered articles and pages you’re signed in to read. Save only content you have permission to read and use.
 
@@ -59,11 +59,13 @@ To move several books together, select their checkboxes and click the folder arr
 
 Click a collection heading to collapse or expand it. Double-click the heading to rename it, then press Enter to save or Escape to cancel. Drag a heading above or below another heading to reorder collections. This order is saved independently of book sorting. Top-level books always appear after collections.
 
-Hover over a collection and click **…** to export or remove it. **Ungroup Books** keeps the books at the top level. **Delete Books…** asks for confirmation before deleting the collection and all its books. These actions work even when the collection is collapsed.
+Right-click a collection or click **…** to rename, export, or remove it. **Ungroup Books** keeps the books at the top level. **Delete Books…** asks for confirmation before deleting the collection and all its books. These actions work even when the collection is collapsed.
 
 Drag a book onto a collection heading to add it to the end, or drop it above or below another book to set its position in that collection. To take a book out of a collection, drag it to **Move to top level** at the bottom of the list. Dropping beside a book turns off sorting. Sorting applies within each collection. Click the clock (date added) or A–Z icon (title) at the bottom left of the sidebar to cycle through ascending, descending and off. When both are active, the last one you clicked sorts first and the other breaks ties. Turn both off to return to your custom order.
 
-Use **?** beside the page count or the library search field to replay tips. Click **×** or press Escape to dismiss them.
+After installation, the Library offers *The Living Coast* as an optional sample. The tour starts when you open your first book, whether you use the sample or save pages yourself. The seven tips cover Settings, Reading Tools, Speak, the table of contents, book menus and selection, bulk actions, and sorting. Use the arrows to go back or skip a tip. If you have at least three books when you create your first collection, the tour demonstrates how to drag a book into it. The animation leaves your books in place. Choose **×** or press Escape to dismiss the tour and turn off future tips.
+
+If a book has missing pages or images, choose **Retry Missing** to try downloading them again. **Dismiss** hides the warning until you reopen the book. **Don't show again** hides future missing-item warnings for that book.
 
 ## Export formats
 
@@ -134,6 +136,8 @@ cargo install cargo-about --version 0.8.4 --locked
 ```
 
 The installer checks the engine and installs the extension dependencies. In `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`. To switch engines, rerun the installer with the desired source and reload the extension.
+
+To replay onboarding in an unpacked build, choose **Settings → Debugging → Reset new user experience**. The Library opens and first-use tips are reset. Your books, collections, and reading preferences stay intact.
 
 To test update notices in an unpacked build, open **Settings → Debugging → Plugin updates**. Select any combination of built-in plugins or choose **All built-in plugins**, then click **Simulate update** or **Simulate updates**. Try the actions in **Plugins** without downloading or installing anything. Choose **End simulation** or reload the Library tab to see real updates again.
 

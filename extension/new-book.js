@@ -137,7 +137,6 @@ export class NewBook {
   uncheckAll() {
     this.selectNew = false;
     this.excluded = new Set(addressesOf(this.entries));
-    this.excluded.delete(this.entry(this.ownId).url);
     this.changed();
   }
 
@@ -147,9 +146,8 @@ export class NewBook {
 
   setChecked(id, checked) {
     const entry = this.entry(id);
-    const own = this.entry(this.ownId).url;
     for (const address of addressesOf(entry ? [entry] : [])) {
-      if (checked || address === own) {
+      if (checked) {
         this.excluded.delete(address);
       } else {
         this.excluded.add(address);
@@ -254,7 +252,7 @@ export class NewBook {
       address: this.page.url,
       toc: 'merged',
       toc_pages: listed.map((entry) => entry.url),
-      includes_address: true,
+      includes_address: !this.excluded.has(this.entry(this.ownId).url),
       arranged: this.arranged ? pages : undefined,
       excluded: [...this.excluded].sort(),
       follow_internal_links: this.followInternalLinks,

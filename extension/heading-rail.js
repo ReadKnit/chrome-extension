@@ -24,6 +24,8 @@ export class HeadingRail {
   }
 
   reset() {
+    this.visible?.disconnect();
+    this.visible = null;
     this.pages.clear();
     this.targets = [];
     this.hintRow = null;
@@ -118,34 +120,52 @@ export class HeadingRail {
   }
 
   render() {
-    const { contents, chapterRows, selected } = this.view;
+    const { contents, chapterRows } = this.view;
     const expanded = contents.classList.contains('expanded');
     for (const item of chapterRows.querySelectorAll('.rail-heading, .rail-toggle')) item.remove();
-    // Match the compact rail at the current size, even after resizing a loaded page.
-    const showCurrent = this.view.reader.clientHeight >= 320;
+    this.visible?.disconnect();
+    this.visible = null;
+    if (expanded) {
+      // Read only chapters near the viewport. An unknown outline is not
+      // evidence that a chapter has anything to expand.
+      this.visible = new IntersectionObserver((entries, observer) => {
+        for (const { target: row, isIntersecting } of entries) {
+          if (!isIntersecting || observer !== this.visible) continue;
+          observer.unobserve(row);
+          const order = Number(row.dataset.order);
+          this.read(order).then(nodes => {
+            if (nodes?.length && observer === this.visible && row.isConnected) {
+              this.renderChapter(row, nodes, true);
+              this.highlight();
+            }
+          });
+        }
+      }, { root: chapterRows, rootMargin: '100px' });
+    }
     for (const row of chapterRows.querySelectorAll(expanded ? '.chapter' : '.chapter.selected')) {
-      const order = Number(row.dataset.order);
-      const nodes = this.pages.get(order);
-      const ready = Array.isArray(nodes);
-      const shown = expanded ? this.expansion.get(order) ?? (order === selected && showCurrent) : order === selected;
-      const items = [];
-      if (expanded && !row.matches('.failed, .pending') && (!ready || nodes.length)) {
-        items.push(this.disclosure(row.textContent, shown, async () => {
-          if (shown) this.expansion.set(order, false);
-          else {
-            const result = await this.read(order);
-            if (!row.isConnected || !contents.classList.contains('expanded')) return;
-            if (!result) return this.view.show('Couldn’t load headings.', true);
-            if (result.length) this.expansion.set(order, true);
-          }
-          this.render();
-          row.focus({ preventScroll: true });
-        }));
-      }
-      if (shown && ready) items.push(...this.rows(order, nodes, expanded));
-      row.after(...items);
+      if (row.matches('.failed, .pending')) continue;
+      const nodes = this.pages.get(Number(row.dataset.order));
+      if (Array.isArray(nodes)) this.renderChapter(row, nodes, expanded);
+      else if (expanded) this.visible.observe(row);
     }
     this.highlight();
+  }
+
+  renderChapter(row, nodes, expanded) {
+    if (!nodes.length) return;
+    const order = Number(row.dataset.order);
+    const current = order === this.view.selected;
+    const shown = expanded ? this.expansion.get(order) ?? (current && this.view.reader.clientHeight >= 320) : current;
+    const items = [];
+    if (expanded) {
+      items.push(this.disclosure(row.textContent, shown, () => {
+        this.expansion.set(order, !shown);
+        this.render();
+        row.focus({ preventScroll: true });
+      }));
+    }
+    if (shown) items.push(...this.rows(order, nodes, expanded));
+    row.after(...items);
   }
 
   async preview(row) {

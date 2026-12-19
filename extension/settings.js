@@ -1,4 +1,5 @@
 import { configureMcp, mcpPane } from './mcp-settings.js';
+import { resetTour } from './tour.js';
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
 import { ICONS } from './icons.js';
@@ -527,6 +528,15 @@ function debuggingPane(signal) {
     h('p.meta', {}, 'Applies to automated discovery and background checks: sitemaps, followed links, and scheduled source checks.'),
     toggle('refusals', 'Honor Retry-After delays and stop after repeated refusals'),
     h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and fetching stops for any site that returns five consecutive 403 or 429 responses.'),
+    h('h3', {}, 'New user experience'),
+    h('p.meta', {}, 'Open the library and show first-use tips again. Books and preferences stay unchanged.'),
+    h('div.watch-row', h('button', {
+      type: 'button',
+      onclick: () => {
+        resetTour();
+        chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome') });
+      },
+    }, 'Reset new user experience')),
     pluginSimulation(signal), contentSimulation(signal));
 }
 

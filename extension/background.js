@@ -177,7 +177,8 @@ chrome.runtime.onStartup.addListener(() => {
   watch(() => watchSources());
   checkPluginsDaily();
 });
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome') });
   watch(() => watchSources());
   checkPluginsDaily();
   plugins(() => checkPlugins(true));
