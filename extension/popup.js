@@ -1,7 +1,10 @@
+import { followReadingTheme } from './reading-tools.js';
 import { DOWNLOADS_AT_A_TIME, downloadsAtATime, setDownloadsAtATime } from './loading.js';
 import { h, fill, count, info } from './dom.js';
 import { ICONS } from './icons.js';
 import { engine, onEngineChange } from './messages.js';
+
+followReadingTheme();
 
 let tab = null;
 let session = null;

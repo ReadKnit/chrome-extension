@@ -267,7 +267,7 @@ function startReader(book) {
   tour('reader', [
     {
       target: () => book.settingsButton, accept: clicked,
-      text: 'Opens the settings fot MCP, content and plugin updates',
+      text: 'Opens the settings for MCP, content and plugin updates.',
     },
     {
       target: () => book.toolsButton, accept: clicked,

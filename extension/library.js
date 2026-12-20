@@ -1,3 +1,4 @@
+import { followReadingTheme } from './reading-tools.js';
 import { enableTour, refreshTour, collectionTour, prepareReader } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates, updateLibraryNotices } from './settings-notices.js';
 import { h, fill, count, sheet } from './dom.js';
@@ -497,7 +498,9 @@ class LibraryPage {
       }
       if (collection && !failures.length) {
         try {
-          await removeCollection(collection);
+          const { books: live, errorMessage } = await engine('state');
+          if (errorMessage) throw new Error(errorMessage);
+          await removeCollection(collection, [], live.map(({ id }) => id));
         } catch (error) {
           failures.push(error.message);
         }
@@ -890,9 +893,16 @@ class LibraryPage {
     h('span.collection-count', {}, String(books.length)));
     const open = (x, y) => {
       clearTimeout(pending);
-      const remove = () => {
-        const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
-        return removeCollection(name, ids).catch((error) => this.say(error.message));
+      const remove = async () => {
+        try {
+          const { books: live, errorMessage } = await engine('state');
+          if (errorMessage) throw new Error(errorMessage);
+          const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
+          await removeCollection(name, ids, live.map(({ id }) => id));
+          this.say('');
+        } catch (error) {
+          this.say(error.message);
+        }
       };
       const items = [{ label: 'Rename', act: rename }];
       if (books.length) {
@@ -1058,6 +1068,7 @@ const asked = new URLSearchParams(location.search);
 const welcome = asked.has('welcome');
 if (welcome) enableTour();
 const page = new LibraryPage();
+followReadingTheme(() => page.screen?.tools);
 onEngineChange(() => page.reload());
 onPreferencesChange((preferences) => page.preferencesChanged(preferences));
 window.addEventListener('popstate', (event) => page.went(event.state));

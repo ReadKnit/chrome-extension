@@ -108,6 +108,24 @@ test('only full collections follow new members, including after a rename', async
   assert.deepEqual((await mcpAccess()).allowed, []);
 });
 
+test('removing an empty collection ignores orphaned preferences for deleted books', async (t) => {
+  const { removeCollection } = await import('../extension/preferences.js');
+  const stored = {
+    bookPreferences: { 1: { collection: 'Looks Empty' }, 2: { collection: 'Active' } },
+    collectionPreferences: { 'Looks Empty': { collapsed: true }, Active: {} },
+  };
+  globalThis.chrome = { storage: { local: {
+    get: async () => structuredClone(stored),
+    set: async (value) => Object.assign(stored, value),
+  } } };
+  t.after(() => { delete globalThis.chrome; });
+  await assert.rejects(() => removeCollection('Active', [], [2]), /still contains books/);
+  await removeCollection('Looks Empty', [], [2]);
+  assert.equal(Object.hasOwn(stored.collectionPreferences, 'Looks Empty'), false);
+  assert.equal(Object.hasOwn(stored.bookPreferences, '1'), false);
+  assert.deepEqual(stored.bookPreferences[2], { collection: 'Active' });
+});
+
 test('private hits do not consume the search limit or expose book contents', () => {
   const hits = [1, 2, 3, 4].map((document_id) => ({ document_id }));
   const library = {

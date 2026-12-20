@@ -1,9 +1,36 @@
 import { fileURLToPath } from 'node:url';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const out = 'extension/reader-assets';
 await mkdir(out, { recursive: true });
+// Clear retired assets when rebuilding an existing unpacked installation.
+for (const name of ['LindsayOldStyleNo2-1890-Regular.woff2', 'Lindsay-LICENSE.txt']) {
+  await rm(`${out}/${name}`, { force: true });
+}
+
+// Preserve Fontsource's relative URLs and unicode ranges for offline loading.
+await mkdir(`${out}/files`, { recursive: true });
+for (const [name, id, axes] of [
+  ['Inter', 'inter', 'standard'],
+  ['Literata', 'literata', 'standard'],
+  ['SourceCodePro', 'source-code-pro', 'wght'],
+]) {
+  const dir = `node_modules/@fontsource-variable/${id}`;
+  await copyFile(`${dir}/LICENSE`, `${out}/${name}-LICENSE.txt`);
+  for (const style of [axes, axes + '-italic']) {
+    await copyFile(`${dir}/${style}.css`, `${out}/${name}-${style}.css`);
+  }
+  for (const file of await readdir(`${dir}/files`)) {
+    if (file.includes(`-${axes}-`) && file.endsWith('.woff2')) {
+      await copyFile(`${dir}/files/${file}`, `${out}/files/${file}`);
+    }
+  }
+}
+// Fontsource's notice omits the upstream Adobe copyright and reserved name.
+// https://github.com/google/fonts/blob/main/ofl/sourcecodepro/OFL.txt
+await copyFile('fonts/SourceCodePro-OFL.txt', `${out}/SourceCodePro-OFL.txt`);
+
 for (const [source, name] of [
   ['@highlightjs/cdn-assets/es/highlight.min.js', 'highlight.min.js'],
   ['@highlightjs/cdn-assets/LICENSE', 'highlight-LICENSE.txt'],

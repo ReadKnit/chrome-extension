@@ -768,6 +768,7 @@ test('unreachable selected link appears as a failed chapter showing the HTTP err
   assert.match(await failed.getAttribute('title'), /^Failed to download: HTTP error with code 404 for .*ch01-01-installation\.html/);
   const warning = book.locator('.status-lines p.warning', { hasText: '1 page couldn\'t be read' });
   await warning.waitFor();
+  assert.equal(await book.locator('.status-lines p.warning').count(), 1);
   await openChapters(book);
   await failed.click();
   await book.frameLocator('iframe.preview').getByText('This page couldn\'t be read.').waitFor();
@@ -779,7 +780,7 @@ test('unreachable selected link appears as a failed chapter showing the HTTP err
   await warning.waitFor({ state: 'detached' });
   await book.reload();
   await failed.waitFor({ state: 'attached' });
-  assert.equal(await warning.count(), 0);
+  assert.equal(await book.locator('.status-lines p.warning').count(), 0);
   await book.close();
   await popup.close();
   await tab.close();
@@ -1115,7 +1116,7 @@ test('failed Refetch reports the HTTP error and leaves the existing book intact'
 
 async function checkReaderBackground(book) {
   const colors = await book.locator('iframe.preview').evaluate((frame) =>
-    [document.documentElement, frame.parentElement, frame, frame.contentDocument.documentElement]
+    [frame.parentElement, frame, frame.contentDocument.documentElement]
       .map((el) => getComputedStyle(el).backgroundColor));
   assert.equal(new Set(colors).size, 1, colors.join(', '));
   return colors[0];
@@ -1290,6 +1291,8 @@ test('toolbar popovers follow their buttons without implicit CSS anchors', async
 
 test('Reading Tools float below Aa, persist settings across reloads, and dismiss without moving the preview', async () => {
   const book = await openBookWithId(crawled);
+  await book.evaluate(() => localStorage.setItem('readingTools', JSON.stringify({ font: 'original', theme: 'paper' })));
+  await book.reload();
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   const toolsButton = book.getByRole('button', { name: 'Reading Tools' });
@@ -1307,7 +1310,28 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   assert.ok(toolsBox.width < 300);
   assert.deepEqual(await tools.locator('.tool-label').allTextContents(), ['Theme', 'Font', 'Width', 'Text zoom']);
   assert.deepEqual(await tools.locator('.tool-set').first().getByRole('button').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label'))),
-    ['Light', 'Paper', 'Sepia', 'Dusk', 'Dark', 'Match System']);
+    ['Light', 'Paper', 'Sepia', 'Sage', 'Dusk', 'Dark', 'Match System']);
+  assert.deepEqual(await tools.locator('.sample').allTextContents(), ['Inter', 'Serif', 'Literata']);
+  assert.equal(await tools.getByRole('button', { name: 'Serif', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await checkReaderBackground(book), 'rgb(250, 245, 233)');
+  for (const name of ['Inter', 'Literata']) {
+    await tools.getByRole('button', { name, exact: true }).click();
+    const loaded = await preview.locator('body').evaluate(async (body, family) => {
+      if (!getComputedStyle(body).fontFamily.startsWith(family)) return false;
+      for (const style of ['normal', 'italic', 'bold']) {
+        const faces = await document.fonts.load(style + ' 18px ' + family, 'Reading');
+        if (!faces.length || faces.some(face => face.status !== 'loaded')) return false;
+      }
+      return true;
+    }, `"${name} Variable"`);
+    assert.ok(loaded, name);
+    await screenshot(book, name);
+  }
+  for (const [name, page, scheme] of [['Sage', 'rgb(223, 236, 227)', 'light'], ['Dusk', 'rgb(38, 54, 78)', 'dark']]) {
+    await tools.getByRole('button', { name }).click();
+    assert.equal(await checkReaderBackground(book), page);
+    assert.equal(await preview.locator('html').evaluate(el => getComputedStyle(el).colorScheme), scheme);
+  }
   await tools.getByRole('button', { name: 'Sepia' }).click();
   await tools.getByRole('button', { name: 'Serif', exact: true }).click();
   await tools.getByRole('button', { name: 'Narrow column' }).click();
@@ -1331,7 +1355,7 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
     width: parseFloat(getComputedStyle(body).maxWidth) / parseFloat(getComputedStyle(body).fontSize),
     zoom: getComputedStyle(body.parentElement).zoom,
   }));
-  const shown = { page: 'rgb(244, 236, 216)', width: 40, zoom: '1.2' };
+  const shown = { page: 'rgb(237, 219, 188)', width: 40, zoom: '1.2' };
   const chosen = await read();
   assert.equal(await checkReaderBackground(book), shown.page);
   assert.match(chosen.font, /Georgia/);
@@ -1358,6 +1382,85 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   await toolsButton.click();
   await tools.waitFor({ state: 'hidden' });
   await book.evaluate(() => localStorage.removeItem('readingTools'));
+});
+
+test('retired font choices keep their serif or sans style on reopening', async t => {
+  const book = await openBookWithId(crawled);
+  t.after(() => book.evaluate(() => localStorage.removeItem('readingTools')));
+  for (const [old, current] of [['round', 'Inter'], ['sans', 'Inter'], ['mono', 'Inter'], ['lindsay', 'Literata']]) {
+    await book.evaluate(font => localStorage.setItem('readingTools', JSON.stringify({ font })), old);
+    await book.reload();
+    await book.frameLocator('iframe.preview').locator('h1.title_head').waitFor();
+    const selected = book.locator('.reading-tools [aria-pressed=true] .sample');
+    assert.equal(await selected.textContent(), current);
+    const face = await book.frameLocator('iframe.preview').locator('body').evaluate(el => getComputedStyle(el).fontFamily);
+    assert.ok(face.startsWith(`"${current} Variable"`), face);
+  }
+});
+
+test('library and settings stay close to the reading page in both browser color schemes', async t => {
+  const book = await openBookWithId(crawled);
+  const other = await context.newPage();
+  t.after(async () => {
+    await other.close();
+    await book.evaluate(() => localStorage.removeItem('readingTools'));
+    await book.close();
+  });
+  await other.goto(`chrome-extension://${id}/library.html?welcome`);
+  await other.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = other.locator('dialog.settings-sheet');
+  await settings.waitFor();
+  const background = locator => locator.evaluate(el => getComputedStyle(el).backgroundColor);
+  const tools = book.getByRole('group', { name: 'Reading tools' });
+  await revealTitleBar(book);
+  await book.getByRole('button', { name: 'Reading Tools' }).click();
+  const panelColor = () => book.locator('#sidebar').evaluate(el => {
+    const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+    ctx.fillStyle = getComputedStyle(el).backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  });
+  for (const [name, scheme, page, ink] of [
+    ['Light', 'light', [255, 255, 255], [35, 36, 40]],
+    ['Paper', 'light', [250, 245, 233], [48, 43, 36]],
+    ['Sepia', 'light', [237, 219, 188], [73, 51, 34]],
+    ['Dusk', 'dark', [38, 54, 78], [224, 231, 241]],
+    ['Dark', 'dark', [28, 28, 30], [229, 229, 234]],
+    ['Sage', 'light', [223, 236, 227], [35, 59, 51]],
+  ]) {
+    await tools.getByRole('button', { name, exact: true }).click();
+    await other.waitForFunction(key => document.documentElement.dataset.readingTheme === key, name.toLowerCase());
+    let lightPanel;
+    for (const colorScheme of ['light', 'dark']) {
+      await book.emulateMedia({ colorScheme });
+      await other.emulateMedia({ colorScheme });
+      assert.equal(await checkReaderBackground(book), `rgb(${page.join(', ')})`);
+      assert.equal(await book.locator('nav.contents').evaluate(el => getComputedStyle(el).color), `rgb(${ink.join(', ')})`);
+      assert.equal(await settings.evaluate(el => getComputedStyle(el).colorScheme), scheme);
+      const panel = await background(book.locator('#sidebar'));
+      assert.equal(await background(book.locator('.book-header')), panel);
+      assert.equal(await background(settings.locator('.settings-tabs')), panel);
+      assert.equal(await background(settings), await background(book.locator('html')));
+      const channels = await panelColor();
+      const limit = colorScheme === scheme ? 8 : 16;
+      assert.ok(channels.every((value, i) => Math.abs(value - page[i]) <= limit), `${name}: ${channels} vs ${page}`);
+      if (colorScheme === 'light') lightPanel = channels;
+      else assert.ok(channels.every((value, i) => value < lightPanel[i]));
+      await screenshot(other, `settings-${name}-${colorScheme}`);
+      await screenshot(book, `library-${name}-${colorScheme}`);
+    }
+  }
+  const popup = await context.newPage();
+  t.after(() => popup.close());
+  await popup.emulateMedia({ colorScheme: 'dark' });
+  await popup.goto(`chrome-extension://${id}/popup.html`);
+  await popup.locator('.popup-header').waitFor();
+  assert.equal(await background(popup.locator('html')), await background(settings));
+  await tools.getByRole('button', { name: 'Match System' }).click();
+  await other.waitForFunction(() => !document.documentElement.hasAttribute('data-reading-theme'));
+  assert.equal(await background(settings.locator('.settings-tabs')), 'rgb(34, 35, 40)');
+  await other.emulateMedia({ colorScheme: 'light' });
+  assert.equal(await background(settings.locator('.settings-tabs')), 'rgb(245, 245, 248)');
 });
 
 function fakeVoices() {
@@ -4146,6 +4249,19 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   const book = await opened;
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('blockquote').waitFor();
+  await revealTitleBar(book);
+  await book.getByRole('button', { name: 'Reading Tools' }).click();
+  const tools = book.getByRole('group', { name: 'Reading tools' });
+  for (const name of ['Inter', 'Literata', 'Serif']) {
+    await tools.getByRole('button', { name, exact: true }).click();
+    const fixed = await preview.locator('pre').first().evaluate(async pre => {
+      const loaded = await document.fonts.load('16px "Source Code Pro Variable"', 'Wi');
+      return loaded.length > 0 && [pre, pre.querySelector('code')].every(el =>
+        getComputedStyle(el).fontFamily.startsWith('"Source Code Pro Variable"'));
+    });
+    assert.ok(fixed, name);
+  }
+  await tools.getByRole('button', { name: 'Done' }).click();
   await book.setViewportSize({ width: 1280, height: 1100 });
   await screenshot(book, 'rich-chapter');
   await book.emulateMedia({ colorScheme: 'dark' });

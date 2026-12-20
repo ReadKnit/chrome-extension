@@ -1,3 +1,7 @@
+@import url("fonts.css");
+@import url("reader-assets/SourceCodePro-wght.css");
+@import url("reader-assets/SourceCodePro-wght-italic.css");
+
 :where(html) { background-color: Canvas; }
 :root {
   overscroll-behavior-y: contain;
@@ -6,18 +10,23 @@
   --rk-wash: color-mix(in srgb, currentColor 4%, transparent);
   --rk-muted: color-mix(in srgb, currentColor 74%, transparent);
 }
-body { overflow-wrap: anywhere; }
+body { font-family: Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
 h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
 .readknit-byline { font-family: system-ui, sans-serif; }
 p { text-wrap: pretty; }
 a { color: var(--rk-accent); text-underline-offset: 0.16em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 blockquote {
+  font-style: normal;
   border: 0;
   border-inline-start: 3px solid color-mix(in srgb, var(--rk-accent) 65%, transparent);
   color: color-mix(in srgb, currentColor 90%, transparent);
 }
 blockquote > :first-child { margin-top: 0; }
+pre, code, samp, tt, kbd {
+  font-family: "Source Code Pro Variable", ui-monospace, monospace;
+  font-variant-ligatures: none;
+}
 code, samp, tt, kbd { border-radius: 0.3em; background: var(--rk-wash); }
 .rk-code, .rk-table {
   border-radius: 0.6em;

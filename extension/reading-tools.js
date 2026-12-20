@@ -4,25 +4,31 @@ import { ICONS, toolButton } from './icons.js';
 const KEY = 'readingTools';
 
 const THEMES = {
-  light: { name: 'Light', scheme: 'light', swatch: '#ffffff', page: '#ffffff', text: '#1d1d1f' },
+  light: {
+    name: 'Light', scheme: 'light', page: '#ffffff', text: '#232428', link: '#394bb2', panel: '#f5f5f8', line: '#e1e1e8',
+  },
   paper: {
-    name: 'Paper', scheme: 'light', swatch: '#faf7f0', page: '#faf7f0', text: '#26221c', link: '#2f45b5', panel: '#f0ebdf', line: '#dfd8c8',
+    name: 'Paper', scheme: 'light', page: '#faf5e9', text: '#302b24', link: '#405398', panel: '#f0e9da', line: '#d9cfbc',
   },
   sepia: {
-    name: 'Sepia', scheme: 'light', swatch: '#efe6d0', page: '#f4ecd8', text: '#4b3a2a', link: '#8a4b0f', panel: '#eadfc6', line: '#cdbb98',
+    name: 'Sepia', scheme: 'light', page: '#eddbbc', text: '#493322', link: '#813d13', panel: '#e3cfae', line: '#c4a47c',
+  },
+  sage: {
+    name: 'Sage', scheme: 'light', page: '#dfece3', text: '#233b33', link: '#126257', panel: '#cfdfd5', line: '#a7c4b4',
   },
   dusk: {
-    name: 'Dusk', scheme: 'dark', swatch: '#2c2e35', page: '#2c2e35', text: '#dddee4', link: '#aab4ff', panel: '#363841', line: '#454752',
+    name: 'Dusk', scheme: 'dark', page: '#26364e', text: '#e0e7f1', link: '#9edaff', panel: '#30435e', line: '#506784',
   },
-  dark: { name: 'Dark', scheme: 'dark', swatch: '#1c1c1e', page: '#1c1c1e', text: '#e5e5ea' },
+  dark: {
+    name: 'Dark', scheme: 'dark', page: '#1c1c1e', text: '#e5e5ea', link: '#b1bcff', panel: '#2b2b2e', line: '#515156',
+  },
   system: { name: 'Match System', scheme: 'light dark', swatch: 'linear-gradient(90deg, #ffffff 50%, #1c1c1e 50%)' },
 };
 
 const FONTS = {
-  original: { name: 'Book default', family: null, sample: 'Book' },
-  sans: { name: 'Sans-serif', sample: 'Sans', family: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif' },
-  serif: { name: 'Serif', family: '"Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif' },
-  mono: { name: 'Monospace', sample: 'Mono', family: 'ui-monospace, Menlo, Consolas, monospace' },
+  inter: { name: 'Inter', family: '"Inter Variable", system-ui, sans-serif' },
+  serif: { name: 'Serif', family: 'Georgia, "Times New Roman", serif' },
+  literata: { name: 'Literata', family: '"Literata Variable", Georgia, serif' },
 };
 
 const WIDTHS = {
@@ -32,23 +38,66 @@ const WIDTHS = {
 
 const SIZES = { least: 0.6, most: 2.5, step: 0.1 };
 
-const DEFAULTS = { theme: 'system', font: 'original', width: 'narrow', size: 1 };
+const DEFAULTS = { theme: 'system', font: 'serif', width: 'narrow', size: 1 };
+
+function readSettings() {
+  const stored = localStorage.getItem(KEY);
+  let settings;
+  try {
+    settings = { ...DEFAULTS, ...JSON.parse(stored ?? '{}') };
+  } catch {
+    // A damaged preference must not prevent opening the library or popup.
+    return { ...DEFAULTS };
+  }
+  if (['round', 'sans', 'mono'].includes(settings.font)) settings.font = 'inter';
+  if (settings.font === 'lindsay') settings.font = 'literata';
+  if (!Object.hasOwn(FONTS, settings.font)) settings.font = DEFAULTS.font;
+  if (!Object.hasOwn(THEMES, settings.theme)) settings.theme = DEFAULTS.theme;
+  const zoom = localStorage.getItem('previewZoom');
+  if (zoom && !stored) settings.size = Number(zoom);
+  return settings;
+}
+
+function applyTheme({ theme }) {
+  const root = document.documentElement;
+  const { scheme, page, text, link } = THEMES[theme];
+  root.style.colorScheme = scheme;
+  if (page) root.dataset.readingTheme = theme;
+  else delete root.dataset.readingTheme;
+  root.style.setProperty('--page', page ?? '');
+  root.style.setProperty('--ink', text ?? '');
+  root.style.setProperty('--page-link', link ?? '');
+}
+
+// The library can show settings or the welcome screen without an open book.
+export function followReadingTheme(currentTools) {
+  applyTheme(readSettings());
+  window.addEventListener('storage', event => {
+    if (event.key !== KEY && event.key !== null) return;
+    const settings = readSettings();
+    applyTheme(settings);
+    const tools = currentTools?.();
+    tools?.update(settings);
+  });
+}
 
 export class ReadingTools {
   constructor(changed) {
     this.changed = changed;
-    this.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
-    const zoom = localStorage.getItem('previewZoom');
-    if (zoom && !localStorage.getItem(KEY)) {
-      this.settings.size = Number(zoom);
-    }
+    this.settings = readSettings();
     this.element = h('div.reading-tools', { id: 'reading-tools', role: 'group', 'aria-label': 'Reading tools', popover: 'auto' });
     this.refresh();
   }
 
   set(name, value) {
-    this.settings[name] = value;
-    localStorage.setItem(KEY, JSON.stringify(this.settings));
+    const settings = { ...this.settings, [name]: value };
+    localStorage.setItem(KEY, JSON.stringify(settings));
+    if (name === 'theme') applyTheme(settings);
+    this.update(settings);
+  }
+
+  update(settings) {
+    this.settings = settings;
     const buttons = () => Array.from(this.element.querySelectorAll('button'));
     const focused = buttons().indexOf(document.activeElement);
     this.refresh();
@@ -57,7 +106,7 @@ export class ReadingTools {
   }
 
   get theme() {
-    return THEMES[this.settings.theme] ?? THEMES.system;
+    return THEMES[this.settings.theme];
   }
 
   get colorScheme() {
@@ -66,7 +115,7 @@ export class ReadingTools {
 
   get css() {
     const theme = this.theme;
-    const font = FONTS[this.settings.font] ?? FONTS.original;
+    const font = FONTS[this.settings.font];
     const rules = [`html { color-scheme: ${this.colorScheme}; zoom: ${this.settings.size}; }`];
     if (theme.page) {
       rules.push(`html { background: ${theme.page}; color: ${theme.text}; }`);
@@ -78,9 +127,8 @@ export class ReadingTools {
         `hr, blockquote, pre, kbd, th, td { border-color: ${theme.line}; }`,
         `.source_host, .credits { color: ${theme.text}; opacity: 0.7; }`);
     }
-    if (font.family) {
-      rules.push(`body { font-family: ${font.family}; }`);
-    }
+    // The base stylesheet already supplies Serif. Leave custom body fonts intact.
+    if (font !== FONTS.serif) rules.push(`body { font-family: ${font.family}; }`);
     rules.push(WIDTHS[this.settings.width]?.css ?? '');
     return rules.join('\n');
   }
@@ -101,8 +149,8 @@ export class ReadingTools {
     fill(this.element,
       h('div.reading-heading', 'Reading tools',
         h('button', { type: 'button', onclick: () => this.element.hidePopover() }, 'Done')),
-      choices('theme', 'Theme', THEMES, ({ swatch }) => h('span.swatch', { style: { background: swatch } })),
-      choices('font', 'Font', FONTS, ({ family, sample, name }) => h('span.sample', { style: { fontFamily: family ?? 'inherit' } }, sample ?? name)),
+      choices('theme', 'Theme', THEMES, ({ page, swatch }) => h('span.swatch', { style: { background: page ?? swatch } })),
+      choices('font', 'Font', FONTS, ({ family, name }) => h('span.sample', { style: { fontFamily: family } }, name)),
       choices('width', 'Width', WIDTHS, ({ sample, name }) => sample ?? name),
       setting('Text zoom',
         toolButton({ name: 'Zoom out', icon: ICONS.zoomOut, disabled: size <= SIZES.least, onclick: () => sized(-SIZES.step) }),

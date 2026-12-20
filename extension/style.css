@@ -1,53 +1,57 @@
+@import url("fonts.css");
+
 :root {
   color-scheme: light dark;
-  --text: #1b1c22;
-  --secondary: #5e5f6b;
-  --background: #ffffff;
-  --panel: #f5f5f8;
-  --raised: #ffffff;
-  --line: #e1e1e8;
-  --line-strong: #c9c9d3;
-  --accent: #3447d4;
-  --accent-solid: #3447d4;
+  --text: light-dark(#1b1c22, #f1f1f5);
+  --secondary: light-dark(#5e5f6b, #a9aab6);
+  --background: Canvas;
+  --panel: light-dark(#f5f5f8, #222328);
+  --raised: light-dark(#ffffff, #2a2b32);
+  --line: light-dark(#e1e1e8, #383942);
+  --line-strong: light-dark(#c9c9d3, #50515d);
+  --accent: light-dark(#3447d4, #a3aeff);
+  --accent-solid: light-dark(#3447d4, #5263e8);
   --accent-text: #ffffff;
-  --selected: #e9ecfd;
-  --on-selected: #3447d4;
-  --track: #dcdce4;
-  --switch-off: #8e8f9c;
-  --ok: #1a7f37;
-  --warning: #9a5200;
-  --error: #c4251c;
-  --hover: rgb(0 0 0 / 0.05);
-  --shadow: 0 18px 44px rgb(24 26 48 / 0.18);
-  --serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif;
+  --selected: light-dark(#e9ecfd, #3a4080);
+  --on-selected: light-dark(#3447d4, #d0d5ff);
+  --track: light-dark(#dcdce4, #3c3d47);
+  --switch-off: light-dark(#8e8f9c, #6a6b78);
+  --ok: light-dark(#1a7f37, #5bcb7b);
+  --warning: light-dark(#9a5200, #e8a05a);
+  --error: light-dark(#c4251c, #ff8479);
+  --hover: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.07));
+  --shadow: 0 18px 44px light-dark(rgb(24 26 48 / 0.18), rgb(0 0 0 / 0.55));
+  --serif: Georgia, "Times New Roman", serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color: var(--text);
-  background: var(--reader-background, var(--background));
+  background: var(--background);
   accent-color: var(--accent-solid);
 }
 
+/* Keep the surfaces next to the text close to the paper. The browser
+   preference gently lightens or darkens the surround, even for a fixed theme. */
+:root[data-reading-theme] {
+  --browser-surface: #fafafa;
+  --background: color-mix(in srgb, var(--page) 96%, var(--browser-surface));
+  --panel: color-mix(in srgb, var(--background) 97%, var(--ink));
+  --raised: color-mix(in srgb, var(--background) 96%, white);
+  --text: color-mix(in srgb, var(--ink) 92%, var(--page));
+  --secondary: color-mix(in srgb, var(--ink) 80%, var(--page));
+  --accent: var(--page-link);
+  --line: color-mix(in srgb, var(--ink) 10%, transparent);
+  --line-strong: color-mix(in srgb, var(--ink) 19%, transparent);
+  --shadow: 0 8px 24px light-dark(rgb(24 26 48 / 0.11), rgb(0 0 0 / 0.26));
+  --track: var(--line);
+  --switch-off: color-mix(in srgb, var(--text) 52%, var(--background));
+  --selected: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  --on-selected: color-mix(in srgb, var(--accent) 65%, var(--text));
+  --accent-solid: var(--accent);
+  --accent-text: light-dark(white, var(--background));
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
-    --text: #f1f1f5;
-    --secondary: #a9aab6;
-    --background: #1b1c20;
-    --panel: #222328;
-    --raised: #2a2b32;
-    --line: #383942;
-    --line-strong: #50515d;
-    --accent: #a3aeff;
-    --accent-solid: #5263e8;
-    --selected: #3a4080;
-    --on-selected: #d0d5ff;
-    --track: #3c3d47;
-    --switch-off: #6a6b78;
-    --ok: #5bcb7b;
-    --warning: #e8a05a;
-    --error: #ff8479;
-    --hover: rgb(255 255 255 / 0.07);
-    --shadow: 0 18px 44px rgb(0 0 0 / 0.55);
-  }
+  :root[data-reading-theme] { --browser-surface: #202124; }
 }
 
 * { box-sizing: border-box; }
@@ -110,7 +114,7 @@ label.toggle { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 input.switch { appearance: none; position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--switch-off); cursor: pointer; transition: background 0.15s ease; }
 input.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; transition: translate 0.15s ease; }
 input.switch:checked { background: var(--accent-solid); }
-input.switch:checked::before { translate: 14px 0; }
+input.switch:checked::before { translate: 14px 0; background: var(--accent-text); }
 input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input.switch:disabled { opacity: 0.45; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
@@ -234,7 +238,7 @@ button.foot-button:hover:not(:disabled) { background: var(--hover); color: var(-
   .book-header.auto-hide.scroll-hide { transition-delay: 0s; }
   .book-header.auto-hide:is(.reveal, .scroll-reveal, :has(:focus-visible, .rename-field, :popover-open)) {
     translate: 0; transition: translate var(--show-time, 220ms) cubic-bezier(.2, .8, .2, 1);
-    box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.04);
   }
   .book-header.auto-hide:has(:focus-visible, .rename-field, :popover-open) { transition: none; }
   @media (prefers-reduced-motion: reduce) {
@@ -273,7 +277,7 @@ button.dismiss:hover:not(:disabled) { background: var(--hover); color: var(--tex
 button.dismiss svg { width: 12px; height: 12px; }
 
 .book-body { flex: 1; display: flex; min-height: 0; position: relative; }
-.reader-stage { background: var(--reader-background); container-type: size; position: relative; display: flex; flex: 1; min-height: 0; }
+.reader-stage { background: var(--page, Canvas); container-type: size; position: relative; display: flex; flex: 1; min-height: 0; }
 .reader-stage:has(.contents:not([hidden])) { padding-left: 36px; }
 nav.contents {
   /* Balance the list button above the marks so the stack itself is centered. */
@@ -288,6 +292,7 @@ nav.contents {
   --density: .4; /* 12px between marks */
   --unfold: cubic-bezier(.2, .78, .22, 1);
 }
+nav.contents:not(.expanded) { color: var(--ink, var(--text)); }
 nav.contents[hidden] { display: none; }
 nav.contents::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 12px;
@@ -304,7 +309,7 @@ button.chapters-button, button.chapter-arrow {
 }
 button.chapter-arrow { padding: 0; justify-content: center; }
 button.chapter-arrow svg { rotate: 90deg; }
-button.chapter-arrow:hover:not(:disabled) { color: var(--accent); }
+button.chapter-arrow:hover:not(:disabled) { color: var(--page-link, var(--accent)); }
 button.chapter-arrow:active:not(:disabled) { opacity: .65; transition: none; }
 .contents.expanded .chapter-arrow { display: none; }
 button.chapters-button { padding-left: 7px; font-size: 12px; font-weight: 600; }
@@ -479,7 +484,7 @@ button.tool[aria-pressed="true"] .swatch { box-shadow: 0 0 0 2px var(--selected)
 button.tool.size-value { min-width: 50px; padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 iframe.preview { flex: 1; min-width: 0; border: none; background: inherit; }
 .read-track { position: absolute; bottom: 0; left: 0; right: 0; height: 2px; pointer-events: none; }
-.read-fill { width: 0; height: 100%; background: var(--accent-solid); opacity: 0.7; }
+.read-fill { width: 0; height: 100%; background: var(--page-link, var(--accent-solid)); opacity: 0.7; }
 .context-menu { position: fixed; z-index: 30; min-width: 190px; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: var(--shadow); }
 .context-menu[hidden] { display: none; }
 .context-menu button { justify-content: flex-start; min-height: 28px; border: none; background: none; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 400; }
@@ -851,8 +856,8 @@ ul.plugin-approvals select, ul.plugin-approvals input { width: 100%; }
 .tour-space { flex: none; max-width: 232px; margin-left: auto; pointer-events: none; }
 .tour, .tour-toast {
   position: fixed; inset: auto; margin: 0; overflow: visible; pointer-events: auto;
-  padding: 9px 10px 5px; border: 1px solid light-dark(#bdc2d3,#75798e); border-radius: 9px;
-  background: light-dark(#fff,#343642); color: var(--text);
+  padding: 9px 10px 5px; border: 1px solid var(--line-strong); border-radius: 9px;
+  background: var(--raised); color: var(--text);
   box-shadow: 0 8px 22px -3px #0005, 0 2px 5px #0002;
   font: 12.5px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }

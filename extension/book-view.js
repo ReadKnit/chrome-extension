@@ -122,7 +122,6 @@ export class BookView {
   close() {
     closeTour('reader');
     this.headings.reset();
-    document.documentElement.style.removeProperty('--reader-background');
     this.releaseImages();
     this.speech.stop();
     this.listening.abort();
@@ -366,8 +365,6 @@ export class BookView {
   }
 
   applyReading() {
-    document.documentElement.style.setProperty('--reader-background', this.tools.theme.page ?? 'Canvas');
-    this.contents.style.color = this.tools.theme.text ?? 'var(--text)';
     this.preview.style.colorScheme = this.tools.colorScheme;
     const style = this.preview.contentDocument?.getElementById('readknit-reading');
     if (style) {
@@ -758,6 +755,7 @@ export class BookView {
     if (this.message) {
       lines.push(statusLine(this.messageIsError ? 'error' : 'ok', [this.message], { dismiss: () => this.show('') }));
     }
+    const missing = missingText(summary.missing);
     if (refetch) {
       const fetch = refetch.fetch;
       const outcome = (kind, text) => {
@@ -769,17 +767,16 @@ export class BookView {
         lines.push(outcome('meta', refetch.first ? 'Canceled — downloaded chapters were kept; remaining pages are marked missing.' : 'Canceled — the book was left unchanged.'));
       } else if (state === 'failed') {
         lines.push(outcome('error', `Couldn't ${refetch.first ? 'fetch' : 'refetch'} book: ${fetch.reason}`));
-      } else if (state === 'done' && !refetch.first && !(refetch.onlyMissing && missingText(summary.missing))) {
+      } else if (state === 'done' && !refetch.first && !(refetch.onlyMissing && missing)) {
         lines.push(outcome('ok', refetch.onlyMissing ? 'Downloaded missing items.' : 'Refetched from source.'));
       }
       const dismissFailures = this.dismissable(`${fetch.id}:failures:${fetch.failures.length}`);
-      if (fetch.failures.length && dismissFailures) {
+      if (refetch.isWorking && fetch.failures.length && dismissFailures) {
         lines.push(statusLine('warning', [`${count(fetch.failures.length, 'item')} couldn't be downloaded`], {
           title: fetch.failures.slice(0, 20).join('\n'), dismiss: dismissFailures,
         }));
       }
     }
-    const missing = missingText(summary.missing);
     const dismissMissing = this.dismissable(`missing:${missing}`);
     if (missing && !refetch?.isWorking && dismissMissing && !this.preferences().books[this.id]?.hideMissing) {
       lines.push(statusLine('warning', [
