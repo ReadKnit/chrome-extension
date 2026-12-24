@@ -1,6 +1,6 @@
 import { VERSION, later, requiresNewerExtension } from './plugin-version.js';
 
-export const REPOSITORY = {
+const REPOSITORY = {
   head: 'https://api.github.com/repos/ReadKnit/js-plugins/commits/main',
   trees: 'https://api.github.com/repos/ReadKnit/js-plugins/git/trees',
   files: 'https://raw.githubusercontent.com/ReadKnit/js-plugins',
@@ -44,20 +44,20 @@ async function updateFolder(create = false) {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(UPDATE, { create });
 }
 
-async function textIn(folder, path) {
+async function fileIn(folder, path, create = false) {
   const names = path.split('/');
-  for (const name of names.slice(0, -1)) {
-    folder = await folder.getDirectoryHandle(name);
-  }
-  return (await (await folder.getFileHandle(names.at(-1))).getFile()).text();
+  const file = names.pop();
+  for (const name of names) folder = await folder.getDirectoryHandle(name, { create });
+  return folder.getFileHandle(file, { create });
+}
+
+async function textIn(folder, path) {
+  const file = await fileIn(folder, path);
+  return (await file.getFile()).text();
 }
 
 async function writeIn(folder, path, text) {
-  const names = path.split('/');
-  for (const name of names.slice(0, -1)) {
-    folder = await folder.getDirectoryHandle(name, { create: true });
-  }
-  const writable = await (await folder.getFileHandle(names.at(-1), { create: true })).createWritable();
+  const writable = await (await fileIn(folder, path, true)).createWritable();
   await writable.write(text);
   await writable.close();
 }
@@ -108,17 +108,21 @@ export async function providedPlugins() {
   return read.provided;
 }
 
-async function textAt(address, headers = {}) {
+export async function fetchAsset(address, options) {
   let response;
   try {
-    response = await fetch(address, { credentials: 'omit', cache: 'no-store', headers });
+    response = await fetch(address, { credentials: 'omit', ...options });
   } catch {
     throw new Error(`Couldn't reach ${address}`);
   }
   if (!response.ok) {
     throw new Error(`${address} returned HTTP ${response.status}`);
   }
-  return response.text();
+  return response;
+}
+
+async function textAt(address, headers = {}) {
+  return (await fetchAsset(address, { cache: 'no-store', headers })).text();
 }
 
 // Compare Git blob IDs so daily checks never download executable code.

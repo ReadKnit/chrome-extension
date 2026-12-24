@@ -12,6 +12,7 @@
     "test:released-cli": "READKNIT_TEST_RELEASE_CLI=1 node --test --test-name-pattern='^installed CLI' tests/extension.test.mjs",
     "test:upgrade": "node --test tests/upgrade.mjs",
     "package": "bash scripts/package.sh",
+    "package:release": "bash scripts/fetch_engine.sh --public && npm run package -- --release && npm run verify -- --release",
     "verify": "bash scripts/package.sh --verify",
     "side-by-side": "bash scripts/side_by_side.sh"
   },

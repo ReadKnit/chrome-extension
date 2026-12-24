@@ -24,7 +24,7 @@ async function withinDeadline(work, description) {
 
 async function request(message) {
   const { to, command } = message;
-  const snapshot = to === 'engine' && (command === 'state' || command === 'session');
+  const snapshot = to === 'engine' && (command === 'state' || command === 'session' || command === 'fetches');
   if (to === 'engine' && !snapshot) {
     await withinDeadline(startEngine(), 'library engine during startup');
   }
@@ -53,28 +53,21 @@ export function engine(command, details) {
 }
 
 export function onEngineChange(refresh) {
-  let refreshing = null;
-  let again = false;
-  const run = async () => {
+  let refreshing, pending;
+  async function run(message) {
     try {
-      await refresh();
+      await refresh(message);
     } finally {
-      refreshing = null;
-      if (again) {
-        again = false;
-        refreshing = run();
-      }
+      const next = pending;
+      pending = null;
+      refreshing = next && run(next);
     }
-  };
+  }
   chrome.runtime.onMessage.addListener((message) => {
-    if (message.type !== 'changed') {
-      return;
-    }
-    if (refreshing) {
-      again = true;
-    } else {
-      refreshing = run();
-    }
+    if (message.type !== 'changed') return;
+    if (!refreshing) refreshing = run(message);
+    // A queued library reload also picks up the latest progress.
+    else if (!pending || pending.refetches) pending = message;
   });
   return () => refreshing;
 }

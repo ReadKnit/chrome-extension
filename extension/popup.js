@@ -16,7 +16,7 @@ function failed(error) {
 async function ask(command, details = {}) {
   try {
     await engine(command, { tabId: tab.id, ...details });
-    await refresh();
+    if (!['fetchPages', 'cancelFetch', 'dismissFetch'].includes(command)) await refresh();
   } catch (error) {
     failed(error);
   }
@@ -122,8 +122,6 @@ const links = h('textarea.links', {
 });
 let addingAt = '';
 let ownScrollSignature = null;
-let ownScrollFrame = null;
-let ownScrollTarget = null;
 
 const addingRow = (depth) => h('div.adding', { style: { marginLeft: `${depth * 16}px` } },
   links,
@@ -166,15 +164,13 @@ function outline() {
           event.preventDefault();
           dropMarks(row);
           if (dragged !== null && dragged !== entry.id) {
-            engine('move', { tabId: tab.id, id: dragged, beside: entry.id, below: isBelow(event, row) }).catch(failed);
+            ask('move', { id: dragged, beside: entry.id, below: isBelow(event, row) });
           }
         },
         ondragend: () => {
           dragged = null;
           row.classList.remove('dragged');
-          if (drawAfterDrag) {
-            refresh().catch(failed);
-          }
+          if (drawAfterDrag) render();
         },
         onkeydown: (event) => {
           if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
@@ -206,16 +202,14 @@ function outline() {
 }
 
 function render() {
-  if (!session) {
-    return;
-  }
   if (dragged !== null) {
     drawAfterDrag = true;
     return;
   }
   drawAfterDrag = false;
   if (!session.page) {
-    fill(view, sleeping, fetches());
+    fill(view, sleeping);
+    showFetches(session.fetches);
     return;
   }
   const { adding } = session;
@@ -237,7 +231,7 @@ function render() {
       h('span.spacer'),
       session.listedCount > 1 ? [
         h('button.small', { onclick: () => ask('checkAll') }, 'Select All'),
-        h('button.small', { onclick: () => ask('uncheckAll') }, 'Deselect All'),
+        h('button.small', { onclick: () => ask('checkAll', { checked: false }) }, 'Deselect All'),
       ] : null),
     h('div.outline-panel', outlineBox),
 
@@ -262,82 +256,74 @@ function render() {
             }
           },
         })),
-      info(`Maximum pages and images downloaded at the same time (${DOWNLOADS_AT_A_TIME.least}–${DOWNLOADS_AT_A_TIME.most}). Higher values are faster; lower values are gentler on rate-limited sites. Saved for future books.`)),
-
-    fetches());
+      info(`Maximum pages and images downloaded at the same time (${DOWNLOADS_AT_A_TIME.least}–${DOWNLOADS_AT_A_TIME.most}). Higher values are faster; lower values are gentler on rate-limited sites. Saved for future books.`)));
+  showFetches(session.fetches);
   outlineBox.scrollTop = scrolled;
-  const stopOwnScroll = () => { ownScrollTarget = null; };
-  outlineBox.addEventListener('wheel', stopOwnScroll, { passive: true, once: true });
-  outlineBox.addEventListener('pointerdown', stopOwnScroll, { passive: true, once: true });
-  outlineBox.addEventListener('touchstart', stopOwnScroll, { passive: true, once: true });
-  outlineBox.addEventListener('scrollend', () => {
-    if (ownScrollTarget !== null && Math.abs(outlineBox.scrollTop - ownScrollTarget) <= 2) {
-      ownScrollTarget = null;
-    }
-  });
-  const ownRow = outlineBox.querySelector('.entry-row.current-page');
-  const ownIndex = ownRow ? [...outlineBox.querySelectorAll('.entry-row')].indexOf(ownRow) : -1;
-  const signature = ownRow ? `${session.page.url}|${ownIndex}` : null;
-  if (ownRow && (signature !== ownScrollSignature || ownScrollTarget !== null)) {
-    ownScrollSignature = signature;
-    cancelAnimationFrame(ownScrollFrame);
-    const maxScroll = Math.max(0, outlineBox.scrollHeight - outlineBox.clientHeight);
-    if (maxScroll > 0) {
-      const boxRect = outlineBox.getBoundingClientRect();
-      const rowRect = ownRow.getBoundingClientRect();
-      const top = rowRect.top - boxRect.top + outlineBox.scrollTop;
-      const bottom = top + rowRect.height;
-      const visibleTop = outlineBox.scrollTop + 6;
-      const visibleBottom = outlineBox.scrollTop + outlineBox.clientHeight - 6;
-      const target = ownScrollTarget !== null
-        ? Math.max(0, Math.min(ownScrollTarget, maxScroll))
-        : (top < visibleTop || bottom > visibleBottom)
-          ? Math.max(0, Math.min(top - (outlineBox.clientHeight - rowRect.height) / 2, maxScroll))
-          : null;
-      if (target !== null && Math.abs(outlineBox.scrollTop - target) > 2) {
-        ownScrollTarget = target;
-        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        ownScrollFrame = requestAnimationFrame(() => {
-          outlineBox.scrollTo({ top: target, behavior: reduced ? 'instant' : 'smooth' });
-          if (reduced) ownScrollTarget = null;
-        });
-      } else {
-        ownScrollTarget = null;
+  const ownRow = outlineBox.querySelector('.current-page');
+  const signature = ownRow && `${session.page.url}|${[...outlineBox.children].indexOf(ownRow)}`;
+  if (ownRow && signature !== ownScrollSignature) {
+    const box = outlineBox.getBoundingClientRect();
+    const row = ownRow.getBoundingClientRect();
+    const settled = () => { ownScrollSignature = signature; };
+    if (row.top < box.top || row.bottom > box.bottom) {
+      // A second discovery pass may interrupt the first scroll. Retry until
+      // it settles, unless the user takes over.
+      for (const event of ['scrollend', 'pointerdown', 'wheel', 'touchstart']) {
+        outlineBox.addEventListener(event, settled, { passive: true, once: true });
       }
-    } else {
-      ownScrollTarget = null;
-    }
+      outlineBox.scrollBy({
+        top: row.top - box.top + (row.height - box.height) / 2,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    } else settled();
   }
   if (adding && (at !== addingAt || typing)) {
     links.focus();
     links.scrollIntoView({ block: 'nearest' });
   }
   addingAt = at;
-  if (showFetch && session.fetches[0]) {
-    view.querySelector('.fetch-item').scrollIntoView({ block: 'nearest' });
-    showFetch = session.fetches[0].state === 'fetching' && session.fetches[0].bookId === null;
+}
+
+function showFetches(fetches) {
+  session.fetches = fetches;
+  view.querySelector('.fetches')?.remove();
+  if (!fetches.length) return;
+  const section = h('section.fetches', h('h2', {}, 'Fetches'), fetches.map(fetchItem));
+  view.append(section);
+  if (showFetch) {
+    section.querySelector('.fetch-item').scrollIntoView({ block: 'nearest' });
+    showFetch = fetches[0].state === 'fetching' && fetches[0].bookId === null;
   }
 }
 
-const fetches = () => (session.fetches.length ? h('section.fetches', h('h2', {}, 'Fetches'), session.fetches.map(fetchItem)) : null);
+async function updateFetches({ refetches }) {
+  if (!session) return;
+  const active = session.fetches.filter((fetch) => fetch.state === 'fetching');
+  if (!refetches || active.some((fetch) => fetch.bookId === null)) {
+    showFetches(await engine('fetches'));
+  } else if (active.length) {
+    showFetches(session.fetches.map((fetch) => refetches[fetch.bookId]?.first ? refetches[fetch.bookId].fetch : fetch));
+  }
+}
 
 function fetchItem(fetch) {
   const busy = fetch.state === 'fetching';
+  const open = () => h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book');
   return h('div.fetch-item', { 'data-fetch': fetch.id },
     h('div.fetch-head',
       h('strong.fetch-title', { title: fetch.title }, fetch.title),
       busy ? null : h('button.small.link', { onclick: () => ask('dismissFetch', { id: fetch.id }), title: 'Remove from this list', 'aria-label': `Remove ${fetch.title} from this list` }, '×')),
-    fetch.state === 'fetching' ? [h('progress', { value: fetch.fraction, max: 1 }), h('p.meta', {}, fetch.progressText)] : null,
-    fetch.state === 'fetching' && fetch.bookId !== null
-      ? h('p.meta', {}, 'You can start reading stored chapters while the rest download. ', h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
+    busy ? [h('progress', { value: fetch.fraction, max: 1 }), h('p.meta', {}, fetch.progressText)] : null,
+    busy && fetch.bookId !== null
+      ? h('p.meta', {}, 'You can start reading stored chapters while the rest download. ', open())
       : null,
     busy ? h('button.small', {
       onclick: () => ask('cancelFetch', { id: fetch.id }), disabled: fetch.cancelling, title: fetch.bookId === null ? 'Cancel fetch without creating a book' : 'Cancel fetch and keep chapters already downloaded',
     }, 'Cancel') : null,
-    fetch.state === 'done' ? h('p.ok', {}, 'Saved to library. ', h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book')) : null,
+    fetch.state === 'done' ? h('p.ok', {}, 'Saved to library. ', open()) : null,
     fetch.state === 'cancelled' && fetch.bookId === null ? h('p.meta', {}, 'Canceled — no book was created.') : null,
     fetch.state === 'cancelled' && fetch.bookId !== null
-      ? h('p.meta', {}, 'Canceled — downloaded chapters were kept; remaining pages are marked missing. ', h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book'))
+      ? h('p.meta', {}, 'Canceled — downloaded chapters were kept; remaining pages are marked missing. ', open())
       : null,
     fetch.state === 'failed' ? h('p.error', {}, fetch.reason) : null,
     fetch.failures.length ? h('p.warning', { title: fetch.failures.slice(0, 20).join('\n') }, `${count(fetch.failures.length, 'item')} couldn't be downloaded`) : null);
@@ -345,7 +331,6 @@ function fetchItem(fetch) {
 
 async function lookAgain() {
   ownScrollSignature = null;
-  ownScrollTarget = null;
   const page = await pageInTab();
   if (page) {
     await ask('lookAgain', { page });
@@ -364,7 +349,10 @@ async function start() {
         h('span.tool-icon', { innerHTML: ICONS.library }), 'Library')),
     view);
   fill(view, h('p.working', {}, h('span.spinner'), 'Reading page…'));
-  onEngineChange(() => refresh().catch(failed));
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message.type === 'discovered' && message.tabId === tab.id) refresh().catch(failed);
+  });
+  onEngineChange((message) => updateFetches(message).catch(failed));
   const page = await pageInTab();
   if (page) await ask('open', { page });
   else await ask('closeSession');

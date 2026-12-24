@@ -9,7 +9,9 @@ let sample;
 
 function sessionOf(tabId) {
   if (!sessions.has(tabId)) {
-    sessions.set(tabId, new NewBook(store));
+    sessions.set(tabId, new NewBook(store, () => {
+      chrome.runtime.sendMessage({ type: 'discovered', tabId }).catch(() => {});
+    }));
   }
   return sessions.get(tabId);
 }
@@ -30,13 +32,13 @@ const commands = {
   },
   deleteAll: ({ everything }) => store.deleteAll({ everything }),
 
+  fetches: () => store.fetchList(),
   session: ({ tabId }) => ({ ...sessionOf(tabId).snapshot(), fetches: store.fetchList() }),
   closeSession: ({ tabId }) => { sessions.delete(tabId); },
   open: ({ tabId, page }) => sessionOf(tabId).open(page),
   lookAgain: ({ tabId, page }) => { sessionOf(tabId).lookAgain(page); },
   setChecked: ({ tabId, id, checked }) => sessionOf(tabId).setChecked(id, checked),
-  checkAll: ({ tabId }) => sessionOf(tabId).checkAll(),
-  uncheckAll: ({ tabId }) => sessionOf(tabId).uncheckAll(),
+  checkAll: ({ tabId, checked }) => sessionOf(tabId).checkAll(checked),
   move: ({ tabId, id, beside, below }) => sessionOf(tabId).move(id, beside, below),
   step: ({ tabId, id, down }) => sessionOf(tabId).step(id, down),
   beginAdding: ({ tabId, id, below }) => sessionOf(tabId).beginAdding(id, below),
@@ -50,13 +52,16 @@ const commands = {
   outline: ({ id }) => store.outline(id),
   search: ({ query }) => store.search(query),
   update: ({ id, details }) => store.update(id, details),
-  delete: ({ id }) => store.delete(id),
+  delete: async ({ ids, collection }) => {
+    const failed = await store.deleteBooks(ids);
+    return { failed, remaining: collection ? store.books.map(({ id }) => id) : undefined, errorMessage: store.errorMessage };
+  },
   refetch: ({ id }) => store.refetch(id),
   retryMissing: ({ id }) => store.retryMissing(id),
   newPages: ({ id, unasked, withTitles }) => store.newPages(id, unasked, withTitles),
   headings: ({ id, order }) => store.engine.call('headings', [id, order]),
   chapter: ({ id, order }) => store.engine.call('chapter', [id, order]),
-  exportBooks: ({ ids, config, css, plugins }) => store.exportBooks(ids, config ?? null, css ?? {}, plugins ?? []),
+  exportBooks: ({ ids, css, plugins }) => store.exportBooks(ids, css, plugins),
   readPlugin: ({ source, library }) => store.plugin(source, library),
   checkPlugins: ({ repository }) => store.checkPlugins(repository),
   updatePlugins: ({ revision, repository, ids, complete }) => store.updatePlugins(revision, repository, ids, complete),

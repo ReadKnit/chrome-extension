@@ -3,12 +3,12 @@ import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
 import { pageUpdates, sourceJson } from './books.js';
 import { coverPng, faviconPng } from './cover.js';
-import { exportFolder, normalizeExportConfig } from './exports.js';
+import { exportFolder } from './exports.js';
 import { describedBy, renderingOf } from './plugin-host.js';
 import { checkManifest, optionsOf, tokenizersOf } from './plugin-manifest.js';
 import { UPDATE, checkPlugins, forgetUpdate, providedPlugins, updatePlugins } from './plugin-repository.js';
 import { ASSETS, assetsOf } from './plugins.js';
-import { zipOf } from './zip.js';
+import { saveArchive } from './zip.js';
 import { OPFS_DIR, TokenizerStore } from './tokenizers.js';
 
 const EMPTY = {
@@ -33,7 +33,6 @@ class BookFetch {
     this.store = store;
     this.id = ++fetchIds;
     this.name = name;
-    this.runs = 0;
     this.reading = null;
     this.begin('idle');
   }
@@ -43,7 +42,7 @@ class BookFetch {
       state, reason: '', bookId: null, pagesDone: 0, pagesTotal: 0, imagesDone: 0, imagesTotal: 0, failures: [],
       failedPages: [], readSoFar: 0, soFar: null, storing: null, cancelling: false,
     });
-    this.changed();
+    this.store.changed();
   }
 
   get isBusy() {
@@ -78,38 +77,20 @@ class BookFetch {
     return { id, title, state, reason, bookId, failures, failedPages, readSoFar, fraction, progressText, cancelling };
   }
 
-  changed() {
-    this.store.changed();
-  }
-
-  observe(message) {
-    const isPage = () => message.download.media_type.includes('html');
-    switch (message.event) {
-      case 'download':
-      case 'failure':
-        if (isPage()) {
-          this.pagesDone += 1;
-        } else {
-          this.imagesDone += 1;
-        }
-        if (message.event === 'failure') {
-          this.failures.push(`${message.download.url}: ${message.reason}`);
-          if (isPage()) {
-            this.failedPages.push(message.download.url);
-          }
-        }
-        break;
-      case 'readSoFar':
-        this.keepSoFar(message.document);
-        return;
-      case 'pages':
-        this.pagesTotal += message.count;
-        break;
-      case 'images':
-        this.imagesTotal += message.count;
-        break;
+  observe({ event, download, reason, document, count }) {
+    if (event === 'readSoFar') return this.keepSoFar(document);
+    if (event === 'pages') this.pagesTotal += count;
+    if (event === 'images') this.imagesTotal += count;
+    if (download) {
+      const page = download.media_type.includes('html');
+      if (page) this.pagesDone++;
+      else this.imagesDone++;
+      if (event === 'failure') {
+        this.failures.push(`${download.url}: ${reason}`);
+        if (page) this.failedPages.push(download.url);
+      }
     }
-    this.changed();
+    this.store.changed({ progressOnly: true });
   }
 
   read(method, argument) {
@@ -158,15 +139,18 @@ class BookFetch {
     return this.storing;
   }
 
-  async run(work) {
-    if (this.isBusy) {
-      return;
-    }
-    const run = ++this.runs;
+  run(work) {
+    if (this.isBusy) return this.finished;
+    this.finished = this.perform(work);
+    return this.finished;
+  }
+
+  async perform(work) {
     this.begin('fetching');
-    await (async () => {
+    try {
+      let bookId;
       try {
-        return await work();
+        bookId = await work();
       } finally {
         this.reading?.stop(CANCELLED);
         this.reading = null;
@@ -176,15 +160,15 @@ class BookFetch {
           await this.store.reload();
         }
       }
-    })().then(
-      (bookId) => this.runs === run && Object.assign(this, { state: 'done', bookId }),
-      (error) => this.runs === run && Object.assign(this, this.cancelling
-        ? { state: 'cancelled' } : { state: 'failed', reason: error.message }),
-    );
-    if (this.runs === run) {
+      this.bookId = bookId;
+      this.state = 'done';
+    } catch (error) {
+      this.state = this.cancelling ? 'cancelled' : 'failed';
+      if (!this.cancelling) this.reason = error.message;
+    } finally {
       this.cancelling = false;
+      this.store.changed();
     }
-    this.changed();
   }
 
   cancel() {
@@ -194,7 +178,7 @@ class BookFetch {
     this.cancelling = true;
     this.reading?.stop(CANCELLED);
     this.reading = null;
-    this.changed();
+    this.store.changed();
   }
 
   async start(sitemap, source, faviconUrl) {
@@ -230,7 +214,9 @@ class BookFetch {
   async retryMissing(bookId) {
     await this.run(async () => {
       const document = await this.store.engine.call('document', [bookId]);
-      await this.store.engine.call('storeMissingRead', [bookId, await this.read('readMissingOf', document)]);
+      const recovered = await this.read('readMissingOf', document);
+      if (this.cancelling) throw new Error(CANCELLED);
+      await this.store.engine.call('storeMissingRead', [bookId, recovered]);
       return bookId;
     });
   }
@@ -310,8 +296,7 @@ async function save(bytes, filename) {
   const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   try {
-    const { id } = await askBackground('download', { url, filename });
-    return id;
+    return await askBackground('download', { url, filename });
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -326,22 +311,33 @@ export class Store {
     this.errorMessage = '';
     this.refetches = new Map();
     this.fetches = [];
+    this.deleting = new Set();
+    this.resetting = false;
   }
 
   async deleteAll({ everything = false } = {}) {
-    this.mustBeIdle();
-    this.engine.stop('Library was deleted');
-    await deleteFiles(everything ? [] : NOT_THE_LIBRARY);
-    this.engine = new Engine();
-    this.fetches = [];
-    this.refetches.clear();
-    await this.reload();
+    this.requireAvailable();
+    if (this.running.length || this.deleting.size) {
+      throw new Error('A book is currently being fetched or deleted. Try again after it finishes.');
+    }
+    this.resetting = true;
+    try {
+      this.engine.stop('Library is being reset');
+      try {
+        await deleteFiles(everything ? [] : NOT_THE_LIBRARY);
+      } finally {
+        this.engine = new Engine();
+        this.fetches = [];
+        this.refetches.clear();
+        await this.reload();
+      }
+    } finally {
+      this.resetting = false;
+    }
   }
 
-  mustBeIdle() {
-    if (this.running.length) {
-      throw new Error('A book is currently being fetched. Try again after it finishes.');
-    }
+  requireAvailable(id) {
+    if (this.resetting || this.deleting.has(id)) throw new Error('Deletion in progress. Try again shortly.');
   }
 
   loader() {
@@ -349,6 +345,7 @@ export class Store {
   }
 
   keep(document, request) {
+    this.requireAvailable(request.replacing);
     return this.engine.call('store', [document, request]);
   }
 
@@ -361,6 +358,7 @@ export class Store {
   }
 
   newFetch(name) {
+    this.requireAvailable();
     const fetch = new BookFetch(this, name);
     const kept = this.fetches.filter((other) => other.isBusy);
     const ended = this.fetches.filter((other) => !other.isBusy).slice(0, KEPT_FETCHES - 1);
@@ -381,12 +379,15 @@ export class Store {
     return this.everyFetch.filter((fetch) => fetch.isBusy);
   }
 
-  changed() {
+  changed({ progressOnly = false } = {}) {
+    if (!progressOnly) this.needsReload = true;
     this.telling ??= setTimeout(() => {
       this.telling = null;
       const running = this.running;
       const fraction = running.length ? running.reduce((sum, fetch) => sum + fetch.fraction, 0) / running.length : null;
-      chrome.runtime.sendMessage({ type: 'changed', fraction }).catch(() => {});
+      const refetches = this.needsReload ? undefined : this.fetchProgress();
+      this.needsReload = false;
+      chrome.runtime.sendMessage({ type: 'changed', fraction, refetches }).catch(() => {});
     }, 100);
   }
 
@@ -422,13 +423,36 @@ export class Store {
     await this.reload();
   }
 
-  async delete(id) {
-    await this.engine.call('deleteDocument', [id]);
-    this.refetches.delete(id);
-    await this.reload();
+  async deleteBooks(ids) {
+    const selected = new Set(ids);
+    for (const id of selected) this.requireAvailable(id);
+    for (const id of selected) this.deleting.add(id);
+    try {
+      const active = this.fetches.filter((fetch) => fetch.isBusy && selected.has(fetch.bookId));
+      for (const id of selected) {
+        const refetch = this.refetches.get(id);
+        if (refetch?.isWorking) active.push(refetch.fetch);
+      }
+      for (const fetch of active) fetch.cancel();
+      await Promise.all(active.map((fetch) => fetch.finished));
+      const failed = {};
+      for (const id of selected) {
+        try {
+          await this.engine.call('deleteDocument', [id]);
+          this.refetches.delete(id);
+        } catch (error) {
+          failed[id] = error.message;
+        }
+      }
+      await this.reload();
+      return failed;
+    } finally {
+      for (const id of selected) this.deleting.delete(id);
+    }
   }
 
   refetchOf(id) {
+    this.requireAvailable(id);
     if (!this.refetches.has(id)) {
       this.refetches.set(id, new BookRefetch(this, id));
     }
@@ -447,11 +471,14 @@ export class Store {
     }
   }
 
-  async newPages(id, unasked = false, withTitles = false) {
+  requireBook(id) {
     const book = this.book(id);
-    if (!book) {
-      throw new Error(`Book ${id} was not found in the library`);
-    }
+    if (!book) throw new Error(`Book ${id} was not found in the library`);
+    return book;
+  }
+
+  async newPages(id, unasked = false, withTitles = false) {
+    const book = this.requireBook(id);
     const [listed, outline] = await Promise.all([
       this.discovery.call(unasked ? 'pagesUnasked' : 'pagesAgain', [book.source], { loader: this.loader() }),
       this.outline(id),
@@ -488,79 +515,68 @@ export class Store {
     return forgetUpdate();
   }
 
-  async exportBooks(ids, rawConfig, css, plugins) {
-    if (!ids.length) {
-      throw new Error('Select at least one book');
-    }
-    const config = normalizeExportConfig(rawConfig ?? {}, undefined, plugins.map(({ metadata }) => metadata.id));
-    const exporting = plugins.filter(({ metadata }) => config.formats.includes(metadata.id));
-    if (!exporting.length) {
-      throw new Error('Select at least one export format');
-    }
-    const files = [];
+  async exportBooks(ids, css, plugins) {
+    if (!ids.length) throw new Error('Select at least one book');
+    if (!plugins.length) throw new Error('Select at least one export format');
+    const render = await this.prepareExport(plugins);
     const failed = [];
-    for (const id of ids) {
-      try {
-        const book = this.book(id);
-        if (!book) {
-          throw new Error(`Book ${id} was not found in the library`);
+    const renderBook = (id) => render(this.requireBook(id), css[id] ?? '');
+    if (ids.length === 1) {
+      const { bytes, filename } = await renderBook(ids[0]);
+      const saved = await save(bytes, filename);
+      return { download: saved.id, path: saved.filename, failed };
+    }
+    const saved = await saveArchive(await navigator.storage.getDirectory(), async (add) => {
+      for (const id of ids) {
+        let file;
+        try {
+          file = await renderBook(id);
+        } catch (error) {
+          failed.push({ id, title: this.book(id)?.title ?? String(id), reason: error.message });
+          continue;
         }
-        const { bytes, filename } = await this.exportPlugins(id, book, css[id] ?? '', exporting);
-        files.push([filename, bytes]);
-      } catch (error) {
-        if (ids.length === 1) {
-          throw error;
-        }
-        failed.push({ id, title: this.book(id)?.title ?? String(id), reason: error.message });
+        // A write error invalidates the entire archive.
+        await add(file.filename, file.bytes);
       }
-    }
-    if (!files.length) {
-      throw new Error(`None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
-    }
-    const [path, bytes] = ids.length === 1 ? files[0] : [`ReadKnit ${files.length} books.zip`, zipOf(files)];
-    return { download: await save(bytes, path), path, failed };
+      if (failed.length === ids.length) {
+        throw new Error(`None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
+      }
+    }, file => save(file, `ReadKnit ${ids.length - failed.length} books.zip`));
+    return { download: saved.id, path: saved.filename, failed };
   }
 
-  async forPlugins(book, css, plugins) {
-    const cover = { type: 'png', data: await coverPng(book.title, book.publisher) };
-    return Promise.all(plugins.map(async ({ manifest, options: set }) => {
+  async prepareExport(plugins) {
+    const formats = new Map();
+    const tokenizers = new Map();
+    for (const { metadata, manifest, source, library, options: set } of plugins) {
       const options = optionsOf(manifest, set);
       for (const name of tokenizersOf(manifest)) {
-        options[name] = await this.tokenizers.ensure(options[name]);
+        const spec = options[name];
+        if (!tokenizers.has(spec)) tokenizers.set(spec, await this.tokenizers.ensure(spec));
+        options[name] = tokenizers.get(spec);
       }
-      return { css: css ?? '', cover, options };
-    }));
-  }
-
-  async exportPlugins(id, book, css, plugins) {
-    const [extensions, assets, provided] = await Promise.all([
-      this.forPlugins(book, css, plugins),
-      Promise.all(plugins.map(assetsOf)),
-      providedPlugins(),
-    ]);
-    const added = new Map(plugins.map((plugin, at) => [plugin.metadata.id, { ...plugin, extension: extensions[at] }]));
-    const loader = {
-      render: async (plugin, document, handed) => {
-        const { metadata, source, extension, library } = added.get(plugin);
-        try {
-          return await renderingOf(source, document, handed, extension, library);
-        } catch (error) {
-          throw Object.assign(error, { message: `${metadata.name}: ${error.message}` });
-        }
-      },
+      formats.set(metadata.id, { name: metadata.name, source, library, options });
+    }
+    const exports = await Promise.all(plugins.map(async (plugin) => ({
+      metadata: plugin.metadata, assets: await assetsOf(plugin), folder: exportFolder(plugin.group),
+    })));
+    const all = exports.length > 1 && (await providedPlugins()).plugins.every(({ id }) => formats.has(id));
+    return async (book, css) => {
+      const cover = { type: 'png', data: await coverPng(book.title, book.publisher) };
+      const loader = {
+        async render(plugin, document, assets) {
+          const { name, source, library, options } = formats.get(plugin);
+          try {
+            return await renderingOf(source, document, assets, { css, cover, options }, library);
+          } catch (error) {
+            throw Object.assign(error, { message: `${name}: ${error.message}` });
+          }
+        },
+      };
+      return exports.length === 1
+        ? this.engine.call('exportPlugin', [book.id, exports[0].metadata, exports[0].assets], { loader })
+        : this.engine.call('exportPlugins', [book.id, exports, all], { loader });
     };
-    const exported = plugins.length === 1
-      ? await this.engine.call('exportPlugin', [id, plugins[0].metadata, assets[0]], { loader })
-      : await this.engine.call('exportPlugins', [
-        id,
-        plugins.map(({ metadata, group }, at) => ({
-          metadata,
-          assets: assets[at],
-          folder: exportFolder(group),
-        })),
-        provided.plugins.every((plugin) => added.has(plugin.id)),
-      ], { loader });
-    return { bytes: exported.bytes, filename: exported.filename };
   }
 
   listTokenizers() {
@@ -582,15 +598,15 @@ export class Store {
     return this.tokenizers.list();
   }
 
+  fetchProgress() {
+    return Object.fromEntries([
+      ...this.fetches.filter((fetch) => fetch.bookId !== null)
+        .map((fetch) => [fetch.bookId, { first: true, finding: false, onlyMissing: false, fetch: fetch.summary, isWorking: fetch.isBusy }]),
+      ...[...this.refetches].map(([id, refetch]) => [id, { ...refetch.summary, isWorking: refetch.isWorking }]),
+    ]);
+  }
+
   state() {
-    return {
-      books: this.books,
-      errorMessage: this.errorMessage,
-      refetches: Object.fromEntries([
-        ...this.fetches.filter((fetch) => fetch.bookId !== null)
-          .map((fetch) => [fetch.bookId, { first: true, finding: false, onlyMissing: false, fetch: fetch.summary, isWorking: fetch.isBusy }]),
-        ...[...this.refetches].map(([id, refetch]) => [id, { ...refetch.summary, isWorking: refetch.isWorking }]),
-      ]),
-    };
+    return { books: this.books, errorMessage: this.errorMessage, refetches: this.fetchProgress() };
   }
 }

@@ -3,26 +3,22 @@ import { renderChapter, chapterHeadings } from './chapter.js';
 import { readBook } from '../mcp-read.js';
 
 import init, * as wasm from './generated/rknit_wasm.js';
-import { STATE, LENGTH, WAITING, FAILED, decodeWrites } from './bridge.js';
+import { Mailbox, decodeWrites } from './bridge.js';
 
 const LIBRARY_NAME = 'library.sqlite3';
 
 let ready;
 let library;
-let bridge;
+const mailbox = new Mailbox();
 let current = 0;
 
 function ask(question) {
-  const { control, data } = bridge;
-  Atomics.store(control, STATE, WAITING);
-  postMessage({ type: 'load', call: current, ...question });
-  Atomics.wait(control, STATE, WAITING);
-  const bytes = new Uint8Array(data, 0, control[LENGTH]).slice();
-  if (control[STATE] === FAILED) {
-    const { message, code, status, retryAfter } = JSON.parse(new TextDecoder().decode(bytes));
-    throw Object.assign(new Error(message), { code: code ?? wasm.errorCodeForHttpStatus(status), status, retryAfter });
+  try {
+    return mailbox.ask((message) => postMessage(message), current, question);
+  } catch (error) {
+    error.code ??= error.status ? wasm.errorCodeForHttpStatus(error.status) : 'unspecified';
+    throw error;
   }
-  return bytes;
 }
 
 const loader = {
@@ -39,16 +35,15 @@ const loader = {
 
 const soFar = { taking: false, pages: 0, done: 0, takenAt: -1 };
 
-const isPage = (download) => download.media_type.includes('html');
+function downloaded(event, download, reason) {
+  if (download.media_type.includes('html')) soFar.done++;
+  postMessage({ type: 'progress', call: current, event, download, reason });
+}
 
 const observer = {
-  didDownload: (download) => {
-    soFar.done += isPage(download) ? 1 : 0;
-    postMessage({ type: 'progress', call: current, event: 'download', download });
-  },
+  didDownload: (download) => downloaded('download', download),
   didFail: (download, reason) => {
-    soFar.done += isPage(download) ? 1 : 0;
-    postMessage({ type: 'progress', call: current, event: 'failure', download, reason });
+    downloaded('failure', download, reason);
     return true;
   },
   willDownloadPages: (count) => {
@@ -124,10 +119,6 @@ const calls = {
 const enqueue = serial();
 
 onmessage = ({ data: message }) => {
-  if (message.type === 'bridge') {
-    bridge = { control: new Int32Array(message.control), data: message.data };
-    return;
-  }
   const { id, method, args, courtesy } = message;
   enqueue(async () => {
     try {

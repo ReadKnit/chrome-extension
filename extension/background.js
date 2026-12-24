@@ -1,6 +1,6 @@
 import { serial } from './serial.js';
 import {
-  PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences, setWatched,
+  PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences,
 } from './preferences.js';
 import { engineApart as engine, isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
@@ -18,39 +18,40 @@ const stopped = (reason) => (reason === 'USER_CANCELED'
   : reason ? reason.toLowerCase().replace(/_/g, ' ') : 'download stopped');
 
 async function download(url, filename) {
-  const id = await chrome.downloads.download({ url, filename, conflictAction: 'overwrite' });
-  await new Promise((resolve, reject) => {
-    const settled = async (state) => {
-      if (state === 'complete') {
-        chrome.downloads.onChanged.removeListener(changed);
-        resolve();
-      } else if (state === 'interrupted') {
-        chrome.downloads.onChanged.removeListener(changed);
-        const [item] = await chrome.downloads.search({ id });
-        reject(new Error(`Couldn't save ${filename}: ${stopped(item?.error)}`));
-      }
-    };
-    const changed = (delta) => delta.id === id && delta.state && settled(delta.state.current);
-    chrome.downloads.onChanged.addListener(changed);
-    chrome.downloads.search({ id }).then(([item]) => item && settled(item.state));
-  });
-  return id;
+  const id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
+  let changed;
+  try {
+    const item = await new Promise((resolve, reject) => {
+      const inspect = () => chrome.downloads.search({ id }).then(([item]) => {
+        if (!item) reject(new Error('Download was removed'));
+        else if (item.state !== 'in_progress') resolve(item);
+      }, reject);
+      changed = (delta) => {
+        if (delta.id === id && delta.state) inspect();
+      };
+      chrome.downloads.onChanged.addListener(changed);
+      inspect();
+    });
+    if (item.state !== 'complete') throw new Error(stopped(item.error));
+    return { id, filename: item.filename.split(/[\\/]/).pop() };
+  } catch (error) {
+    throw new Error("Couldn't save " + filename + ': ' + error.message);
+  } finally {
+    chrome.downloads.onChanged.removeListener(changed);
+  }
 }
 
 const now = () => Math.floor(Date.now() / 1000);
 
 async function check(id, watched, unasked) {
   const previous = watched[id];
-  let record;
   try {
     const updates = await engine('newPages', { id, unasked, withTitles: true });
     const seen = new Set(previous?.seen ?? previous?.dismissed);
-    record = { ...updates, checkedAt: now(), seen: updates.newPages.filter((url) => seen.has(url)) };
+    return { ...updates, checkedAt: now(), seen: updates.newPages.filter((url) => seen.has(url)) };
   } catch (error) {
-    record = { newPages: [], ...previous, checkedAt: now(), error: error.message };
+    return { newPages: [], ...previous, checkedAt: now(), error: error.message };
   }
-  await setWatched(id, record);
-  return record;
 }
 
 async function seenPages(notices) {
@@ -67,27 +68,45 @@ async function seenPages(notices) {
   return { ok: true };
 }
 
-async function watchSources(only = null) {
+async function watchSources(only = null, fetched = null) {
   let preferences = await readPreferences();
+  if (fetched != null) {
+    preferences.watched[fetched] = { checkedAt: now(), newPages: [] };
+    await chrome.storage.local.set({ [WATCHED]: preferences.watched });
+  }
   if (only === null && !isWatching(preferences)) {
     await chrome.alarms.clear(WATCH);
     return null;
   }
-  const { books, refetches } = await engine('state');
+  const state = async () => {
+    try {
+      const snapshot = await engine('state');
+      if (snapshot.errorMessage) throw new Error(snapshot.errorMessage);
+      return snapshot;
+    } catch (error) {
+      if (isWatching(preferences)) await chrome.alarms.create(WATCH, { delayInMinutes: 1 });
+      throw error;
+    }
+  };
+  const { books, refetches } = await state();
+  const updates = {};
   let checked = null;
   for (const book of books) {
     const due = only === null ? (nextCheckOf(book, preferences) ?? Infinity) <= now() : book.id === only;
     if (due && !refetches[book.id]?.isWorking) {
       checked = await check(book.id, preferences.watched, only === null);
+      updates[book.id] = checked;
     }
   }
-  preferences = await readPreferences();
-  for (const id of Object.keys(preferences.watched)) {
-    if (!books.some((book) => String(book.id) === id)) {
-      await setWatched(id, null);
-    }
-  }
-  const next = Math.min(...books.map((book) => nextCheckOf(book, preferences) ?? Infinity));
+  // Reconcile with deletions and preference edits made during network requests.
+  if (checked) preferences = await readPreferences();
+  const live = checked ? (await state()).books : books;
+  const ids = new Set(live.map(({ id }) => String(id)));
+  const watched = Object.assign(preferences.watched, updates);
+  const stale = Object.keys(watched).filter((id) => !ids.has(id));
+  for (const id of stale) delete watched[id];
+  if (checked || stale.length) await chrome.storage.local.set({ [WATCHED]: watched });
+  const next = Math.min(...live.map((book) => nextCheckOf(book, preferences) ?? Infinity));
   if (Number.isFinite(next)) {
     await chrome.alarms.create(WATCH, { when: Math.max(next * 1000, Date.now() + 60_000) });
   } else {
@@ -99,8 +118,13 @@ async function watchSources(only = null) {
 const watch = serial((error) => console.error('Source watch error:', error));
 const plugins = serial((error) => console.error('Plugin repository error:', error));
 
-async function checkPlugins(fresh = false) {
+async function pluginSettings() {
   const { [PLUGINS_SOURCE]: repository = null, [PLUGINS_UPDATE]: last } = await chrome.storage.local.get([PLUGINS_SOURCE, PLUGINS_UPDATE]);
+  return { repository, last };
+}
+
+async function checkPlugins(fresh = false) {
+  const { repository, last } = await pluginSettings();
   let record;
   try {
     if (fresh) {
@@ -120,7 +144,7 @@ async function checkPlugins(fresh = false) {
 }
 
 async function changePlugins({ command, ids, revision }) {
-  const { [PLUGINS_SOURCE]: repository = null, [PLUGINS_UPDATE]: last } = await chrome.storage.local.get([PLUGINS_SOURCE, PLUGINS_UPDATE]);
+  const { repository, last } = await pluginSettings();
   const available = last?.available;
   if (command === 'seenPlugins') {
     // A check or install may have finished since the pane was displayed.
@@ -157,8 +181,14 @@ chrome.runtime.onStartup.addListener(() => {
   watch(watchSources);
   checkPluginsDaily();
 });
-chrome.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome') });
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  // Unpacked extensions can receive "install" again on restart. Older
+  // versions recorded a plugin check but had no welcome marker.
+  const stored = await chrome.storage.local.get(['welcomeShown', PLUGINS_UPDATE]);
+  if (!stored.welcomeShown) {
+    await chrome.storage.local.set({ welcomeShown: true });
+    if (reason === 'install' && !stored[PLUGINS_UPDATE]) chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome') });
+  }
   watch(watchSources);
   checkPluginsDaily();
   plugins(() => checkPlugins(true));
@@ -190,10 +220,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message.type === 'fetched') {
-    watch(async () => {
-      await setWatched(message.id, { checkedAt: now(), newPages: [] });
-      await watchSources();
-    });
+    watch(() => watchSources(null, message.id));
     return false;
   }
   if (message.to !== 'background') {
@@ -209,7 +236,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then((running) => (running.length ? chrome.offscreen.closeDocument() : undefined)).then(() => ({ ok: true }));
       break;
     case 'download':
-      work = download(message.url, message.filename).then((id) => ({ id }));
+      work = download(message.url, message.filename);
       break;
     case 'checkPlugins':
       work = plugins(checkPlugins).then((record) => ({ record }));

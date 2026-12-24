@@ -1,21 +1,21 @@
 import { followReadingTheme } from './reading-tools.js';
-import { enableTour, refreshTour, collectionTour, prepareReader } from './tour.js';
+import { welcomeTour, refreshTour, collectionTour, prepareReader } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates, updateLibraryNotices } from './settings-notices.js';
 import { h, fill, count, sheet } from './dom.js';
-import { bookIcon, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
+import { bookIcon, byBookRank, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
 import { engine, onEngineChange } from './messages.js';
 import { BookView, statusLine } from './book-view.js';
-import { ExportForm, NO_PLUGIN, chooseExport } from './export-form.js';
+import { chooseExport } from './export-form.js';
 import { describeExportSelection } from './exports.js';
 import { NOT_DOWNLOADED } from './tokenizers.js';
-import { enabledPlugins } from './plugins.js';
+import { catalogOf, enabledPlugins } from './plugins.js';
 import { countingApproximately } from './plugin-manifest.js';
 import { ICONS as BAR_ICONS, svg as icon, toolButton } from './icons.js';
 import { detailsOf, searchWords, sourceOf } from './books.js';
 import { editBookCss, editBookDetails, editBookWatch, openSettings } from './settings.js';
 import { menu, SEPARATOR } from './menu.js';
 import {
-  TOP_LEVEL, cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
+  TOP_LEVEL, cssOf, forgetBookPreferences, newPagesOf, readPreferences,
   removeCollection, renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf,
 } from './preferences.js';
 
@@ -81,6 +81,7 @@ class LibraryPage {
     this.deleting = false;
     this.order = [];
     this.exports = [];
+    this.fetchUpdates = [];
     this.taskLines = h('div.status-lines.task-lines', { role: 'status' });
     document.addEventListener('keydown', (event) => this.selectionKey(event));
     this.notice = h('p.error.sidebar-notice', { hidden: true });
@@ -112,31 +113,32 @@ class LibraryPage {
     this.refreshSidebar();
   }
 
-  async reload() {
-    const hadBooks = Boolean(this.state.books.length);
-    const previousError = this.state.errorMessage;
-    this.state = await engine('state');
-    updateLibraryNotices(this.state);
-    this.refreshSidebar();
-    this.refreshTasks();
+  async reload({ refetches } = {}) {
+    const previous = this.state;
+    if (refetches) {
+      this.state = { ...this.state, refetches };
+      for (const update of this.fetchUpdates) update();
+      for (const bar of this.bookList.querySelectorAll('.book-progress')) {
+        const row = bar.closest('.book-row');
+        const task = refetches[row.dataset.book];
+        if (task?.isWorking) this.showProgress(row, bar, task);
+      }
+    } else {
+      this.state = await engine('state');
+      updateLibraryNotices(this.state);
+      this.refreshSidebar();
+      this.refreshTasks();
+    }
     this.screen?.update(this.state);
+    if (refetches) return;
     if (this.route === null
-      ? this.drawn && (hadBooks !== Boolean(this.state.books.length) || previousError !== this.state.errorMessage)
+      ? this.drawn && (Boolean(previous.books.length) !== Boolean(this.state.books.length) || previous.errorMessage !== this.state.errorMessage)
       : !this.state.books.some((book) => book.id === this.route)) {
       // A fetch in another tab must not turn the install tab into a
       // second Library tour and consume the tips meant for the reader.
       this.open(null, history.state?.welcome ? history.state : null);
     }
-    if (this.query) {
-      this.search(this.query);
-    }
-  }
-
-  preferencesChanged(preferences) {
-    this.preferences = preferences;
-    if (this.query) this.search(this.query);
-    else this.refreshSidebar();
-    this.screen?.preferencesChanged();
+    if (this.query && !this.searchTimer) this.search(this.query);
   }
 
   say(message) {
@@ -196,12 +198,14 @@ class LibraryPage {
     }
     clearTimeout(this.searchTimer);
     const asked = ++this.searches;
-    if (!this.query.trim()) {
+    this.searchTimer = null;
+    if (!searchWords(query).length) {
       this.hits = [];
       this.refreshSidebar();
       return;
     }
     this.searchTimer = setTimeout(async () => {
+      this.searchTimer = null;
       let hits;
       try {
         hits = await engine('search', { query });
@@ -251,23 +255,31 @@ class LibraryPage {
 
   fetchLine(book, named) {
     const refetch = this.state.refetches[book.id];
-    const fetch = refetch?.fetch;
-    if (!refetch?.finding && fetch?.state !== 'fetching') {
-      return null;
-    }
+    if (!refetch?.isWorking) return null;
+    const { id } = refetch.fetch;
     const doing = refetch.first ? 'Fetching' : refetch.onlyMissing ? 'Retrying missing items' : 'Refetching';
     const cancel = h('button.small', {
-      onclick: () => engine('cancelFetch', { id: fetch.id }).catch((error) => this.say(`Couldn't cancel: ${error.message}`)),
-      disabled: fetch.cancelling,
+      onclick: () => engine('cancelFetch', { id }).catch((error) => this.say(`Couldn't cancel: ${error.message}`)),
       title: refetch.first ? 'Cancel fetch and keep chapters already downloaded' : 'Cancel fetch and leave the book unchanged',
     }, 'Cancel');
-    return refetch.finding
-      ? statusLine('working', [h('span.spinner'),
-        named(book.title, fetch.cancelling ? 'Canceling…' : `${doing}: scanning ${sourceOf(book)?.address ?? 'source'} for pages…`), cancel])
-      : statusLine('working', [h('progress', { value: fetch.fraction, max: 1 }), named(book.title, `${doing}: ${fetch.progressText}`), cancel]);
+    const bar = h('progress', { max: 1 });
+    const [name, says] = named(book.title, '');
+    const update = () => {
+      const task = this.state.refetches[book.id];
+      if (task?.fetch.id !== id) return;
+      const { fetch, finding } = task;
+      if (!finding) bar.value = fetch.fraction;
+      cancel.disabled = fetch.cancelling;
+      says.title = says.textContent = finding && !fetch.cancelling
+        ? `${doing}: scanning ${sourceOf(book)?.address ?? 'source'} for pages…` : `${doing}: ${fetch.progressText}`;
+    };
+    this.fetchUpdates.push(update);
+    update();
+    return statusLine('working', [bar, name, says, cancel]);
   }
 
   refreshTasks() {
+    this.fetchUpdates = [];
     const named = (name, says) => [h('span.task-name', { title: name }, name), h('span.task-says', { title: says }, says)];
     fill(this.taskLines,
       this.state.books.map((book) => this.fetchLine(book, named)),
@@ -299,7 +311,7 @@ class LibraryPage {
     const name = collection ?? (books.length === 1 ? books[0].title : count(books.length, 'book'));
     let catalog;
     try {
-      catalog = await ExportForm.catalog();
+      catalog = catalogOf(await enabledPlugins());
     } catch (error) {
       this.tell({ name, error: true, message: `Couldn't load plugins: ${error.message}` });
       return;
@@ -308,7 +320,7 @@ class LibraryPage {
       const none = this.tell({
         name,
         error: true,
-        message: NO_PLUGIN,
+        message: 'No export plugins are enabled. Enable at least one in Settings → Plugins.',
         action: {
           label: 'Open Plugins',
           onclick: () => {
@@ -319,23 +331,21 @@ class LibraryPage {
       });
       return;
     }
-    const config = await chooseExport({ books: books.length, reserved: reservedBy(books) });
-    if (config) {
-      await this.exportBooks(books, name, config, catalog, { collection });
-    }
+    const formats = await chooseExport(catalog, books.length, reservedBy(books));
+    if (formats) await this.exportBooks(books, name, formats, catalog, { collection });
   }
 
-  async exportBooks(books, name, config, catalog, { collection, approximately = false }) {
+  async exportBooks(books, name, formats, catalog, { collection, approximately = false }) {
     const task = this.tell({
       name,
       ids: new Set(books.map((book) => book.id)),
-      working: `Exporting ${describeExportSelection(config, catalog)}…`,
+      working: `Exporting ${describeExportSelection(formats, catalog)}…`,
     });
     try {
-      const plugins = await enabledPlugins();
+      // Options were saved and another tab may have changed the enabled plugins.
+      const plugins = (await enabledPlugins()).filter(({ metadata }) => formats.includes(metadata.id));
       const saved = await engine('exportBooks', {
         ids: [...task.ids],
-        config,
         css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),
         plugins: approximately ? plugins.map((plugin) => ({ ...plugin, options: countingApproximately(plugin.manifest, plugin.options) })) : plugins,
       });
@@ -348,7 +358,7 @@ class LibraryPage {
     } catch (error) {
       Object.assign(task, { error: true, message: `Couldn't export: ${error.message}` });
       if (error.code === NOT_DOWNLOADED) {
-        task.action = { label: 'Export with Approximate', onclick: () => this.exportBooks(books, name, config, catalog, { collection, approximately: true }) };
+        task.action = { label: 'Export with Approximate', onclick: () => this.exportBooks(books, name, formats, catalog, { collection, approximately: true }) };
       }
     }
     task.working = null;
@@ -475,8 +485,7 @@ class LibraryPage {
   }
 
   async removeCollection(name, topLevel) {
-    await this.reload();
-    const { books, errorMessage } = this.state;
+    const { books, errorMessage } = await engine('state');
     if (errorMessage) throw new Error(errorMessage);
     await removeCollection(name, topLevel, books.map(({ id }) => id));
   }
@@ -495,16 +504,16 @@ class LibraryPage {
     this.refreshSelection();
     const failures = [];
     try {
-      for (const book of books) {
-        try {
-          await engine('delete', { id: book.id });
-          await forgetBook(book.id);
-        } catch (error) {
-          failures.push(`Couldn't delete “${book.title}”: ${error.message}`);
-        }
+      const ids = books.map(({ id }) => id);
+      const { failed, remaining, errorMessage } = await engine('delete', { ids, collection });
+      for (const { id, title } of books) {
+        if (id in failed) failures.push(`Couldn't delete “${title}”: ${failed[id]}`);
       }
-      if (collection && !failures.length) await this.removeCollection(collection);
-      else await this.reload();
+      await forgetBookPreferences(ids.filter((id) => !(id in failed)));
+      if (collection && !failures.length) {
+        if (errorMessage) throw new Error(errorMessage);
+        await removeCollection(collection, [], remaining);
+      }
     } catch (error) {
       failures.push(error.message);
     } finally {
@@ -671,12 +680,10 @@ class LibraryPage {
       bookMenu: () => this.bookItems(this.state.books.find((book) => book.id === id)),
       rename: (label) => this.rename(this.state.books.find((book) => book.id === id), label),
     });
-    const settings = markingUpdates(toolButton({
-      name: 'Settings', icon: BAR_ICONS.settings, title: SETTINGS_TITLE,
-      onclick: () => this.openSettings('sources'),
-    }));
     fill(view, this.screen?.element ?? h('section.settings',
-      h('div.empty-bar', this.barSlot, h('div.tool-group', settings)),
+      h('div.empty-bar', this.barSlot, h('div.tool-group', markingUpdates(toolButton({
+        name: 'Settings', icon: BAR_ICONS.settings, title: SETTINGS_TITLE, onclick: () => this.openSettings('sources'),
+      })))),
       this.taskLines,
       this.state.errorMessage || (this.state.books.length && !place?.welcome) ? [
         h('h1', {}, 'Library'),
@@ -687,23 +694,28 @@ class LibraryPage {
     this.refreshSidebar({ navigating: true });
   }
 
+  showProgress(row, bar, { finding, fetch }) {
+    bar.value = fetch.fraction;
+    bar.title = finding && !fetch.cancelling ? 'Finding pages…' : fetch.progressText;
+    row.ariaDescription = bar.title;
+  }
+
   bookRow(book) {
     const refetch = this.state.refetches[book.id];
-    const fetch = refetch?.isWorking ? refetch.fetch : null;
-    const progress = refetch?.finding && !fetch?.cancelling ? 'Finding pages…' : fetch?.progressText;
+    const bar = refetch?.isWorking ? h('progress.book-progress', { max: 1 }) : null;
     const newPages = newPagesOf(book, this.preferences);
     const site = siteOf(book);
     const row = h('div.book-row', {
       tabIndex: 0,
       title: book.title,
       'data-book': book.id,
-      'aria-description': progress ?? count(book.section_count, 'page'),
+      'aria-description': count(book.section_count, 'page'),
       onclick: (event) => this.rowClicked(event, book),
       onkeydown: (event) => event.target === row && this.rowKey(event, book),
       oncontextmenu: (event) => this.openMenu(event, book),
     },
     bookIcon(book, site),
-    newPages.length && !fetch ? h('button.new-pages', {
+    newPages.length && !bar ? h('button.new-pages', {
       title: `${count(newPages.length, 'new page')} found on ${site} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
       'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
       onclick: (event) => {
@@ -735,7 +747,8 @@ class LibraryPage {
             this.pick(book.id, { range: event.shiftKey });
           },
         })),
-      fetch ? h('progress.book-progress', { value: fetch.fraction, max: 1, title: progress }) : null));
+      bar));
+    if (bar) this.showProgress(row, bar, refetch);
     this.dragSource(row, { id: book.id }, book.title);
     return this.dropTarget(row, this.collectionOf(book.id), book.id);
   }
@@ -851,16 +864,14 @@ class LibraryPage {
   }
 
   manualOrder(collection) {
-    const rank = (id) => this.preferences.books[id]?.rank ?? Infinity;
-    return this.state.books.map(({ id }) => id)
-      .filter((id) => this.collectionOf(id) === collection)
-      .sort((a, b) => rank(a) - rank(b));
+    return this.state.books.filter(({ id }) => this.collectionOf(id) === collection)
+      .sort(byBookRank(this.preferences)).map(({ id }) => id);
   }
 
   async moveBooks(moved, collection, target = null, after = false) {
     const firstCollection = collection && !this.collections().length;
-    const order = target === null ? this.manualOrder(collection) : this.order;
-    const ids = order.filter((id) => !moved.has(id) && this.collectionOf(id) === collection);
+    const order = target === null ? this.manualOrder(collection) : this.order.filter((id) => this.collectionOf(id) === collection);
+    const ids = order.filter((id) => !moved.has(id));
     const index = target === null ? ids.length : ids.indexOf(target) + Number(after);
     ids.splice(index, 0, ...moved);
     try {
@@ -1065,11 +1076,10 @@ class LibraryPage {
 
 const asked = new URLSearchParams(location.search);
 const welcome = asked.has('welcome');
-if (welcome) enableTour();
+if (welcome && !asked.has('replay')) await welcomeTour();
 const page = new LibraryPage();
 followReadingTheme(() => page.screen?.tools);
-onEngineChange(() => page.reload().catch(error => page.say(error.message)));
-onPreferencesChange((preferences) => page.preferencesChanged(preferences));
+onEngineChange((message) => page.reload(message).catch(error => page.say(error.message)));
 window.addEventListener('popstate', (event) => page.went(event.state));
 history.scrollRestoration = 'manual';
 fill(view, h('section.settings',
@@ -1078,7 +1088,11 @@ fill(view, h('section.settings',
 page.refreshSidebar();
 fill(page.bookList);
 try {
-  page.preferences = await readPreferences();
+  page.preferences = await readPreferences((preferences, sidebar) => {
+    page.preferences = preferences;
+    if (sidebar && !page.query.trim()) page.refreshSidebar();
+    page.screen?.preferencesChanged();
+  });
   await page.reload();
 } catch (error) {
   page.state.errorMessage = `Couldn't load library: ${error.message}`;
