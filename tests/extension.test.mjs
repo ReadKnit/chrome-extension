@@ -299,9 +299,17 @@ before(async () => {
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
 });
 
+// Chrome can announce a new page while its URL is still empty.
+async function openingLibrary(browser, query = 'book=', existing) {
+  const page = existing ?? await browser.waitForEvent('page', { timeout: 10000 });
+  const target = `chrome-extension://${id}/library.html?${query}`;
+  await page.waitForURL(url => url.href.startsWith(target), { waitUntil: 'commit', timeout: 10000 });
+  return page;
+}
+
 async function installed(browser) {
-  const url = `chrome-extension://${id}/library.html?welcome`;
-  const page = browser.pages().find((tab) => tab.url() === url) ?? await browser.waitForEvent('page', { predicate: (tab) => tab.url() === url, timeout: 10000 });
+  const existing = browser.pages().find(tab => !tab.url() || tab.url() === `chrome-extension://${id}/library.html?welcome`);
+  const page = await openingLibrary(browser, 'welcome', existing);
   await page.waitForSelector('.welcome .primary');
   return page;
 }
@@ -531,6 +539,27 @@ test('two library tabs can start a single engine without a background reply', as
     assert.equal(await tab.evaluate(async () =>
       (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length), 1);
   }));
+});
+
+test('a library change survives losing the offscreen document just before the state read', async (t) => {
+  const page = await libraryPage();
+  t.after(() => page.close());
+  await page.locator('body.ready').waitFor();
+  await page.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.stateReads = 0;
+    chrome.runtime.sendMessage = async (message) => {
+      if (message.to !== 'engine' || message.command !== 'state') return send(message);
+      if (++window.stateReads === 1) await send({ to: 'background', command: 'stopEngine' });
+      const reply = await send(message);
+      if (reply?.value?.books) window.recovered = true;
+      return reply;
+    };
+  });
+  await context.serviceWorkers()[0].evaluate(() => chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {}));
+  await page.waitForFunction(() => window.recovered, null, { timeout: 5000 });
+  assert.ok(await page.evaluate(() => window.stateReads >= 2));
+  assert.equal(await page.locator('.sidebar-notice').textContent(), '');
 });
 
 test('a stalled library read keeps the sidebar accessible and reports the failed request', async (t) => {
@@ -796,7 +825,7 @@ test('unreachable selected link appears as a failed chapter showing the HTTP err
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await fetch.getByText('1 item couldn\'t be downloaded').waitFor();
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const failed = book.locator('nav.contents button.chapter.failed');
@@ -835,7 +864,7 @@ test('page with no readable content appears as a failed chapter explaining why',
   await rowOf(popup, `${base}/book/shell.html`).locator('input:checked').waitFor();
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const failed = book.locator('nav.contents button.chapter.failed');
@@ -868,9 +897,22 @@ test('chapter anchor and cross-chapter links navigate within the preview and int
   const countingChapter = await book.locator('iframe.preview[data-chapter]').getAttribute('data-chapter');
   assert.equal(await readable(), false);
   const anchor = preview().locator('a[href="#the-borrow-rules"]').first();
-  await anchor.scrollIntoViewIfNeeded();
-  const beforeAnchor = await scrolled();
-  await anchor.click();
+  // A click can scroll the link again after scrollIntoViewIfNeeded. Record
+  // where the reader actually was when the link was activated.
+  async function clickAtScroll(link) {
+    await link.evaluate(a => a.addEventListener('click', () => {
+      window.parent.clickedAt = window.scrollY;
+    }, { once: true, capture: true }));
+    await link.click();
+    const y = await book.evaluate(() => {
+      const value = window.clickedAt;
+      delete window.clickedAt;
+      return value;
+    });
+    assert.ok(Number.isFinite(y));
+    return y;
+  }
+  const beforeAnchor = await clickAtScroll(anchor);
   await book.waitForFunction((y) => (document.querySelector('iframe.preview')?.contentWindow.scrollY ?? 0) > y, beforeAnchor);
   const atTheRules = await scrolled();
   assert.equal(preview().url(), 'about:srcdoc');
@@ -885,9 +927,7 @@ test('chapter anchor and cross-chapter links navigate within the preview and int
     && Math.abs(document.querySelector('iframe.preview').contentWindow.scrollY - y) <= 2, [countingChapter, atTheRules]);
 
   const link = preview().getByText('a tally owns its counts');
-  await link.scrollIntoViewIfNeeded();
-  const atLink = await scrolled();
-  await link.click();
+  const atLink = await clickAtScroll(link);
   await selected.filter({ hasText: 'What Is a Tally?' }).waitFor({ state: 'attached' });
   await book.waitForFunction((ch) => document.querySelector('iframe.preview')?.dataset.chapter !== ch
     && document.querySelector('iframe.preview').contentDocument.getElementById('a-tally-owns-its-counts')
@@ -953,7 +993,7 @@ test('chapter preview renders publication date, estimated reading time, and Sour
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const byline = book.frameLocator('iframe.preview').locator('.readknit-byline');
@@ -1064,7 +1104,7 @@ test('captures script-rendered content with user cookies even when the site send
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const preview = book.frameLocator('iframe.preview');
@@ -1108,7 +1148,7 @@ test('temporarily unavailable image is recorded as missing and recovered via Ret
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const missing = book.locator('.status-lines p.warning', { hasText: '1 image didn\'t download' });
@@ -1521,7 +1561,7 @@ test('library and settings stay close to the reading page in both browser color 
   assert.equal(await background(settings.locator('.settings-tabs')), 'rgb(245, 245, 248)');
 });
 
-function fakeVoices() {
+function fakeVoices(delayed = false) {
   const voices = [
     { voiceName: 'Samantha', lang: 'en-US', remote: false },
     { voiceName: 'Daniel', lang: 'en-GB', remote: false },
@@ -1544,6 +1584,7 @@ function fakeVoices() {
   const tts = {
     async getVoices() {
       window.voiceRequests++;
+      if (delayed && window.voiceRequests === 1) return [];
       return voices.map((voice) => ({ ...voice }));
     },
     async speak(text, options) {
@@ -1560,6 +1601,29 @@ function fakeVoices() {
   Object.defineProperty(chrome, 'tts', { value: tts, configurable: true });
   Object.defineProperty(navigator, 'userAgentData', { value: { brands: [{ brand: 'Google Chrome', version: '143' }] }, configurable: true });
 }
+
+test('Speak waits for local voices on first use and respects pause and stop', { timeout: 15000 }, async (t) => {
+  for (const cancel of [false, true]) {
+    const page = await context.newPage();
+    t.after(() => page.close());
+    watched(page, 'delayed voices');
+    await page.addInitScript(fakeVoices, true);
+    await page.goto(`chrome-extension://${id}/library.html?book=${crawled}`);
+    await page.frameLocator('iframe.preview').locator('h1').first().waitFor();
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('Speak').click();
+    await page.getByText('No local voices available in Chrome').waitFor();
+    if (cancel) await button('Stop speaking').click();
+    await page.evaluate(() => window.naturalVoicesOn());
+    if (!cancel) {
+      await button('Pause').click();
+      await page.evaluate(() => window.naturalVoicesOn());
+      await button('Read aloud').waitFor();
+    }
+    assert.equal(await page.evaluate(() => window.spoken.length), cancel ? 0 : 1);
+    assert.equal(await page.evaluate(() => window.isSaying()), false);
+  }
+});
 
 test('Speak reads chapters sentence-by-sentence with local voices, prioritizes Chrome natural voices, supports pause/paragraph playback/speed, and advances chapters', async () => {
   const page = await context.newPage();
@@ -1765,7 +1829,10 @@ test('chapter rail holds the clicked row, scrolls independently and recenters af
   const book = await openBookWithId(crawled);
   await book.locator('.rail-heading').first().waitFor();
   const viewport = book.viewportSize();
-  await book.setViewportSize({ width: 1080, height: 196 });
+  // Keep the same short reader while leaving space below the wheel target.
+  // Headless Chrome 159 drops native scrolling near the bottom of tiny windows.
+  await book.setViewportSize({ width: 1080, height: 320 });
+  await book.evaluate(() => { document.body.style.height = '196px'; });
   const rows = chaptersOf(book);
   const stack = book.locator('.chapter-rows');
   const top = () => stack.evaluate((list) => list.scrollTop);
@@ -1807,6 +1874,7 @@ test('chapter rail holds the clicked row, scrolls independently and recenters af
   await book.mouse.move(900, 120);
   await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop === 24);
   assert.ok(await stack.evaluate((list) => list.positions.every((y) => y === 12 || y === 24)));
+  await book.evaluate(() => { document.body.style.height = ''; });
   await book.setViewportSize(viewport);
 });
 
@@ -2649,7 +2717,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const opened = context.waitForEvent('page');
   await menu.getByRole('menuitem', { name: 'Go to Source' }).click();
   const source = await opened;
-  assert.equal(source.url(), `http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
+  await source.waitForURL(`http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
   await source.close();
 
   const shown = await book.locator('.book-toolbar .book-name').textContent();
@@ -2709,7 +2777,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await scanned(popup);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 9 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   await popup.close();
@@ -2748,7 +2816,19 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   feedEntries.push({ title: 'Reader', path: '/book/reader.html' });
   await row.click({ button: 'right' });
   await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
-  await sheet.getByRole('button', { name: 'Check Now' }).click();
+  const checkNow = sheet.getByRole('button', { name: 'Check Now' });
+  await book.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (message) => {
+      if (message.command !== 'checkSource') return send(message);
+      chrome.runtime.sendMessage = send;
+      return Promise.resolve(undefined);
+    };
+  });
+  await checkNow.click();
+  await sheet.getByText(/background worker disconnected/).waitFor();
+  assert.equal(await checkNow.isEnabled(), true);
+  await checkNow.click();
   await sheet.getByText(/^Last checked .*: 1 new page\.$/).waitFor({ timeout: 30_000 });
   await sheet.getByRole('button', { name: 'Cancel' }).click();
   const fresh = row.getByRole('button', { name: 'Fetch 1 new page' });
@@ -3321,7 +3401,7 @@ async function bookOfPage(address) {
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'the new book');
@@ -3785,7 +3865,7 @@ test('keeps original WebP images in Markdown while transcoding opaque/transparen
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   await popup.close();
@@ -3987,7 +4067,7 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (opening) => opening.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'the shared book');
@@ -4110,7 +4190,7 @@ test('reordering chapters via drag/keyboard and inserting links persists custom 
 
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 5 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'the arranged book');
@@ -4320,7 +4400,7 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   const popup = await popupOver(tab);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   const preview = book.frameLocator('iframe.preview');
@@ -4358,6 +4438,9 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   });
   await book.emulateMedia({ colorScheme: 'dark' });
   assert.ok(await selectedRowContrast() >= 4.5, 'selected row contrast dropped immediately on dark mode switch');
+  const fading = await book.locator('#sidebar .book-row.selected').evaluate(row =>
+    row.getAnimations().some(animation => ['color', 'background-color'].includes(animation.transitionProperty)));
+  assert.equal(fading, false, 'selected row colors must switch together without fading through low contrast');
   await book.locator('#sidebar .book-row.selected').evaluate((row) => Promise.all(row.getAnimations().map((a) => a.finished.catch(() => {}))));
   assert.ok(await selectedRowContrast() >= 4.5, 'selected row contrast dropped after transition on dark mode switch');
   await screenshot(book, 'rich-dark');
@@ -4729,7 +4812,7 @@ test('capture and reading controls work without first-run tips or toolbar labels
   await putFirst(popup, '4.1. What Is a Tally?');
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   await book.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor();
@@ -4781,7 +4864,7 @@ test('guided tour follows the popup, reader and collections without changing boo
   await fetch.locator('.open-book').waitFor({ timeout: 4000 });
   await screenshot(popup, 'popup-3');
   await browser.addInitScript(fakeVoices);
-  const opened = browser.waitForEvent('page', tab => tab.url().includes('library.html?book='));
+  const opened = openingLibrary(browser);
   await fetch.locator('.open-book').click();
   const page = await opened;
   watched(page, 'guided reader');
@@ -4840,7 +4923,7 @@ test('guided tour follows the popup, reader and collections without changing boo
   await revealTitleBar(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Debugging' }).click();
-  const reopened = browser.waitForEvent('page', tab => tab.url().endsWith('/library.html?welcome'));
+  const reopened = openingLibrary(browser, 'welcome');
   await page.getByRole('button', { name: 'Reset new user experience' }).click();
   await (await reopened).getByText('Welcome to ReadKnit').waitFor();
   const again = await popupOver(tab);
@@ -5004,7 +5087,7 @@ test('reading a downloaded chapter stays steady while remaining chapters finish 
   slower.set('/book/ch08-02-labels.html', 1800);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
   await fetch.getByRole('button', { name: 'Open Book' }).waitFor({ timeout: 20_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'live download reader');
@@ -5055,7 +5138,7 @@ test('compact ToC rail lines share one left edge and grow longer for nested chap
   await keepOnly(popup, ['4. Understanding Tallies']);
   const fetch = await started(popup, popup.getByRole('button', { name: /^Fetch \d+ Pages$/ }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'nested rail');
@@ -5109,7 +5192,7 @@ test('Shadow DOM code examples and slotted links are captured in popup and rende
   await keepOnly(popup, []);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 1 Page', exact: true }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'shadow dom book');
@@ -5133,7 +5216,7 @@ test('compact ToC rail keeps a single bright indicator across navigation and nev
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
   const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
-  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  const opened = openingLibrary(context);
   await fetch.getByRole('button', { name: 'Open Book' }).click();
   const book = await opened;
   watched(book, 'rail transitions');
@@ -5183,7 +5266,12 @@ test('compact ToC rail keeps a single bright indicator across navigation and nev
 
   // 1. Passing across the rail from sidebar into the article must not pop up the hint.
   await book.mouse.move(box.x - 40, midY);
-  await book.mouse.move(box.x + 120, midY, { steps: 5 });
+  // Queue both events together so a slow driver round trip cannot turn
+  // a crossing into a deliberate hover over the rail.
+  await Promise.all([
+    book.mouse.move(box.x + box.width / 2, midY),
+    book.mouse.move(box.x + 120, midY),
+  ]);
   await book.waitForTimeout(250);
   assert.equal(await hint.isVisible(), false);
 

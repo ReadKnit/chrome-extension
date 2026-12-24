@@ -27,14 +27,19 @@ async function createEngine() {
   });
 }
 
-export async function startEngine() {
-  if (!(await contexts()).length) {
-    await navigator.locks.request('start-library-engine', createEngine);
-  }
-  // Chrome can list the document before its message listener is installed.
+// Chrome can list the document before its message listener is installed.
+// Probe with the requested snapshot so a restart cannot invalidate a separate
+// readiness check. Never replay a command that could change data.
+export async function startEngine(probe = { to: 'engine', command: 'ready' }) {
   for (let attempt = 0; attempt < 50; attempt++) {
-    const answer = await chrome.runtime.sendMessage({ to: 'engine', command: 'ready' }).catch(() => null);
-    if (answer?.value === true) return;
+    if (!(await contexts()).length) {
+      await navigator.locks.request('start-library-engine', createEngine);
+    }
+    const answer = await chrome.runtime.sendMessage(probe).catch((error) => {
+      if (!/receiving end does not exist|message (port|channel) closed/i.test(error.message)) throw error;
+      return null;
+    });
+    if (answer && (probe.command !== 'ready' || answer.value === true)) return answer;
     await new Promise((resolve) => setTimeout(resolve, 40));
   }
   throw new Error('The library engine did not finish starting. Reopen ReadKnit to try again.');

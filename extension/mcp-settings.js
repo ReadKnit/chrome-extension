@@ -1,15 +1,12 @@
 import { h, fill } from './dom.js';
 import { ICONS, toolButton } from './icons.js';
-import { engine, request } from './messages.js';
+import { askBackground } from './messages.js';
 import { assistantSetups } from './mcp-assistants.js';
 import { mcpPicker } from './mcp-picker.js';
 import { readPreferences } from './preferences.js';
 
-export async function configureMcp(enabled) {
-  const message = { to: 'background', command: 'mcp', enabled, checkHost: enabled === undefined };
-  const response = enabled === undefined ? await request(message) : await chrome.runtime.sendMessage(message);
-  if (response?.error || !response) throw new Error(response?.error || 'MCP is unavailable.');
-  return response;
+export function configureMcp(enabled) {
+  return askBackground('mcp', { enabled, checkHost: enabled === undefined });
 }
 
 function copyRow(content, name) {
@@ -150,9 +147,9 @@ function assistantPicker(setups, saved, onChoice) {
     buttons, app, guide, error);
 }
 
-async function sharingSteps(state, toggle, os) {
-  const [{ books }, preferences, { mcpSharing = { selected: false }, mcpDisabled = [], mcpAssistant }] =
-    await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get(['mcpSharing', 'mcpDisabled', 'mcpAssistant'])]);
+async function sharingSteps(state, toggle, os, books) {
+  const [preferences, { mcpSharing = { selected: false }, mcpDisabled = [], mcpAssistant }] =
+    await Promise.all([readPreferences(), chrome.storage.local.get(['mcpSharing', 'mcpDisabled', 'mcpAssistant'])]);
   const prompts = h('div');
   const methods = Object.keys(examples).filter((name) => state.collections || name !== 'list_collections');
   let selected;
@@ -186,7 +183,7 @@ async function sharingSteps(state, toggle, os) {
     step(heading, prompts));
 }
 
-export async function mcpPane() {
+export async function mcpPane(getBooks) {
   const { os } = await chrome.runtime.getPlatformInfo();
   if (os !== 'mac' && os !== 'linux') return h('section.settings-pane', h('h2', 'MCP'),
     h('p.meta', 'MCP sharing is supported on macOS and Linux.'));
@@ -212,7 +209,7 @@ export async function mcpPane() {
       fill(content);
       if (state.enabled) {
         try {
-          fill(content, await sharingSteps(state, toggle, os));
+          fill(content, await sharingSteps(state, toggle, os, getBooks()));
         } catch (error) {
           fill(content, h('p.error', { role: 'alert' }, 'Sharing is on, but the book list could not load. ' + error.message));
         }

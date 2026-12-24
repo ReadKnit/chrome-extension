@@ -1,10 +1,10 @@
+import { serial } from './serial.js';
 import {
   PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences, setWatched,
 } from './preferences.js';
-import { isOwn } from './messages.js';
+import { engineApart as engine, isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
 import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-storage.js';
-import { startEngine } from './start-engine.js';
 
 const WATCH = 'watch';
 const CHECK_PLUGINS = 'check-plugins';
@@ -35,15 +35,6 @@ async function download(url, filename) {
     chrome.downloads.search({ id }).then(([item]) => item && settled(item.state));
   });
   return id;
-}
-
-async function engine(command, details = {}) {
-  await startEngine();
-  const answer = await chrome.runtime.sendMessage({ to: 'engine', command, ...details });
-  if (answer?.error) {
-    throw new Error(answer.error);
-  }
-  return answer?.value;
 }
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -105,12 +96,8 @@ async function watchSources(only = null) {
   return checked;
 }
 
-let watching = Promise.resolve();
-function watch(work) {
-  const done = watching.then(work);
-  watching = done.catch((error) => console.error('Source watch error:', error));
-  return done;
-}
+const watch = serial((error) => console.error('Source watch error:', error));
+const plugins = serial((error) => console.error('Plugin repository error:', error));
 
 async function checkPlugins(fresh = false) {
   const { [PLUGINS_SOURCE]: repository = null, [PLUGINS_UPDATE]: last } = await chrome.storage.local.get([PLUGINS_SOURCE, PLUGINS_UPDATE]);
@@ -153,13 +140,6 @@ async function changePlugins({ command, ids, revision }) {
   return record;
 }
 
-let updating = Promise.resolve();
-function plugins(work) {
-  const done = updating.then(work);
-  updating = done.catch((error) => console.error('Plugin repository error:', error));
-  return done;
-}
-
 async function checkPluginsDaily() {
   if (!await chrome.alarms.get(CHECK_PLUGINS)) {
     await chrome.alarms.create(CHECK_PLUGINS, { periodInMinutes: PLUGINS_CHECKED_EVERY });
@@ -168,24 +148,24 @@ async function checkPluginsDaily() {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === WATCH) {
-    watch(() => watchSources());
+    watch(watchSources);
   } else if (alarm.name === CHECK_PLUGINS) {
-    plugins(() => checkPlugins());
+    plugins(checkPlugins);
   }
 });
 chrome.runtime.onStartup.addListener(() => {
-  watch(() => watchSources());
+  watch(watchSources);
   checkPluginsDaily();
 });
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome') });
-  watch(() => watchSources());
+  watch(watchSources);
   checkPluginsDaily();
   plugins(() => checkPlugins(true));
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && PREFERENCE_KEYS.some((key) => key in changes)) {
-    watch(() => watchSources());
+    watch(watchSources);
   }
 });
 
@@ -232,7 +212,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       work = download(message.url, message.filename).then((id) => ({ id }));
       break;
     case 'checkPlugins':
-      work = plugins(() => checkPlugins()).then((record) => ({ record }));
+      work = plugins(checkPlugins).then((record) => ({ record }));
       break;
     case 'seenPages':
       work = watch(() => seenPages(message.notices));

@@ -6,16 +6,17 @@ export function addressesOf(urls) {
   return (urls ?? []).flatMap((entry) => [entry.url, ...addressesOf(entry.sub_urls)]);
 }
 
+export function* chaptersIn(sections, depth = 0) {
+  for (const chapter of sections ?? []) {
+    yield { chapter, depth };
+    yield* chaptersIn(chapter.sections, depth + 1);
+  }
+}
+
 export function pageUpdates(listed, sections) {
   const page = (address) => address.split('#')[0];
   const kept = new Set();
   const found = new Map();
-  function remember(chapters) {
-    for (const chapter of chapters ?? []) {
-      kept.add(page(chapter.source_url));
-      remember(chapter.sections);
-    }
-  }
   function visit(entries) {
     for (const entry of entries ?? []) {
       const url = page(entry.url);
@@ -23,7 +24,7 @@ export function pageUpdates(listed, sections) {
       visit(entry.sub_urls);
     }
   }
-  remember(sections);
+  for (const { chapter } of chaptersIn(sections)) kept.add(page(chapter.source_url));
   visit(listed);
   return { newPages: [...found.keys()], pageTitles: [...found.values()] };
 }

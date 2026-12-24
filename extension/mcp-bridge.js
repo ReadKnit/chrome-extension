@@ -1,3 +1,4 @@
+import { serial } from './serial.js';
 import { mcpAccess, sharedCollections } from './mcp-sharing.js';
 
 async function sharedRead(engine, query) {
@@ -20,7 +21,7 @@ export function mcpBridge(engine) {
   let port;
   let defaultProfile = false;
   let collections = false;
-  let pending = Promise.resolve();
+  const enqueue = serial();
 
   const newProfile = () => crypto.randomUUID().replaceAll('-', '');
 
@@ -92,8 +93,5 @@ export function mcpBridge(engine) {
       collections: Boolean(port && collections) };
   }
 
-  return (enabled, checkHost = false) => {
-    pending = pending.catch(() => {}).then(() => configure(enabled, checkHost));
-    return pending;
-  };
+  return (enabled, checkHost = false) => enqueue(() => configure(enabled, checkHost));
 }

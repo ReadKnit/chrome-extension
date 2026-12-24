@@ -1,7 +1,7 @@
 import { readerTour, closeTour } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates } from './settings-notices.js';
 import { h, fill, count } from './dom.js';
-import { missingText, searchWords } from './books.js';
+import { chaptersIn, missingText, searchWords } from './books.js';
 import { engine, engineApart } from './messages.js';
 import { enhanceChapter } from './reader.js';
 import { HeadingRail } from './heading-rail.js';
@@ -10,7 +10,7 @@ import { SPEAKING_CSS, Speech } from './speech.js';
 import documents from './reader-assets/document.js';
 import typography from './reader-assets/reader.js';
 import { openSettings } from './settings.js';
-import { cssOf, newPagesOf, setBookPreferences, siteOf, sitesOf } from './preferences.js';
+import { cssOf, newPagesOf, setBookPreferences, siteOf } from './preferences.js';
 import { menu } from './menu.js';
 import { ICONS, toolButton } from './icons.js';
 
@@ -93,9 +93,6 @@ export class BookView {
     this.request = 0;
     this.loadingChapter = null;
     this.imageUrls = [];
-    const fetch = this.refetch?.fetch;
-    this.lastFetched = fetch?.state;
-    this.lastReadSoFar = fetch ? `${fetch.id}:${fetch.readSoFar}` : null;
     this.tools = new ReadingTools(() => this.applyReading());
     this.listening = new AbortController();
     this.speech = new Speech({
@@ -140,21 +137,17 @@ export class BookView {
   }
 
   update(state) {
+    const previous = this.refetch?.fetch;
     this.state = state;
     if (!this.summary) {
       return;
     }
     const fetch = this.refetch?.fetch;
-    const readSoFar = fetch ? `${fetch.id}:${fetch.readSoFar}` : null;
-    const finished = fetch?.state === 'done' && this.lastFetched !== 'done';
-    const progressed = Boolean(fetch?.readSoFar) && readSoFar !== this.lastReadSoFar;
-    if (finished) {
-      this.load({ finished: true, first: Boolean(this.refetch?.first) });
-    } else if (progressed) {
+    if (fetch?.state === 'done' && previous?.state !== 'done') {
+      this.load({ first: this.refetch.first });
+    } else if (fetch?.readSoFar && (fetch.id !== previous?.id || fetch.readSoFar !== previous?.readSoFar)) {
       this.load({ live: true });
     }
-    this.lastFetched = fetch?.state;
-    this.lastReadSoFar = readSoFar;
     this.refreshHeader();
   }
 
@@ -164,28 +157,26 @@ export class BookView {
     this.refreshHeader();
   }
 
-  async load({ live = false, finished = false, first = false } = {}) {
+  async load({ live = false, first = false } = {}) {
     try {
       const outline = await engine('outline', { id: this.id });
       const wasSameChapter = this.preview.dataset.chapter === String(this.selected);
       const wasReady = this.preview.dataset.ready === 'true';
       const hadPendingImages = this.preview.dataset.pendingImages === 'true';
       const loadingSame = !wasSameChapter && this.loadingChapter !== null && this.loadingChapter === this.selected;
-      const keepPreview = (wasSameChapter && ((live && wasReady) || (finished && first && wasReady && !hadPendingImages)))
+      const keepPreview = (wasSameChapter && wasReady && (live || (first && !hadPendingImages)))
         || (live && loadingSame);
       if (!keepPreview) {
         this.headings.reset();
       }
-      this.chapters = outline.sections;
-      const rows = this.flatChapters();
+      this.chapters = [...chaptersIn(outline.sections)];
       this.links = new documents.Links({
-        sections: rows.map(({ chapter }) => ({ attribution: { source: chapter.source_url }, sections: [] })),
+        sections: this.chapters.map(({ chapter }) => ({ attribution: { source: chapter.source_url }, sections: [] })),
       }, (order) => String(order));
-      if (this.selected === null || !rows.some(({ chapter }) => chapter.display_order === this.selected)) {
-        this.selected = this.chapters[0]?.display_order ?? null;
-      }
+      const selectedRow = this.chapters.find(({ chapter }) => chapter.display_order === this.selected)?.chapter
+        ?? this.chapters[0]?.chapter;
+      this.selected = selectedRow?.display_order ?? null;
       const stillSameChapter = this.preview.dataset.chapter === String(this.selected);
-      const selectedRow = rows.find(({ chapter }) => chapter.display_order === this.selected)?.chapter;
       const nowReady = Boolean(selectedRow && !this.failureOf(selectedRow));
       this.refreshChapters();
       if (keepPreview && (stillSameChapter || loadingSame)) {
@@ -222,7 +213,7 @@ export class BookView {
   }
 
   go(place) {
-    const chapter = place?.chapter ?? this.chapters[0]?.display_order ?? null;
+    const chapter = place?.chapter ?? this.chapters[0]?.chapter.display_order ?? null;
     const shown = this.place;
     this.place = place ?? {};
     if (chapter === this.selected && this.preview.dataset.chapter === String(chapter) && (shown.found ?? null) === (this.place.found ?? null)) {
@@ -397,7 +388,7 @@ export class BookView {
       }
       const [file, hash = ''] = href.split('#');
       const order = file ? Number(file) : this.selected;
-      if (this.flatChapters().some(({ chapter }) => chapter.display_order === order)) {
+      if (this.chapters.some(({ chapter }) => chapter.display_order === order)) {
         this.navigate(order, hash ? decodeURIComponent(hash) : null);
       }
     });
@@ -437,7 +428,7 @@ export class BookView {
 
 
   speakNext() {
-    const rows = this.flatChapters();
+    const rows = this.chapters;
     const next = rows[rows.findIndex(({ chapter }) => chapter.display_order === this.selected) + 1]?.chapter;
     if (next) {
       this.navigate(next.display_order);
@@ -569,7 +560,7 @@ export class BookView {
     this.backButton = toolButton({ name: 'Back', icon: ICONS.back, title: 'Back to previous location', onclick: () => history.back() });
     this.forwardButton = toolButton({ name: 'Forward', icon: ICONS.forward, title: 'Forward to next location', onclick: () => history.forward() });
     this.settingsButton = markingUpdates(toolButton({
-      name: 'Settings', icon: ICONS.settings, title: SETTINGS_TITLE, onclick: () => openSettings({ pane: 'sources', sites: sitesOf(this.state.books) }),
+      name: 'Settings', icon: ICONS.settings, title: SETTINGS_TITLE, onclick: () => openSettings({ getBooks: () => this.state.books }),
     }));
     this.toolsButton = toolButton({
       name: 'Reading Tools', icon: ICONS.text, title: 'Reading Tools: adjust preview theme, font, width, and text zoom',
@@ -593,7 +584,8 @@ export class BookView {
     this.anchorPopover(this.speech.voiceButton, this.speech.menu);
   }
 
-  refreshPlace(rows = this.flatChapters()) {
+  refreshPlace() {
+    const rows = this.chapters;
     const at = rows.findIndex(({ chapter }) => chapter.display_order === this.selected);
     const previous = this.chapterRows.querySelector('.selected');
     const current = this.chapterRows.querySelectorAll('.chapter')[at];
@@ -905,18 +897,6 @@ export class BookView {
     this.speakButton.querySelector('.tool-icon').innerHTML = active ? ICONS.stop : ICONS.speak;
   }
 
-  flatChapters() {
-    const rows = [];
-    const add = (sections, depth) => {
-      for (const chapter of sections) {
-        rows.push({ chapter, depth });
-        add(chapter.sections, depth + 1);
-      }
-    };
-    add(this.chapters, 0);
-    return rows;
-  }
-
   failureOf(chapter) {
     const missing = this.summary?.missing.find((item) => item.kind === 'page' && item.address === chapter.source_url);
     const fetch = this.refetch?.isWorking ? this.refetch.fetch : null;
@@ -927,7 +907,7 @@ export class BookView {
   }
 
   refreshChapters() {
-    const rows = this.flatChapters();
+    const rows = this.chapters;
     this.contents.hidden = !rows.length;
     this.hideChapterHint();
     fill(this.chapterRows, rows.map(({ chapter, depth }, index) => {
@@ -949,7 +929,7 @@ export class BookView {
         failure?.pending ? h('span.pending-mark', { 'aria-label': 'Not downloaded yet' }, '…')
         : failure ? h('span.failed-mark', { 'aria-label': 'Failed to download' }, '⚠') : null, chapter.title));
     }));
-    this.refreshPlace(rows);
+    this.refreshPlace();
   }
 
   chapterMenu(event, chapter) {

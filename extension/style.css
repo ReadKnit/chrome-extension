@@ -787,7 +787,8 @@ ul.plugin-approvals select, ul.plugin-approvals input { width: 100%; }
 .context-menu button { flex-shrink: 0; overflow-wrap: anywhere; text-align: start; }
 @media (prefers-reduced-motion: no-preference) {
   .book-row { transition: background-color 140ms ease, opacity 120ms ease; }
-  .book-row:is(.selected, .picked) { transition: background-color 140ms ease, color 140ms ease, opacity 120ms ease; }
+  /* Fading both colors through a theme change makes the title briefly unreadable. */
+  .book-row:is(.selected, .picked) { transition: opacity 120ms ease; }
   .book-actions { transition: opacity 120ms ease; }
   .book-row:is(:hover, :focus-visible, :has(:focus-visible)) .book-title > span {
     /* Compare the title viewport with the full text, leaving room for the controls and fade. */

@@ -5,14 +5,14 @@ import { h, fill, count, sheet } from './dom.js';
 import { ICONS } from './icons.js';
 import {
   describeInterval, forgetBooks, isMuted, nextCheckOf, readPreferences,
-  resetPreferences, setBookPreferences, saveSettings, siteCssOf, siteOf, siteOfAddress,
+  resetPreferences, setBookPreferences, saveSettings, siteCssOf, siteOf, siteOfAddress, sitesOf,
 } from './preferences.js';
 import { detailsOf, sourceOf } from './books.js';
-import { engine } from './messages.js';
+import { askBackground, engine } from './messages.js';
 import { addPlugin, isSecure, optionsFrom, readPlugin, readPlugins, removePlugin, resetPluginOptions, setPluginEnabled } from './plugins.js';
 import { PLUGINS_REPOSITORY } from './plugin-repository.js';
 import {
-  askBackground, contentNotices, contentSimulation, installSimulatedPlugins, markPluginsSeen, notices, pendingPages, unseenPlugins,
+  contentNotices, contentSimulation, installSimulatedPlugins, markPluginsSeen, notices, pendingPages, unseenPlugins,
   pluginRecord, simulatePluginUpdates,
 } from './settings-notices.js';
 
@@ -185,7 +185,7 @@ function advanced() {
           does: () => deleteAll(true, async () => {
             await chrome.storage.local.clear();
             localStorage.clear();
-            await chrome.runtime.sendMessage({ to: 'background', command: 'stopEngine' });
+            await askBackground('stopEngine');
           }),
         }))),
     message,
@@ -540,7 +540,7 @@ function debuggingPane(signal) {
     pluginSimulation(signal), contentSimulation(signal));
 }
 
-export async function openSettings({ pane = 'sources', sites = [] } = {}) {
+export async function openSettings({ pane = 'sources', getBooks }) {
   const controller = new AbortController();
   const { signal } = controller;
   if (unseenPlugins().length && pane === 'sources') {
@@ -548,7 +548,7 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
   }
   const { sources, autoHideTitleBar } = await readPreferences();
   const autoHide = h('input.switch', { type: 'checkbox', checked: autoHideTitleBar });
-  const suggestions = h('datalist', { id: 'library-sites' }, sites.map((site) => h('option', { value: site })));
+  const suggestions = h('datalist', { id: 'library-sites' }, sitesOf(getBooks()).map((site) => h('option', { value: site })));
   const message = h('p.error.settings-message', { hidden: true });
   const say = (text) => {
     message.textContent = text;
@@ -647,7 +647,7 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
       const slot = h('div');
       panes.mcp.element = slot;
       fill(slot, h('p.meta', 'Checking access…'));
-      mcpPane().then((panel) => fill(slot, panel)).catch((error) => fill(slot, h('p.error', error.message)));
+      mcpPane(getBooks).then((panel) => fill(slot, panel)).catch((error) => fill(slot, h('p.error', error.message)));
     }
     fill(content, panes[pane].element);
     if (name === 'plugins') panes.plugins.acknowledge();
@@ -790,14 +790,16 @@ export async function editBookWatch(book) {
     checkButton.disabled = true;
     message.hidden = true;
     fill(found, h('p.working', {}, h('span.spinner'), `Checking ${sourceOf(book).address}…`));
-    const answer = await chrome.runtime.sendMessage({ to: 'background', command: 'checkSource', id: book.id });
-    if (answer?.error) {
-      message.textContent = answer.error;
+    try {
+      await askBackground('checkSource', { id: book.id });
+      preferences = await readPreferences();
+    } catch (error) {
+      message.textContent = error.message;
       message.hidden = false;
+    } finally {
+      drawFound();
+      checkButton.disabled = false;
     }
-    preferences = await readPreferences();
-    drawFound();
-    checkButton.disabled = false;
   });
 
   const { done, show } = sheet('sheet',

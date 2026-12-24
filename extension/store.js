@@ -1,3 +1,4 @@
+import { askBackground } from './messages.js';
 import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
 import { pageUpdates, sourceJson } from './books.js';
@@ -309,11 +310,8 @@ async function save(bytes, filename) {
   const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   try {
-    const answer = await chrome.runtime.sendMessage({ to: 'background', command: 'download', url, filename });
-    if (answer?.error) {
-      throw new Error(answer.error);
-    }
-    return answer.id;
+    const { id } = await askBackground('download', { url, filename });
+    return id;
   } finally {
     URL.revokeObjectURL(url);
   }

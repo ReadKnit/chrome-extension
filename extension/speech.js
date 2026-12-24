@@ -73,13 +73,6 @@ export class Speech {
     this.note = '';
     this.chromeVoices = null;
     this.buildControls();
-    this.voicesChanged = () => this.loadVoices();
-  }
-
-  async loadVoices() {
-    this.chromeVoices = await chrome.tts.getVoices();
-    this.fillVoices();
-    this.refresh();
   }
 
   get voices() {
@@ -105,16 +98,25 @@ export class Speech {
     this.refresh();
   }
 
-  async start(document, chapter, { autoplay = true } = {}) {
+  start(document, chapter) {
     this.open = true;
     this.load(document, chapter);
     this.refresh();
     this.changed();
-    // Asking Chrome for system voices can stall other browser requests.
-    chrome.tts.onVoicesChanged.addListener(this.voicesChanged);
+    // Chrome can return an empty list before local voices are ready. Playback
+    // or cancellation advances the turn, so later updates only refresh the menu.
     const turn = this.turn;
-    await this.loadVoices();
-    if (autoplay && this.open && this.turn === turn) this.play();
+    const load = async () => {
+      const voices = await chrome.tts.getVoices();
+      if (!this.open || this.voicesChanged !== load) return;
+      this.chromeVoices = voices;
+      this.fillVoices();
+      if (this.turn === turn && this.voice) this.play();
+      else this.refresh();
+    };
+    this.voicesChanged = load;
+    chrome.tts.onVoicesChanged.addListener(load);
+    return load();
   }
 
   enableParagraphPlayback(document) {

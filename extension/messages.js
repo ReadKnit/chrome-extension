@@ -1,6 +1,7 @@
 import { startEngine } from './start-engine.js';
+import { serial } from './serial.js';
 
-let asked = Promise.resolve();
+const enqueue = serial();
 
 export const isOwn = (sender) => [sender.origin, sender.url].every((from) => from === undefined || from.startsWith(location.origin));
 
@@ -21,29 +22,35 @@ async function withinDeadline(work, description) {
   }
 }
 
-export function request(message) {
-  return withinDeadline(chrome.runtime.sendMessage(message), `${message.to} (${message.command})`);
-}
-
-async function send(command, details) {
-  await withinDeadline(startEngine(), 'library engine during startup');
-  const message = { to: 'engine', command, ...details };
-  const answer = ['state', 'open', 'session'].includes(command)
-    ? await request(message) : await chrome.runtime.sendMessage(message);
-  if (!answer) throw new Error('The library engine disconnected. Reopen ReadKnit to check the result.');
-  if (answer.error) {
-    throw Object.assign(new Error(answer.error), { code: answer.code });
+async function request(message) {
+  const { to, command } = message;
+  const snapshot = to === 'engine' && (command === 'state' || command === 'session');
+  if (to === 'engine' && !snapshot) {
+    await withinDeadline(startEngine(), 'library engine during startup');
   }
-  return answer?.value;
-}
-
-export function engine(command, details = {}) {
-  const answer = asked.then(() => send(command, details));
-  asked = answer.catch(() => {});
+  const work = snapshot ? startEngine(message) : chrome.runtime.sendMessage(message);
+  const bounded = snapshot || command === 'open' || (command === 'mcp' && message.checkHost);
+  const answer = bounded ? await withinDeadline(work, `${to} (${command})`) : await work;
+  if (!answer) {
+    const target = to === 'engine' ? 'library engine' : 'background worker';
+    throw new Error(`The ${target} disconnected. Reopen ReadKnit to check the result.`);
+  }
+  if (answer.error) throw Object.assign(new Error(answer.error), { code: answer.code });
   return answer;
 }
 
-export const engineApart = (command, details = {}) => send(command, details);
+export function askBackground(command, details = {}) {
+  return request({ ...details, to: 'background', command });
+}
+
+export async function engineApart(command, details = {}) {
+  const answer = await request({ ...details, to: 'engine', command });
+  return answer.value;
+}
+
+export function engine(command, details) {
+  return enqueue(() => engineApart(command, details));
+}
 
 export function onEngineChange(refresh) {
   let refreshing = null;

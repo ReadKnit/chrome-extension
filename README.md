@@ -27,11 +27,12 @@ Requires Chrome 134 or later.
 Try saving just the chapter on ownership from _The Rust Programming Language_.
 
 1. Open [What Is Ownership?](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html) and click the ReadKnit icon in Chrome.
-2. In **New Book**, select **4. Understanding Ownership**, **4.2. References and Borrowing**, and **4.3. The Slice Type**. Leave the current page (4.1) checked.
-3. Click **Fetch 4 Pages**. Track progress as ReadKnit saves a clean, linked copy of the chapter in the background.
-4. Open **Library** and search for `borrowing`. Select a result to jump to the highlighted passage.
+2. In **New Book**, wait for the scan to finish. Uncheck **Include referenced pages** and click **Deselect All**.
+3. Select **4. Understanding Ownership**, **4.1. What is Ownership?** (the current page), **4.2. References and Borrowing**, and **4.3. The Slice Type**.
+4. Confirm that the button says **Fetch 4 Pages**, then click it. You can close the popup while ReadKnit saves the book.
+5. Open **Library** and search for `borrowing`. Select a result to jump to the highlighted passage.
 
-<p align="center"><img src="art/toc-selection.png" width="880" alt="The New Book dialog shows the chapter overview and three sections on ownership selected out of 111 pages."></p>
+<p align="center"><img src="art/toc-selection.png" width="480" alt="The New Book dialog shows the chapter overview and three sections on ownership selected out of 111 pages."></p>
 
 ### Choose your own pages
 

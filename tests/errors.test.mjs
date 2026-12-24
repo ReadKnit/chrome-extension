@@ -35,7 +35,8 @@ globalThis.chrome = {
 };
 
 const { HeadingRail } = await import('../extension/heading-rail.js');
-const { onEngineChange } = await import('../extension/messages.js');
+const { serial } = await import('../extension/serial.js');
+const { askBackground, engine, onEngineChange } = await import('../extension/messages.js');
 const { Store } = await import('../extension/store.js');
 
 test('HeadingRail.read propagates engine failures and clears failed cache entries for retry', async () => {
@@ -96,4 +97,52 @@ test('Store incremental keepSoFar propagates real storage errors and stays quiet
   cancelledFetch.begin('fetching');
   cancelledFetch.saveRequest = Promise.resolve({ source: '{}' });
   await assert.doesNotReject(() => cancelledFetch.keepSoFar({ title: 'Cancelled' }));
+});
+
+test('independent queues keep their order and recover from a rejected job', async () => {
+  const watch = serial();
+  const plugins = serial();
+  let release;
+  const first = watch(() => new Promise((_, reject) => { release = reject; }));
+  let resumed = false;
+  const next = watch(() => { resumed = true; });
+  assert.equal(await plugins(() => 42), 42);
+  assert.equal(resumed, false);
+  release(new Error('offline'));
+  await assert.rejects(first, /offline/);
+  await next;
+  assert.equal(resumed, true);
+});
+
+test('snapshots probe directly and recover a lost response without replaying writes', async () => {
+  const commands = [];
+  sendHandler = async ({ command }) => {
+    commands.push(command);
+    if (command === 'ready') return { value: true };
+    if (command === 'state' && commands.length > 1) return { value: { books: [] } };
+  };
+  assert.deepEqual(await engine('state'), { books: [] });
+  await assert.rejects(engine('delete', { id: 7 }), /library engine disconnected/);
+  assert.deepEqual(commands, ['state', 'state', 'ready', 'delete']);
+});
+
+test('a closed channel can be retried but an engine error ends the read', async () => {
+  let attempts = 0;
+  sendHandler = async () => {
+    if (++attempts === 1) throw new Error('Could not establish connection. Receiving end does not exist.');
+    return { error: 'Library unavailable', code: 'BUSY' };
+  };
+  await assert.rejects(engine('session', { tabId: 1 }), { message: 'Library unavailable', code: 'BUSY' });
+  assert.equal(attempts, 2);
+});
+
+test('background calls preserve response data and report lost replies and error codes', async () => {
+  sendHandler = async ({ to, command }) => {
+    assert.equal(to, 'background');
+    if (command === 'download') return { id: 9 };
+    if (command === 'checkSource') return { error: 'Access denied', code: 'DENIED' };
+  };
+  assert.deepEqual(await askBackground('download'), { id: 9 });
+  await assert.rejects(askBackground('checkSource'), { message: 'Access denied', code: 'DENIED' });
+  await assert.rejects(askBackground('stopEngine'), /background worker disconnected/);
 });

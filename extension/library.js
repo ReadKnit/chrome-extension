@@ -16,7 +16,7 @@ import { editBookCss, editBookDetails, editBookWatch, openSettings } from './set
 import { menu, SEPARATOR } from './menu.js';
 import {
   TOP_LEVEL, cssOf, forgetBook, newPagesOf, onPreferencesChange, readPreferences,
-  removeCollection, renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf, sitesOf,
+  removeCollection, renameCollection, saveBookOrder, saveCollectionOrder, setCollectionCollapsed, siteOf,
 } from './preferences.js';
 
 const FOLDED = 'libraryFolded';
@@ -291,7 +291,7 @@ class LibraryPage {
   }
 
   openSettings(pane) {
-    return openSettings({ pane, sites: sitesOf(this.state.books) });
+    return openSettings({ pane, getBooks: () => this.state.books });
   }
 
 
@@ -474,6 +474,13 @@ class LibraryPage {
     return this.exports.some((task) => task.working && task.ids.has(book.id));
   }
 
+  async removeCollection(name, topLevel) {
+    await this.reload();
+    const { books, errorMessage } = this.state;
+    if (errorMessage) throw new Error(errorMessage);
+    await removeCollection(name, topLevel, books.map(({ id }) => id));
+  }
+
   async deleteBooks(books, collection) {
     if (this.deleting || !books.length) return;
     if (books.some((book) => this.exporting(book))) {
@@ -496,18 +503,12 @@ class LibraryPage {
           failures.push(`Couldn't delete “${book.title}”: ${error.message}`);
         }
       }
-      if (collection && !failures.length) {
-        try {
-          const { books: live, errorMessage } = await engine('state');
-          if (errorMessage) throw new Error(errorMessage);
-          await removeCollection(collection, [], live.map(({ id }) => id));
-        } catch (error) {
-          failures.push(error.message);
-        }
-      }
-      this.say(failures.join(' '));
-      await this.reload();
+      if (collection && !failures.length) await this.removeCollection(collection);
+      else await this.reload();
+    } catch (error) {
+      failures.push(error.message);
     } finally {
+      this.say(failures.join(' '));
       this.deleting = false;
       this.refreshSelection();
     }
@@ -895,10 +896,8 @@ class LibraryPage {
       clearTimeout(pending);
       const remove = async () => {
         try {
-          const { books: live, errorMessage } = await engine('state');
-          if (errorMessage) throw new Error(errorMessage);
           const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
-          await removeCollection(name, ids, live.map(({ id }) => id));
+          await this.removeCollection(name, ids);
           this.say('');
         } catch (error) {
           this.say(error.message);
@@ -1069,7 +1068,7 @@ const welcome = asked.has('welcome');
 if (welcome) enableTour();
 const page = new LibraryPage();
 followReadingTheme(() => page.screen?.tools);
-onEngineChange(() => page.reload());
+onEngineChange(() => page.reload().catch(error => page.say(error.message)));
 onPreferencesChange((preferences) => page.preferencesChanged(preferences));
 window.addEventListener('popstate', (event) => page.went(event.state));
 history.scrollRestoration = 'manual';

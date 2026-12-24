@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareBooks, pageUpdates } from '../extension/books.js';
+import { chaptersIn, compareBooks, pageUpdates } from '../extension/books.js';
 
 const books = [
   { id: 1, title: 'Volume 10', created_at: 100 },
@@ -38,4 +38,14 @@ test('page updates retain discovery order and titles across nested links and fra
   ];
   const sections = [{ source_url: 'a', sections: [{ source_url: 'b#end' }] }];
   assert.deepEqual(pageUpdates(listed, sections), { newPages: ['c', 'd'], pageTitles: ['Chapter C', ''] });
+});
+
+test('chapter traversal preserves reading order and nesting depth across siblings', () => {
+  const sections = [
+    { title: 'A', sections: [{ title: 'B', sections: [{ title: 'C' }] }, { title: 'D' }] },
+    { title: 'E' },
+  ];
+  assert.deepEqual(Array.from(chaptersIn(sections), ({ chapter, depth }) => [chapter.title, depth]), [
+    ['A', 0], ['B', 1], ['C', 2], ['D', 1], ['E', 0],
+  ]);
 });

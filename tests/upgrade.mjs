@@ -81,7 +81,7 @@ test('an existing library remains searchable offline across an in-place extensio
   const found = library.locator('.book-row', { hasText: 'Coastal Archives' });
   await found.click();
   assert.equal(Number(await found.getAttribute('data-book')), book);
-  const frame = library.frameLocator('iframe.preview');
+  const frame = library.frameLocator('iframe.preview[data-ready="true"]');
   const paragraph = frame.locator('p', { hasText: 'Oceanographers' }).first();
   const style = await paragraph.evaluate(p => [getComputedStyle(p).letterSpacing, getComputedStyle(p).fontFamily]);
   assert.equal(style[0], '2px');

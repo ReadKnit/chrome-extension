@@ -2,7 +2,7 @@ import { count, fill, h } from './dom.js';
 import { DEBUG_BUILD } from './debugging.js';
 import { ICONS, svg } from './icons.js';
 import { bookIcon } from './library-rows.js';
-import { engine } from './messages.js';
+import { askBackground, engine } from './messages.js';
 import { PLUGINS_UPDATE } from './plugin-storage.js';
 import { siteOf, WATCHED } from './preferences.js';
 
@@ -132,12 +132,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (key in changes) load({ [key]: changes[key].newValue });
   }
 });
-
-export async function askBackground(command, details = {}) {
-  const answer = await chrome.runtime.sendMessage({ to: 'background', command, ...details });
-  if (answer?.error) throw new Error(answer.error);
-  return answer.record;
-}
 
 function endSimulation() {
   simulation = null;

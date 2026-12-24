@@ -9,13 +9,18 @@ followReadingTheme();
 let tab = null;
 let session = null;
 
-const ask = async (command, details = {}) => {
-  const answer = await engine(command, { tabId: tab.id, ...details });
-  if (command !== 'session') {
+function failed(error) {
+  fill(view, h('p.error', {}, error.message));
+}
+
+async function ask(command, details = {}) {
+  try {
+    await engine(command, { tabId: tab.id, ...details });
     await refresh();
+  } catch (error) {
+    failed(error);
   }
-  return answer;
-};
+}
 
 async function pageInTab() {
   try {
@@ -38,7 +43,7 @@ async function pageInTab() {
 }
 
 async function refresh() {
-  session = await ask('session');
+  session = await engine('session', { tabId: tab.id });
   render();
 }
 
@@ -161,14 +166,14 @@ function outline() {
           event.preventDefault();
           dropMarks(row);
           if (dragged !== null && dragged !== entry.id) {
-            engine('move', { tabId: tab.id, id: dragged, beside: entry.id, below: isBelow(event, row) });
+            engine('move', { tabId: tab.id, id: dragged, beside: entry.id, below: isBelow(event, row) }).catch(failed);
           }
         },
         ondragend: () => {
           dragged = null;
           row.classList.remove('dragged');
           if (drawAfterDrag) {
-            refresh();
+            refresh().catch(failed);
           }
         },
         onkeydown: (event) => {
@@ -359,11 +364,10 @@ async function start() {
         h('span.tool-icon', { innerHTML: ICONS.library }), 'Library')),
     view);
   fill(view, h('p.working', {}, h('span.spinner'), 'Reading page…'));
-  onEngineChange(refresh);
+  onEngineChange(() => refresh().catch(failed));
   const page = await pageInTab();
   if (page) await ask('open', { page });
-  else await engine('closeSession', { tabId: tab.id });
-  await refresh();
+  else await ask('closeSession');
 }
 
-start().catch((error) => fill(view, h('p.error', {}, error.message)));
+start().catch(failed);

@@ -1,3 +1,4 @@
+import { serial } from '../serial.js';
 import { renderChapter, chapterHeadings } from './chapter.js';
 import { readBook } from '../mcp-read.js';
 
@@ -6,7 +7,7 @@ import { STATE, LENGTH, WAITING, FAILED, decodeWrites } from './bridge.js';
 
 const LIBRARY_NAME = 'library.sqlite3';
 
-const ready = init();
+let ready;
 let library;
 let bridge;
 let current = 0;
@@ -120,7 +121,7 @@ const calls = {
   linksInHtml: async (html, url) => wasm.linksInHtml(html, url),
 };
 
-let queue = Promise.resolve();
+const enqueue = serial();
 
 onmessage = ({ data: message }) => {
   if (message.type === 'bridge') {
@@ -128,11 +129,11 @@ onmessage = ({ data: message }) => {
     return;
   }
   const { id, method, args, courtesy } = message;
-  queue = queue.then(async () => {
-    await ready;
-    current = id;
-    loader.courtesy = courtesy;
+  enqueue(async () => {
     try {
+      await (ready ??= init());
+      current = id;
+      loader.courtesy = courtesy;
       postMessage({ type: 'result', id, result: await calls[method](...args) });
     } catch (error) {
       postMessage({ type: 'result', id, error: { message: error.message ?? String(error), code: error.code ?? 'unspecified' } });
