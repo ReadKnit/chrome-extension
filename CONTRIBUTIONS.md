@@ -92,16 +92,20 @@ and audible playback tests on an isolated desktop.
 
 ## Package a release
 
-For a development ZIP, run `npm run package`. For a release, start from a clean
-checkout with the engine and plugins installed. Release builds require identifiable
-Git commits for all three components.
+For a development ZIP with the installed engine, run `npm run package`.
+For a release, run this command from a clean checkout with `zip` on your PATH.
 
 ```bash
-npm run package -- --release
+npm run package:release
 ```
 
-Extract `dist/readknit-<version>.zip` and run the tests with
-`READKNIT_EXTENSION_DIR` set to the extracted directory. Then verify the same ZIP.
+This fetches the latest public WASM engine, installs dependencies and plugins,
+builds `dist/readknit-<version>.zip` and verifies it against the build record.
+The extension, engine and plugins must each have an identifiable Git revision.
+The command does not publish the ZIP.
+
+Extract the ZIP and run the tests with `READKNIT_EXTENSION_DIR` set to the
+extracted directory. After testing, verify the same ZIP without rebuilding it.
 
 ```bash
 npm run verify -- --release
