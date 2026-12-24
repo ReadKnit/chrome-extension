@@ -105,7 +105,9 @@ Turn on sharing with the switch beside **MCP**. All books are shared the first t
 
 1. **Select books.** Use the Library checkbox for all current and future books, or choose individual books and collections. Fully checked collections include future additions. Uncheck any member to keep new additions private. Changes apply immediately. Under **Allowed tools**, uncheck any tool to block its calls for all local clients. Clients may still display disabled tools.
 2. **Connect your assistant.** Choose Claude, Codex, Gemini, Grok, Cursor or **Other** for a local stdio client. For Claude and Codex, choose the app or configuration method. Follow the displayed instructions once, then expand **Check the connection**. ReadKnit remembers your choice in this Chrome profile. The picker changes the instructions only. Sharing permissions apply to all connected clients. Keep Chrome running and sharing enabled. Updated hosts remember the first shared profile for `rknit mcp --chrome`. Other profiles include their ID in the generated instructions.
-3. **Try asking your assistant.** Use `list_collections` to see named collections and their shared book IDs. Ask “Which books can you see in my ReadKnit library?” (`list_documents`), then “Show me the newest book’s table of contents” (`get_document`) and “Summarize its first section” (`read_section`). To look across books, ask “Which chapters mention climate change?” (`search`). To narrow results, ask “Search for climate change in my Research collection.” Both `list_documents` and `search` accept an optional `collection` argument with the exact name from `list_collections`.
+3. **Try asking your assistant.** Ask “Which books can you see in my ReadKnit library?” (`list_documents`), then “Show me the newest book’s table of contents” (`get_document`) and “Summarize its first section” (`read_section`). To look across books, ask “Which chapters mention climate change?” (`search`).
+
+Use the same `rknit` executable for registration and your assistant. When the host confirms collection support, Settings also shows `list_collections`. Use an exact name from its results as the optional `collection` argument to `list_documents` or `search`. The crates.io 0.0.5 CLI provides the four basic tools and can ignore collection filters. **Use the sharing checkboxes to restrict access.**
 
 If an earlier version moved books to a local SQLite file, they remain there. Stop older MCP servers and replace their file-based configuration to use the browser library.
 
@@ -126,7 +128,7 @@ Choose exactly one engine source when you run the installer.
 | `scripts/fetch_engine.sh --commit SHA` | Fetch and verify a full 40-character [rknit commit SHA](https://github.com/ReadKnit/rknit/commits/main/) and build it in a temporary checkout. |
 | `scripts/fetch_engine.sh --public` | Download the prebuilt WASM archive from the [latest public release](https://github.com/ReadKnit/rknit/releases/latest) and verify its SHA-256 checksum. No Rust toolchain is needed. |
 
-All modes require `discoverPages()` for merged discovery and `Library.section()` and `Library.asset()` for on-demand reading. If the latest release lacks these methods, `--public` stops without replacing the installed engine. Choose a compatible commit or local checkout instead.
+The installer checks the functions and library methods used by the worker, including `discoverPages()`, `Library.section()` and `Library.asset()`. An incompatible engine stops installation before replacing the existing files.
 
 For `--local` and `--commit`, first install Rust and LLVM with WebAssembly support. Match the `wasm-bindgen-cli` version to the engine’s `Cargo.lock`. For example, for an engine using `wasm-bindgen` 0.2.130, run
 
@@ -147,7 +149,8 @@ Under **Debugging → Content updates**, choose books and a page count for each,
 ### Run a second copy or package a release
 
 - `npm run side-by-side` creates `ReadKnit (<branch>)` in `dist/side-by-side/`. Load that folder unpacked alongside your regular installation.
-- `npm run package` creates `dist/readknit-<version>.zip` with the engine, built-in plugins, license, and third-party notices.
+- `npm run package` creates `dist/readknit-<version>.zip` with the engine, built-in plugins, license and third-party notices. Keep the adjacent `.build.json` with your test results. It records the ZIP checksum, input hashes and available source revisions.
+- For a release, start from a fresh, clean Git checkout. Install the engine and plugins, then run `npm run package -- --release`. This requires identifiable Git commits for the extension, engine and plugins. Run `npm run verify -- --release` after testing to check the archive and build inputs against the record. Rebuild and retest if they change.
 
 ### Run the tests
 
@@ -158,7 +161,11 @@ npx playwright install chromium
 npm test
 ```
 
-Set `READKNIT_SCREENSHOTS=<dir>` to save screenshots during the test run.
+Set `READKNIT_SCREENSHOTS=<dir>` to save screenshots. To exercise a packaged build, set `READKNIT_EXTENSION_DIR` to the unzipped directory containing `manifest.json`. Browser tests load that directory. Unit tests use the installed sources. Set `READKNIT_CHROME` to a Chrome for Testing executable to use a specific browser version.
+
+On macOS or Linux, run `npm run test:released-cli` to check the installed `rknit` in a separate test profile. Set `READKNIT_RELEASE_CLI` to select a specific binary. This compares the assistant's tools with Settings and verifies that changing the sharing selection and disconnecting take effect.
+
+Set `READKNIT_PREVIOUS_DIR` to the unzipped previous release and run `npm run test:upgrade`. This saves a book in a temporary profile, upgrades in place, then checks offline reading, preferences, search and highlighting.
 
 ## License
 

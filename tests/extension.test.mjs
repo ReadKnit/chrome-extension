@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const extension = resolve(here, '../extension');
+const extension = process.env.READKNIT_EXTENSION_DIR ? resolve(process.env.READKNIT_EXTENSION_DIR) : resolve(here, '../extension');
 const handbook = resolve(here, '../../rknit/fixtures/handbook');
 const site = resolve(here, 'fixtures');
 
@@ -310,6 +310,7 @@ async function launch(profile) {
   return chromium.launchPersistentContext(profile, {
     env: { ...process.env, HOME: profile },
     channel: 'chromium',
+    executablePath: process.env.READKNIT_CHROME || undefined,
     headless: true,
     viewport: { width: 1280, height: 800 },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP other.test 127.0.0.1, MAP api.github.com ~NOTFOUND'],
@@ -3825,23 +3826,34 @@ function rknitBuilt() {
   return resolve(rustCore, process.env.CARGO_TARGET_DIR || 'target', 'debug/rknit');
 }
 
-async function assistant() {
-  const server = spawn(rknitBuilt(), ['mcp', '--chrome'], { env: { ...process.env, HOME: profile }, stdio: ['pipe', 'pipe', 'ignore'] });
+async function assistant(binary = rknitBuilt(), args = []) {
+  const server = spawn(binary, ['mcp', '--chrome', ...args], { env: { ...process.env, HOME: profile }, stdio: ['pipe', 'pipe', 'ignore'] });
   const answers = new Map();
+  function stopped(error) {
+    for (const { reject } of answers.values()) reject(error);
+    answers.clear();
+  }
+  server.on('error', stopped);
+  server.on('exit', () => stopped(new Error('MCP server stopped')));
   createInterface({ input: server.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
-    answers.get(message.id)?.(message);
+    answers.get(message.id)?.resolve(message);
+    answers.delete(message.id);
   });
   const send = (message) => server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   let asked = 0;
-  const ask = (method, params) => new Promise((answered) => {
+  const ask = (method, params) => new Promise((resolve, reject) => {
+    if (server.exitCode !== null) return reject(new Error('MCP server stopped'));
     asked += 1;
-    answers.set(asked, answered);
+    answers.set(asked, { resolve, reject });
     send({ id: asked, method, params });
   });
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'extension.test', version: '0' } });
   send({ method: 'notifications/initialized' });
   return {
+    async tools() {
+      return (await ask('tools/list', {})).result.tools;
+    },
     async call(name, args = {}) {
       const { result, error } = await ask('tools/call', { name, arguments: args });
       assert.ok(!error && !result.isError, JSON.stringify(error ?? result));
@@ -3919,8 +3931,11 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.equal(await picker.locator('.book-row input:checked').count(), own.length);
   assert.deepEqual(await settings.locator('.mcp-steps h3').allTextContents(),
     ['Select books', 'Connect your assistant', 'Try asking Claude']);
-  assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(),
-    ['list_collections', 'list_documents', 'get_document', 'read_section', 'search']);
+  // Some source builds support collections but predate the capability handshake.
+  const confirmed = await settings.getByText(/may ignore collection filters/).count() === 0;
+  const examples = ['list_documents', 'get_document', 'read_section', 'search'];
+  if (confirmed) examples.unshift('list_collections');
+  assert.deepEqual(await settings.locator('.mcp-examples code').allTextContents(), examples);
   const agents = settings.getByRole('group', { name: 'Assistant', exact: true });
   const agent = (name) => agents.getByRole('button', { name, exact: true });
   const app = settings.getByRole('combobox', { name: 'App', exact: true });
@@ -4020,10 +4035,11 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   await drawingBox.uncheck();
   assert.equal(await group.evaluate((box) => box.indeterminate), true);
   assert.deepEqual(JSON.parse(await mcp.call('list_collections')), [{ name: 'Research', document_ids: [styled.id] }]);
-  const collections = settings.getByLabel('list_collections', { exact: true });
-  await collections.uncheck();
-  await assert.rejects(mcp.call('list_collections'));
-  await collections.check();
+  const tool = confirmed ? 'list_collections' : 'list_documents';
+  const allowed = settings.getByLabel(tool, { exact: true });
+  await allowed.uncheck();
+  await assert.rejects(mcp.call(tool));
+  await allowed.check();
   assert.deepEqual(await selectedIds(), [styled.id]);
   assert.deepEqual(await selectedIds('Research'), [styled.id]);
   assert.deepEqual(await scoped('Research'), []);
@@ -4905,8 +4921,9 @@ test('reader tour arrows expose the real controls beside the tip without startin
   await page.getByRole('button', { name: 'Speak', exact: true }).waitFor();
 });
 
-test('narrow 400x700 library, export, and settings fit the viewport and settings tabs navigate by keyboard', async () => {
-  const book = await openBookWithId(crawled);
+test('narrow 400x700 library, export, and settings fit the viewport and settings tabs navigate by keyboard', async (t) => {
+  const book = await bookOfPage(base + '/book/news.html?narrow');
+  t.after(() => book.close());
   await book.setViewportSize({ width: 400, height: 700 });
   await book.evaluate(() => document.body.classList.remove('library-folded'));
   await book.locator('#sidebar .book-row.selected').waitFor();
@@ -5216,4 +5233,45 @@ test('compact ToC rail keeps a single bright indicator across navigation and nev
   await book.close();
   await popup.close();
   await tab.close();
+});
+
+// Run in its own browser profile via npm run test:released-cli.
+if (process.env.READKNIT_TEST_RELEASE_CLI) test('installed CLI offers the tools shown in Settings and respects the sharing selection', { timeout: 60_000 }, async (t) => {
+  const binary = process.env.READKNIT_RELEASE_CLI || 'rknit';
+  const version = execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim();
+  t.diagnostic('Installed CLI ' + version);
+  execFileSync(binary, ['share', '--extension', id, '--into', join(profile, 'NativeMessagingHosts')]);
+  const page = await bookOfPage(base + '/book/news.html?installed');
+  t.after(() => page.close());
+  const { settings, share } = await mcpSettings(page);
+  await share.check();
+  await settings.locator('.mcp-picker').waitFor();
+  const { mcpProfile } = await page.evaluate(() => chrome.storage.local.get('mcpProfile'));
+  const command = await settings.locator('code.command').first().textContent();
+  assert.ok(command.endsWith('--chrome') || command.endsWith('--chrome ' + mcpProfile));
+  const client = await assistant(binary, command.endsWith('--chrome') ? [] : [mcpProfile]);
+  t.after(() => client.close());
+  const tools = await client.tools();
+  const names = tools.map(({ name }) => name).sort();
+  assert.deepEqual((await settings.locator('.mcp-examples code').allTextContents()).sort(), names);
+  assert.deepEqual((await settings.locator('.mcp-tools code').allTextContents()).sort(), names);
+  const collections = names.includes('list_collections');
+  assert.equal(await settings.getByText(/may ignore collection filters/).count(), collections ? 0 : 1);
+  for (const name of ['list_documents', 'search']) {
+    const tool = tools.find((t) => t.name === name);
+    assert.equal(Object.hasOwn(tool.inputSchema.properties ?? {}, 'collection'), collections);
+  }
+  const books = async (args) => JSON.parse(await client.call('list_documents', args));
+  assert.equal((await books()).length, 1);
+  if (collections) {
+    assert.deepEqual(await books({ collection: 'Missing' }), []);
+    assert.deepEqual(JSON.parse(await client.call('list_collections')), []);
+  }
+  await screenshot(page, 'installed-cli');
+  await settings.getByLabel('Select all books', { exact: true }).uncheck();
+  await settings.locator('.mcp-examples').waitFor({ state: 'detached' });
+  assert.deepEqual(await books(), []);
+  await share.uncheck();
+  await settings.getByText('Disabled', { exact: true }).waitFor();
+  await assert.rejects(client.call('list_documents'));
 });

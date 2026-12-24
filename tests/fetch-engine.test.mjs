@@ -15,6 +15,7 @@ function fixture(t) {
   mkdirSync(join(cwd, 'extension/scripts'), { recursive: true });
   copyFileSync(new URL('../scripts/fetch_engine.sh', import.meta.url), script);
   copyFileSync(new URL('../scripts/public_engine.mjs', import.meta.url), join(cwd, 'extension/scripts/public_engine.mjs'));
+  copyFileSync(new URL('../scripts/build_info.mjs', import.meta.url), join(cwd, 'extension/scripts/build_info.mjs'));
   const env = {
     ...process.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: `url.${pathToFileURL(source).href}.insteadOf`,
@@ -72,11 +73,20 @@ test('public installs only the verified, compatible WASM asset of the latest rel
   writeFileSync(join(pkg, 'THIRD-PARTY-LICENSES.md'), 'notices');
   const archive = join(cwd, 'release.tgz');
   function release(methods, corrupt = false, discovery = true) {
-    writeFileSync(join(pkg, 'rknit_wasm.js'), `export function initSync() {} ${discovery ? "export function discoverPages() {}" : ""} export class Library { ${methods} }`);
+    writeFileSync(join(pkg, 'rknit_wasm.js'), `
+      export function initSync() {}
+      export default function init() {}
+      ${discovery ? "export function discoverPages() {}" : ""}
+      export { initSync as readPages, initSync as readPagesAgain, initSync as readMissingOf, initSync as linksInHtml,
+        initSync as pagesAgain, initSync as pagesUnasked, initSync as checkPluginMetadata, initSync as errorCodeForHttpStatus };
+      export class Library {
+        static open() {} documents() {} outline() {} search() {} updateDetails() {} deleteDocument() {}
+        document() {} store() {} storeMissingRead() {} exportPlugin() {} ${methods}
+      }`);
     execFileSync('tar', ['-czf', archive, 'package'], { cwd });
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     writeFileSync(join(cwd, 'release.json'), JSON.stringify({
-      tag_name: 'v1.2.3',
+      tag_name: 'v1.2.3', target_commitish: 'a'.repeat(40),
       assets: [{ name: 'rknit-wasm-1.2.3.tgz', digest: 'sha256:' + (corrupt ? 'bad' : digest) }],
     }));
   }
@@ -98,10 +108,10 @@ exit 1
 
   release('', true);
   assert.match(run('--public').stderr, /checksum/);
-  release('section() {}');
+  release('section() {} exportPlugins() {}');
   const rejected = run('--public');
   assert.equal(rejected.status, 1);
-  assert.match(rejected.stderr, /Incompatible engine/);
+  assert.match(rejected.stderr, /Incompatible engine: Library.asset/);
   assert.equal(readFileSync(installed, 'utf8'), 'previous');
   assert.equal(existsSync(join(cwd, 'npm-ran')), false);
 
@@ -110,9 +120,16 @@ exit 1
   assert.equal(readFileSync(installed, 'utf8'), 'previous');
 
   release('section() {} asset() {}');
+  assert.match(run('--public').stderr, /Incompatible engine: Library.exportPlugins/);
+  assert.equal(readFileSync(installed, 'utf8'), 'previous');
+  release('section() {} asset() {} exportPlugins() {}');
   const accepted = run('--public');
   assert.equal(accepted.status, 0, accepted.stderr);
   assert.equal(readFileSync(installed, 'utf8'), 'new');
   assert.equal(readFileSync(join(output, 'THIRD-PARTY-LICENSES.md'), 'utf8'), 'notices');
   assert.ok(existsSync(join(cwd, 'npm-ran')));
+  const info = JSON.parse(readFileSync(join(cwd, 'extension/vendor/engine.json')));
+  assert.equal(info.tag, 'v1.2.3');
+  assert.equal(info.commit, 'a'.repeat(40));
+  assert.equal(info.archiveSha256, createHash('sha256').update(readFileSync(archive)).digest('hex'));
 });

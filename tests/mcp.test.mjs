@@ -56,9 +56,10 @@ test('connecting remembers the profile and disabling drops pending responses', a
   assert.deepEqual(sent, []);
   const connecting = configure(true);
   await new Promise(setImmediate);
-  await receive({ ready: true });
-  const { profile } = await connecting;
-  assert.deepEqual(sent, [{ profile, remember: true }]);
+  await receive({ ready: true, protocol: 1, capabilities: ['collections'] });
+  const { profile, collections } = await connecting;
+  assert.ok(collections);
+  assert.deepEqual(sent, [{ profile, remember: true, protocol: 1 }]);
   const pending = receive({ id: 1, query: { method: 'list_documents' } });
   await new Promise(setImmediate);
   stored.mcpSharing = { selected: true, ids: [], collections: [] };
@@ -78,7 +79,14 @@ test('connecting remembers the profile and disabling drops pending responses', a
   assert.equal((await configure(false)).enabled, false);
   finish(['Private book']);
   await reading;
-  assert.deepEqual(sent, [{ profile, remember: true }]);
+  assert.deepEqual(sent, [{ profile, remember: true, protocol: 1 }]);
+  for (const ready of [{}, { protocol: 1 }, { protocol: 2, capabilities: ['collections'] }]) {
+    const reconnecting = configure(true);
+    await new Promise(setImmediate);
+    await receive({ ready: true, ...ready });
+    assert.equal((await reconnecting).collections, false);
+    await configure(false);
+  }
   delete globalThis.chrome;
 });
 
@@ -164,7 +172,7 @@ test('checking registration uses a temporary profile and never serves books', as
   assert.match(sent[0].profile, /^[a-f0-9]{32}$/);
   assert.notEqual(sent[0].profile, saved);
   await receive({ ready: true });
-  assert.deepEqual(await checking, { enabled: false, profile: saved, defaultProfile: false });
+  assert.deepEqual(await checking, { enabled: false, profile: saved, defaultProfile: false, collections: false });
   assert.ok(disconnected);
   await receive({ id: 1, query: { method: 'list_documents' } });
   assert.equal(sent.length, 1);

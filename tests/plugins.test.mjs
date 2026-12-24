@@ -236,8 +236,25 @@ const ASKED = {
   ]),
 };
 
+test('export inputs retain chapter targets, display equations and unpaired terms', (t) => {
+  const library = Library.inMemory();
+  t.after(() => library.free());
+  const ids = documentsIn(library);
+  const sections = (name) => library.document(ids[name]).sections;
+  const anchors = sections('the handbook').slice(0, 5).map(({ blocks }) => blocks[0].anchors[0]);
+  assert.deepEqual(anchors, ['understanding-tallies', 'what-is-a-tally', 'counting-and-borrowing', 'the-window-type', 'method-syntax']);
+  const harmonic = sections('the formulas').find((s) => s.attribution.source.endsWith('/Harmonic_mean'));
+  const equations = harmonic.blocks.filter((block) => block.type === 'paragraph' && block.content[0]?.type === 'math');
+  assert.equal(equations.length, 2);
+  assert.ok(equations.every(({ content }) => content[0].display && content[0].mathml && content[0].tex));
+  const [{ blocks }] = sections('a page of every script');
+  const definitions = blocks.findIndex((block) => block.type === 'definitions');
+  assert.deepEqual(blocks[definitions].entries.map(({ type }) => type), ['term', 'term', 'description', 'description']);
+  assert.deepEqual(blocks[definitions + 1], { type: 'paragraph', content: [{ type: 'text', text: 'Lonely' }] });
+});
+
 for (const format of FORMATS) {
-  test(`${format} plugin matches the Rust ${format} exporter byte-for-byte`, async (t) => {
+  test(`${format} plugin matches the reviewed export snapshots`, async (t) => {
     const library = Library.inMemory();
     const script = readFileSync(new URL(`${format}.js`, plugins), 'utf8');
     assert.equal(checkPluginMetadata(loaded(script).metadata).id, format);

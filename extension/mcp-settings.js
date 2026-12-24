@@ -63,10 +63,10 @@ const examples = {
   search: () => 'Find passages about climate change in my books.',
 };
 
-function toolSettings(disabled, changed) {
+function toolSettings(methods, disabled, changed) {
   const error = h('p.error', { role: 'alert', hidden: true });
   const controls = h('fieldset.mcp-tools', h('legend', 'Allowed tools'));
-  for (const method of Object.keys(examples)) {
+  for (const method of methods) {
     const box = h('input', { type: 'checkbox', checked: !disabled.includes(method) });
     box.onchange = async () => {
       controls.disabled = true;
@@ -154,10 +154,11 @@ async function sharingSteps(state, toggle, os) {
   const [{ books }, preferences, { mcpSharing = { selected: false }, mcpDisabled = [], mcpAssistant }] =
     await Promise.all([engine('state'), readPreferences(), chrome.storage.local.get(['mcpSharing', 'mcpDisabled', 'mcpAssistant'])]);
   const prompts = h('div');
+  const methods = Object.keys(examples).filter((name) => state.collections || name !== 'list_collections');
   let selected;
   let disabled = mcpDisabled;
   function showExamples() {
-    const enabled = Object.keys(examples).filter((name) => !disabled.includes(name));
+    const enabled = methods.filter((name) => !disabled.includes(name));
     if (!selected || !enabled.length) {
       fill(prompts, h('p.meta', 'Select a book and a tool in step 1 to see example prompts.'));
       return;
@@ -170,7 +171,7 @@ async function sharingSteps(state, toggle, os) {
     selected = book;
     showExamples();
   });
-  const tools = toolSettings(disabled, (next) => {
+  const tools = toolSettings(methods, disabled, (next) => {
     disabled = next;
     showExamples();
   });
@@ -179,7 +180,8 @@ async function sharingSteps(state, toggle, os) {
     heading.textContent = 'Try asking ' + (name === 'Other' ? 'your assistant' : name);
   });
   return h('ol.mcp-steps',
-    step('Select books', picker, tools),
+    step('Select books', picker, tools, state.collections ? null :
+      h('p.meta', 'This host hasn’t confirmed collection support. Assistants may ignore collection filters. Use the checkboxes above to limit which books they can read.')),
     step('Connect your assistant', connect),
     step(heading, prompts));
 }

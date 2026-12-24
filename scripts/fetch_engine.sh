@@ -60,16 +60,27 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 const directory = process.argv[2];
-const { Library, initSync, discoverPages } = await import(pathToFileURL(directory + '/rknit_wasm.js'));
+const wasm = await import(pathToFileURL(directory + '/rknit_wasm.js'));
 const files = ['rknit_wasm.js', 'rknit_wasm_bg.wasm', 'THIRD-PARTY-LICENSES.md'];
 const data = await Promise.all(files.map((file) => readFile(directory + '/' + file)));
-initSync({ module: data[1] });
-if (typeof discoverPages !== 'function' || typeof Library.prototype.section !== 'function' || typeof Library.prototype.asset !== 'function') {
-  console.error('Incompatible engine: discoverPages(), Library.section() and Library.asset() are required. Choose a compatible --commit SHA or --local PATH.');
-  process.exit(1);
+wasm.initSync({ module: data[1] });
+const functions = ['discoverPages', 'default', 'errorCodeForHttpStatus', 'readPages', 'readPagesAgain',
+  'readMissingOf', 'pagesAgain', 'pagesUnasked', 'checkPluginMetadata', 'linksInHtml'];
+const methods = ['section', 'asset', 'documents', 'outline', 'search', 'updateDetails', 'deleteDocument',
+  'document', 'store', 'storeMissingRead', 'exportPlugin', 'exportPlugins'];
+const missing = functions.filter((name) => typeof wasm[name] !== 'function');
+if (typeof wasm.Library?.open !== 'function') missing.push('Library.open');
+for (const name of methods) {
+  if (typeof wasm.Library?.prototype?.[name] !== 'function') missing.push('Library.' + name);
 }
+if (missing.length) throw new Error('Incompatible engine: ' + missing.join(', ') + ' missing. Choose a compatible --commit SHA or --local PATH.');
 execFileSync('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund'], { stdio: 'inherit' });
 const out = 'extension/engine/generated';
 await mkdir(out, { recursive: true });
 await Promise.all(files.map((file, i) => writeFile(out + '/' + file, data[i])));
 JS
+case "$1" in
+  --public) node scripts/build_info.mjs engine --public "$generated" ;;
+  --local) node scripts/build_info.mjs engine --local "$source_dir" ;;
+  --commit) node scripts/build_info.mjs engine --commit "$ref" ;;
+esac

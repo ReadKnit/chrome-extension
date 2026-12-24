@@ -19,6 +19,7 @@ async function sharedRead(engine, query) {
 export function mcpBridge(engine) {
   let port;
   let defaultProfile = false;
+  let collections = false;
   let pending = Promise.resolve();
 
   const newProfile = () => crypto.randomUUID().replaceAll('-', '');
@@ -36,13 +37,14 @@ export function mcpBridge(engine) {
         if (port === host) port = null;
         reject(new Error(reason || 'The ReadKnit host disconnected.'));
       });
-      host.onMessage.addListener(async ({ ready, defaultProfile: remembered, id, query }) => {
+      host.onMessage.addListener(async ({ ready, defaultProfile: remembered, protocol, capabilities, id, query }) => {
         if (ready) {
           clearTimeout(timer);
           if (probe) host.disconnect();
           else {
             port = host;
             defaultProfile = remembered === true;
+            collections = protocol === 1 && Array.isArray(capabilities) && capabilities.includes('collections');
           }
           resolve();
           return;
@@ -61,7 +63,7 @@ export function mcpBridge(engine) {
         }
         if (port === host) host.postMessage(reply);
       });
-      host.postMessage(probe ? { profile } : { profile, remember: true });
+      host.postMessage(probe ? { profile } : { profile, remember: true, protocol: 1 });
     });
   }
 
@@ -86,7 +88,8 @@ export function mcpBridge(engine) {
       // Never bind the user's saved profile or accept queries just to test registration.
       await connect(newProfile(), true);
     }
-    return { enabled: Boolean(port), profile, defaultProfile: Boolean(port && defaultProfile) };
+    return { enabled: Boolean(port), profile, defaultProfile: Boolean(port && defaultProfile),
+      collections: Boolean(port && collections) };
   }
 
   return (enabled, checkHost = false) => {
