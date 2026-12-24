@@ -744,8 +744,8 @@ export class BookView {
   centerChapter({ animate = false } = {}) {
     cancelAnimationFrame(this.recenterFrame);
     const rows = this.chapterRows;
-    const selected = (!this.contents.classList.contains('expanded') && rows.querySelector('.rail-heading[aria-current]'))
-      || rows.querySelector('.selected');
+    const targetSelector = this.contents.classList.contains('expanded') ? ':focus' : '.rail-heading[aria-current]';
+    const selected = rows.querySelector(targetSelector) || rows.querySelector('.selected');
     if (!selected || !selected.offsetHeight) return;
     const visible = Math.floor(rows.clientHeight / selected.offsetHeight);
     const centered = selected.offsetTop - Math.floor(visible / 2) * selected.offsetHeight;

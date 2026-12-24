@@ -748,8 +748,10 @@ test('crawls a discovered table of contents in parallel without opening tabs or 
 
   const preview = book.frameLocator('iframe.preview');
   await preview.locator('h3', { hasText: 'Moving a Tally' }).waitFor();
-  const images = await preview.locator('img').evaluateAll((all) => all.map((image) => image.naturalWidth > 0));
-  assert.ok(images.length > 0 && images.every(Boolean));
+  await book.waitForFunction(() => {
+    const images = document.querySelector('iframe.preview')?.contentDocument?.images;
+    return images?.length && [...images].every(image => image.complete && image.naturalWidth > 0);
+  });
   await screenshot(book, 'book');
   await tab.close();
 });
@@ -2015,9 +2017,12 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.equal(panel.y + panel.height / 2, before.y + before.height / 2);
   assert.ok(after.width > compactWidth);
   await screenshot(book, 'chapters');
-  await book.setViewportSize({ width: 680, height: 210 });
   await book.keyboard.press('End');
-  await book.waitForFunction(() => document.querySelector('.chapter-rows').scrollTop > 0);
+  await book.setViewportSize({ width: 680, height: 210 });
+  await book.waitForFunction(() => {
+    const list = document.querySelector('.chapter-rows');
+    return list.scrollTop > 0 && document.activeElement.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom;
+  });
   assert.ok(await rows.last().evaluate((row) => row.matches(':focus')));
   assert.ok(await rows.evaluateAll((all) => all.every((row) => row.scrollHeight <= row.clientHeight)));
   await book.setViewportSize({ width: 1280, height: 800 });
