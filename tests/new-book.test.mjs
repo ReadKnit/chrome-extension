@@ -64,3 +64,13 @@ test('answers from an earlier page cannot replace a newer scan', async () => {
   assert.deepEqual(addressesOf(book.sitemap), [second.url]);
   assert.equal(book.discovering, false);
 });
+
+test('referenced pages default on and generic tab labels do not replace the current page title', async () => {
+  const { book, answer } = scanningBook();
+  assert.equal(book.snapshot().followInternalLinks, true);
+  assert.equal(book.source.follow_internal_links, true);
+  await answer([{ url: 'https://example.org/book', title: 'Read' }, first]);
+  assert.equal(book.entry(book.ownId).title, '');
+  book.setFollowInternalLinks(false);
+  assert.equal(book.source.follow_internal_links, false);
+});

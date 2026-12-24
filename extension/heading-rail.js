@@ -63,6 +63,9 @@ export class HeadingRail {
     if (this.active === active) return;
     this.active = active;
     this.highlight();
+    if (!this.view.browsingRail && !this.view.contents.classList.contains('expanded')) {
+      this.view.centerChapter();
+    }
   }
 
   highlight() {
@@ -74,14 +77,16 @@ export class HeadingRail {
 
   async read(order) {
     if (this.pages.has(order)) return this.pages.get(order);
-    const pending = engineApart('headings', { id: this.view.id, order }).then(outline).catch(() => null);
+    const pending = engineApart('headings', { id: this.view.id, order }).then(outline);
     this.pages.set(order, pending);
-    const nodes = await pending;
-    if (this.pages.get(order) === pending) {
-      if (nodes) this.pages.set(order, nodes);
-      else this.pages.delete(order);
+    try {
+      const nodes = await pending;
+      if (this.pages.get(order) === pending) this.pages.set(order, nodes);
+      return nodes;
+    } catch (error) {
+      if (this.pages.get(order) === pending) this.pages.delete(order);
+      throw error;
     }
-    return nodes;
   }
 
   disclosure(title, expanded, toggle) {
@@ -91,15 +96,19 @@ export class HeadingRail {
     });
   }
 
-  rows(order, nodes, expanded, depth = 1) {
+  rows(order, nodes, expanded, depth = 1, baseDepth = 0) {
+    const baseIndent = Math.min(baseDepth, 5) * 12;
     return nodes.flatMap(({ title, index, children }) => {
       const key = `${order}:${index}`;
       const shown = !expanded || !this.closed.has(key);
       const button = h('button.rail-heading', {
         type: 'button', tabIndex: -1, 'data-order': order, 'data-heading': index,
-        style: { paddingInlineStart: expanded ? `${30 + depth * 14}px` : '10px' },
+        style: {
+          paddingInlineStart: expanded ? `${30 + baseIndent + depth * 14}px` : '10px',
+          '--depth': String(Math.min(baseDepth + depth, 4)),
+        },
         onpointerenter: (e) => this.view.showChapterHint(e.currentTarget),
-        onfocus: (e) => this.view.showChapterHint(e.currentTarget),
+        onfocus: (e) => this.view.showChapterHint(e.currentTarget, { immediate: true }),
         onclick: () => this.view.select(order, index),
       }, h('span.rail-title', title));
       button.classList.toggle('deep', depth > 1);
@@ -111,10 +120,10 @@ export class HeadingRail {
           this.render();
           this.view.chapterRows.querySelector(`[data-order="${order}"][data-heading="${index}"] + .rail-toggle`)?.focus();
         });
-        toggle.style.marginLeft = `${depth * 14}px`;
+        toggle.style.marginLeft = `${baseIndent + depth * 14}px`;
         result.push(toggle);
       }
-      if (shown) result.push(...this.rows(order, children, expanded, depth + 1));
+      if (shown) result.push(...this.rows(order, children, expanded, depth + 1, baseDepth));
       return result;
     });
   }
@@ -138,6 +147,10 @@ export class HeadingRail {
               this.renderChapter(row, nodes, true);
               this.highlight();
             }
+          }, (error) => {
+            if (observer !== this.visible || !row.isConnected || this.view.listening?.signal.aborted
+              || error.message === `The library has no document ${this.view.id}`) return;
+            throw error;
           });
         }
       }, { root: chapterRows, rootMargin: '100px' });
@@ -157,14 +170,17 @@ export class HeadingRail {
     const current = order === this.view.selected;
     const shown = expanded ? this.expansion.get(order) ?? (current && this.view.reader.clientHeight >= 320) : current;
     const items = [];
+    const baseDepth = Number(row.dataset.depth ?? 0);
     if (expanded) {
-      items.push(this.disclosure(row.textContent, shown, () => {
+      const toggle = this.disclosure(row.textContent, shown, () => {
         this.expansion.set(order, !shown);
         this.render();
         row.focus({ preventScroll: true });
-      }));
+      });
+      toggle.style.marginLeft = `${Math.min(baseDepth, 5) * 12}px`;
+      items.push(toggle);
     }
-    if (shown) items.push(...this.rows(order, nodes, expanded));
+    if (shown) items.push(...this.rows(order, nodes, expanded, 1, baseDepth));
     row.after(...items);
   }
 

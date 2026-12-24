@@ -5,7 +5,7 @@ if (chrome.runtime.getManifest) {
 } else {
   fetch('/manifest.json').then((response) => response.json()).then((manifest) => {
     DEBUG_BUILD = !('update_url' in manifest);
-  }).catch(() => {});
+  });
 }
 
 

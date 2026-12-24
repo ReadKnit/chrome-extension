@@ -9,16 +9,22 @@ const { Html } = html;
 export function renderChapter(library, id, order) {
   const chapter = library.section(id, order);
   const images = new Map();
+  let hasPendingImages = false;
   const content = new Html({
     href: (href) => href,
     imageSrc(source) {
-      if (source.type !== 'asset') return null;
+      if (source.type !== 'asset') {
+        hasPendingImages = true;
+        return null;
+      }
       const { path } = source;
       if (!images.has(path)) {
         const asset = library.asset(id, path);
         images.set(path, asset && URL.createObjectURL(new Blob([asset.data], { type: MIME_TYPES[asset.mime_type] })));
       }
-      return images.get(path);
+      const url = images.get(path);
+      if (!url) hasPendingImages = true;
+      return url;
     },
   });
   try {
@@ -30,6 +36,7 @@ export function renderChapter(library, id, order) {
       headings: chapterHeadings(chapter.blocks),
       body: content.blocks(chapter.blocks),
       imageUrls: [...images.values()].filter(Boolean),
+      hasPendingImages,
     };
   } catch (error) {
     for (const url of images.values()) if (url) URL.revokeObjectURL(url);

@@ -5,6 +5,8 @@ const entriesOf = (urls, marks) => (urls ?? []).map((entry) => ({
   id: ++entryIds, url: entry.url, title: entry.title ?? '', sub_urls: entriesOf(entry.sub_urls, marks), ...marks,
 }));
 
+const CHROME_TAB_LABELS = new Set(['read', 'view', 'article', 'view source', 'edit', 'view history']);
+
 const pageOf = (address) => address.split('#')[0];
 
 const everyEntry = (entries) => entries.flatMap((entry) => [entry, ...everyEntry(entry.sub_urls)]);
@@ -48,7 +50,7 @@ export class NewBook {
       adding: null,
       discovering: false,
       message: '',
-      followInternalLinks: false,
+      followInternalLinks: true,
     });
   }
 
@@ -72,7 +74,7 @@ export class NewBook {
     const [own] = entriesOf([{ url: page.url }]);
     Object.assign(this, {
       page, entries: [own], ownId: own.id, arranged: false, adding: null,
-      excluded: new Set(), selectNew: true, followInternalLinks: false,
+      excluded: new Set(), selectNew: true, followInternalLinks: true,
     });
     this.discover();
   }
@@ -114,6 +116,9 @@ export class NewBook {
       const old = previous.get(pageOf(entry.url));
       if (old) {
         entry.id = old.id;
+        if (old === own && CHROME_TAB_LABELS.has(entry.title.trim().toLowerCase())) {
+          entry.title = '';
+        }
         includesOwn ||= old === own;
         if (this.excluded.delete(old.url)) this.excluded.add(entry.url);
       } else if (!this.selectNew) {

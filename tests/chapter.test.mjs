@@ -22,10 +22,11 @@ test('rendering requests only the selected section and each referenced image onc
       return { mime_type: 'PNG', data: Uint8Array.of(1, 2, 3) };
     },
   };
-  const { imageUrls, body } = renderChapter(library, 7, 2);
+  const { imageUrls, body, hasPendingImages } = renderChapter(library, 7, 2);
   try {
     assert.deepEqual(calls, [[7, 2], [7, 'one.png']]);
     assert.equal(imageUrls.length, 1);
+    assert.equal(hasPendingImages, true);
     assert.equal(body.split(imageUrls[0]).length, 3);
     assert.equal((await fetch(imageUrls[0])).headers.get('content-type'), 'image/png');
   } finally {

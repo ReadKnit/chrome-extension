@@ -11,7 +11,7 @@ const CHECK_PLUGINS = 'check-plugins';
 const PLUGINS_CHECKED_EVERY = 24 * 60;
 
 const configureMcp = mcpBridge(engine);
-configureMcp().catch(() => {});
+configureMcp();
 
 const stopped = (reason) => (reason === 'USER_CANCELED'
   ? 'download was canceled'

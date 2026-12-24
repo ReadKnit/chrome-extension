@@ -48,14 +48,16 @@ export const engineApart = (command, details = {}) => send(command, details);
 export function onEngineChange(refresh) {
   let refreshing = null;
   let again = false;
-  const run = () => {
-    refreshing = Promise.resolve(refresh()).catch(() => {}).finally(() => {
+  const run = async () => {
+    try {
+      await refresh();
+    } finally {
       refreshing = null;
       if (again) {
         again = false;
-        run();
+        refreshing = run();
       }
-    });
+    }
   };
   chrome.runtime.onMessage.addListener((message) => {
     if (message.type !== 'changed') {
@@ -64,7 +66,8 @@ export function onEngineChange(refresh) {
     if (refreshing) {
       again = true;
     } else {
-      run();
+      refreshing = run();
     }
   });
+  return () => refreshing;
 }

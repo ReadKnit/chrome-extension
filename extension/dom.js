@@ -13,7 +13,10 @@ export function h(tag, properties = {}, ...children) {
     if (key.startsWith('on')) {
       element.addEventListener(key.slice(2), value);
     } else if (key === 'style' && typeof value === 'object') {
-      Object.assign(element.style, value);
+      for (const [prop, propValue] of Object.entries(value)) {
+        if (prop.startsWith('--')) element.style.setProperty(prop, propValue);
+        else element.style[prop] = propValue;
+      }
     } else if (key in element && !key.startsWith('data') && key !== 'list') {
       element[key] = value;
     } else {

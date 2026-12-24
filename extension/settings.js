@@ -603,7 +603,26 @@ export async function openSettings({ pane = 'sources', sites = [] } = {}) {
     },
     ...(DEBUG_BUILD ? { debugging: { title: 'Debugging', icon: ICONS.settings } } : {}),
   };
-  const tabs = h('div.settings-tabs', { role: 'tablist', 'aria-label': 'Settings' });
+  const tabs = h('div.settings-tabs', {
+    role: 'tablist',
+    'aria-label': 'Settings',
+    onkeydown: (event) => {
+      if (event.altKey || event.metaKey || event.ctrlKey) return;
+      const buttons = [...tabs.children];
+      const at = buttons.indexOf(event.target.closest('[role="tab"]'));
+      if (at < 0) return;
+      const next = {
+        ArrowLeft: buttons[(at - 1 + buttons.length) % buttons.length],
+        ArrowRight: buttons[(at + 1) % buttons.length],
+        Home: buttons[0],
+        End: buttons[buttons.length - 1],
+      }[event.key];
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+      choose(next.dataset.pane);
+    },
+  });
   const content = h('div.settings-content', { role: 'tabpanel' });
   const drawTabs = () => {
     const counts = { plugins: unseenPlugins().length, sources: pendingPages() };

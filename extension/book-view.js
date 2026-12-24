@@ -91,7 +91,11 @@ export class BookView {
     this.selected = place?.chapter ?? null;
     this.place = place ?? {};
     this.request = 0;
+    this.loadingChapter = null;
     this.imageUrls = [];
+    const fetch = this.refetch?.fetch;
+    this.lastFetched = fetch?.state;
+    this.lastReadSoFar = fetch ? `${fetch.id}:${fetch.readSoFar}` : null;
     this.tools = new ReadingTools(() => this.applyReading());
     this.listening = new AbortController();
     this.speech = new Speech({
@@ -142,8 +146,12 @@ export class BookView {
     }
     const fetch = this.refetch?.fetch;
     const readSoFar = fetch ? `${fetch.id}:${fetch.readSoFar}` : null;
-    if ((fetch?.state === 'done' && this.lastFetched !== 'done') || (fetch?.readSoFar && readSoFar !== this.lastReadSoFar)) {
-      this.load();
+    const finished = fetch?.state === 'done' && this.lastFetched !== 'done';
+    const progressed = Boolean(fetch?.readSoFar) && readSoFar !== this.lastReadSoFar;
+    if (finished) {
+      this.load({ finished: true, first: Boolean(this.refetch?.first) });
+    } else if (progressed) {
+      this.load({ live: true });
     }
     this.lastFetched = fetch?.state;
     this.lastReadSoFar = readSoFar;
@@ -156,10 +164,18 @@ export class BookView {
     this.refreshHeader();
   }
 
-  async load() {
+  async load({ live = false, finished = false, first = false } = {}) {
     try {
       const outline = await engine('outline', { id: this.id });
-      this.headings.reset();
+      const wasSameChapter = this.preview.dataset.chapter === String(this.selected);
+      const wasReady = this.preview.dataset.ready === 'true';
+      const hadPendingImages = this.preview.dataset.pendingImages === 'true';
+      const loadingSame = !wasSameChapter && this.loadingChapter !== null && this.loadingChapter === this.selected;
+      const keepPreview = (wasSameChapter && ((live && wasReady) || (finished && first && wasReady && !hadPendingImages)))
+        || (live && loadingSame);
+      if (!keepPreview) {
+        this.headings.reset();
+      }
       this.chapters = outline.sections;
       const rows = this.flatChapters();
       this.links = new documents.Links({
@@ -168,8 +184,22 @@ export class BookView {
       if (this.selected === null || !rows.some(({ chapter }) => chapter.display_order === this.selected)) {
         this.selected = this.chapters[0]?.display_order ?? null;
       }
+      const stillSameChapter = this.preview.dataset.chapter === String(this.selected);
+      const selectedRow = rows.find(({ chapter }) => chapter.display_order === this.selected)?.chapter;
+      const nowReady = Boolean(selectedRow && !this.failureOf(selectedRow));
       this.refreshChapters();
-      await this.showChapter(this.place);
+      if (keepPreview && (stillSameChapter || loadingSame)) {
+        if (stillSameChapter) this.headings.render();
+        return;
+      }
+      if (live && stillSameChapter && !wasReady && !nowReady) {
+        this.headings.render();
+        return;
+      }
+      const place = stillSameChapter && this.preview.contentWindow
+        ? { ...this.place, scroll: this.preview.contentWindow.scrollY }
+        : this.place;
+      await this.showChapter(place);
     } catch (error) {
       this.show(`Couldn't open book: ${error.message}`, true);
     }
@@ -206,6 +236,11 @@ export class BookView {
   }
 
   navigate(chapter, fragment = null, heading = null) {
+    // Save the current scroll position before pushing a new history entry so a
+    // link, arrow, rail jump, or Speak advance beats the debounced scroll handler.
+    if (this.preview.dataset.chapter === String(this.selected)) {
+      this.steps.keepScroll(this.preview.contentWindow.scrollY);
+    }
     this.steps.navigate({ book: this.id, chapter, fragment, heading });
   }
 
@@ -236,6 +271,7 @@ export class BookView {
     const order = this.selected;
     const request = ++this.request;
     if (order == null) return;
+    this.loadingChapter = order;
     if (this.preview.dataset.chapter !== String(order)) {
       this.header.classList.remove('scroll-hide');
       this.header.classList.add('scroll-reveal');
@@ -252,6 +288,7 @@ export class BookView {
       frame.style.colorScheme = this.tools.colorScheme;
       frame.onload = () => {
         if (frame !== this.preview || request !== this.request) return;
+        this.loadingChapter = null;
         frame.dataset.chapter = order;
         this.previewLoaded(frame, chapter, place);
       };
@@ -262,7 +299,10 @@ export class BookView {
       this.preview.replaceWith(frame);
       this.preview = frame;
     } catch (error) {
-      if (request === this.request) this.show(`Couldn't open chapter: ${error.message}`, true);
+      if (request === this.request) {
+        this.loadingChapter = null;
+        this.show(`Couldn't open chapter: ${error.message}`, true);
+      }
     }
   }
 
@@ -280,6 +320,8 @@ export class BookView {
       if (href !== local) link.setAttribute('href', local);
     }
     const failure = this.failureOf({ source_url: chapter.source });
+    frame.dataset.ready = String(!failure && Boolean(chapter.body));
+    frame.dataset.pendingImages = String(Boolean(chapter.hasPendingImages));
     if (failure) {
       document.body.append(h('div.failed_page', h('b', "This page couldn't be read."), ' ', failure.reason));
     } else if (!chapter.body) {
@@ -290,13 +332,29 @@ export class BookView {
     const found = place.found ? markFound(document, place.found) : null;
     this.headings.loaded(this.selected, chapter.headings, document);
     this.scrollTo(place, found);
+    this.refreshProgress();
     this.speech.shown(document, this.selected);
     readerTour(this);
     // Pointer events in the chapter do not bubble to the surrounding reader.
-    document.addEventListener('pointermove', (event) => this.peekTitleBar(event, frame));
+    document.addEventListener('pointermove', (event) => {
+      if (!this.chapterHint.hidden || this.hintTimer || this.previewTimer) this.hideChapterHint();
+      this.peekTitleBar(event, frame);
+    });
     this.followTitleBarScroll(frame);
     new frame.contentWindow.ResizeObserver(() => this.refreshProgress()).observe(document.documentElement);
     let keeping;
+    frame.contentWindow.addEventListener('wheel', () => {
+      this.place.heading = null;
+      menu.close();
+    }, { passive: true });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        menu.close();
+        this.closeContents();
+        this.tools.element.hidePopover();
+        this.speech.menu.hidePopover();
+      }
+    });
     frame.contentWindow.addEventListener('scroll', () => {
       this.refreshProgress();
       clearTimeout(keeping);
@@ -374,10 +432,6 @@ export class BookView {
 
   select(display_order, heading = null) {
     this.dismissSelection();
-    // A rail jump can beat the debounced scroll handler. Save the position now.
-    if (this.preview.dataset.chapter === String(this.selected)) {
-      this.steps.keepScroll(this.preview.contentWindow.scrollY);
-    }
     this.navigate(display_order, null, heading);
   }
 
@@ -569,9 +623,9 @@ export class BookView {
     const arrow = (name, icon) => h('button.chapter-arrow', {
       type: 'button', 'aria-label': name, innerHTML: icon,
       onpointerenter: (event) => this.showChapterHint(event.currentTarget),
-      onfocus: (event) => this.showChapterHint(event.currentTarget),
-      onpointerleave: () => { this.chapterHint.hidden = true; },
-      onblur: () => { this.chapterHint.hidden = true; },
+      onfocus: (event) => this.showChapterHint(event.currentTarget, { immediate: true }),
+      onpointerleave: () => this.hideChapterHint(),
+      onblur: () => this.hideChapterHint(),
     });
     this.previous = arrow('Previous chapter', ICONS.back);
     this.next = arrow('Next chapter', ICONS.forward);
@@ -586,9 +640,13 @@ export class BookView {
     }, h('span.tool-icon', { innerHTML: ICONS.chapters }), h('span.rail-title', 'Table of Contents'));
     this.chapterHint = h('div.chapter-hint', {
       hidden: true,
-      onpointerenter: () => {
+      onclick: (event) => {
+        if (this.chapterHint.classList.contains('show-headings') || event.target.closest('button')) return;
         const row = this.headings.hintRow;
-        if (row && !this.chapterHint.classList.contains('show-headings')) this.headings.preview(row);
+        if (row && this.chapterHint.classList.contains('previewable')) this.headings.preview(row);
+      },
+      onwheel: () => {
+        if (!this.chapterHint.classList.contains('show-headings')) this.hideChapterHint();
       },
     });
     this.contents = h('nav.contents', { 'aria-label': 'Table of Contents', hidden: true },
@@ -602,7 +660,7 @@ export class BookView {
       this.browsingRail = true;
     };
     this.contents.onpointerleave = () => {
-      if (!this.railExit) this.chapterHint.hidden = true;
+      this.hideChapterHint();
       if (!this.browsingRail) return;
       recenterTimer = setTimeout(() => {
         this.browsingRail = false;
@@ -613,6 +671,8 @@ export class BookView {
     resize.observe(this.reader);
     this.listening.signal.addEventListener('abort', () => {
       clearTimeout(recenterTimer);
+      clearTimeout(this.hintTimer);
+      clearTimeout(this.previewTimer);
       cancelAnimationFrame(this.recenterFrame);
       resize.disconnect();
     });
@@ -631,25 +691,54 @@ export class BookView {
       }
     };
     this.chapterRows.onfocusout = (event) => {
-      if (!this.railExit && !this.chapterHint.contains(event.relatedTarget)) this.chapterHint.hidden = true;
+      if (!this.chapterHint.contains(event.relatedTarget)) this.hideChapterHint();
     };
     this.chapterRows.onscroll = () => this.refreshRailHint();
   }
 
-  refreshRailHint() {
-    const button = this.contents.querySelector('button:hover') ?? this.contents.querySelector('button:focus-visible');
-    this.showChapterHint(button === this.chaptersButton ? null : button);
+  hideChapterHint() {
+    clearTimeout(this.hintTimer);
+    clearTimeout(this.previewTimer);
+    this.hintTimer = null;
+    this.previewTimer = null;
+    this.headings.hintRow = null;
+    if (!this.railExit) this.chapterHint.hidden = true;
   }
 
-  showChapterHint(row) {
+  refreshRailHint() {
+    const button = this.contents.querySelector('button:hover') ?? this.contents.querySelector('button:focus-visible');
+    this.showChapterHint(button === this.chaptersButton ? null : button, { immediate: true });
+  }
+
+  showChapterHint(row, { immediate = false } = {}) {
     if (this.railExit) return;
-    this.chapterHint.hidden = !row || row.disabled || this.contents.classList.contains('expanded');
-    if (this.chapterHint.hidden) return;
+    clearTimeout(this.hintTimer);
+    clearTimeout(this.previewTimer);
+    this.hintTimer = null;
+    this.previewTimer = null;
+    if (!row || row.disabled || this.contents.classList.contains('expanded')) {
+      this.headings.hintRow = null;
+      this.chapterHint.hidden = true;
+      return;
+    }
+    if (!immediate && this.chapterHint.hidden) {
+      this.hintTimer = setTimeout(() => {
+        this.hintTimer = null;
+        if (row.isConnected && row.matches(':hover')) {
+          this.showChapterHint(row, { immediate: true });
+        }
+      }, 110);
+      return;
+    }
+    this.chapterHint.hidden = false;
     this.headings.hintRow = row.matches('.chapter:not(.failed, .pending)') ? row : null;
     this.chapterHint.classList.remove('show-headings', 'previewable');
     if (this.headings.hintRow) {
       this.headings.read(Number(row.dataset.order)).then(nodes => {
         if (nodes?.length && this.headings.hintRow === row) this.chapterHint.classList.add('previewable');
+      }, (error) => {
+        if (this.headings.hintRow !== row || this.listening.signal.aborted || error.message === `The library has no document ${this.id}`) return;
+        throw error;
       });
     }
     this.chapterHint.style.maxHeight = '';
@@ -663,7 +752,8 @@ export class BookView {
   centerChapter({ animate = false } = {}) {
     cancelAnimationFrame(this.recenterFrame);
     const rows = this.chapterRows;
-    const selected = rows.querySelector('.selected');
+    const selected = (!this.contents.classList.contains('expanded') && rows.querySelector('.rail-heading[aria-current]'))
+      || rows.querySelector('.selected');
     if (!selected || !selected.offsetHeight) return;
     const visible = Math.floor(rows.clientHeight / selected.offsetHeight);
     const centered = selected.offsetTop - Math.floor(visible / 2) * selected.offsetHeight;
@@ -691,7 +781,7 @@ export class BookView {
     const rows = this.chapterRows;
     const step = rows.firstElementChild?.offsetHeight;
     const first = step ? rows.scrollTop / step : 0;
-    this.chapterHint.hidden = true;
+    this.hideChapterHint();
     this.contents.classList.toggle('expanded', expanded);
     this.headings.render();
     this.chaptersButton.setAttribute('aria-expanded', String(expanded));
@@ -734,7 +824,7 @@ export class BookView {
       this.setRailExpanded(false);
       if (this.contents.contains(document.activeElement)) this.chaptersButton.focus({ preventScroll: true });
     } else {
-      this.chapterHint.hidden = true;
+      this.hideChapterHint();
     }
   }
 
@@ -839,17 +929,18 @@ export class BookView {
   refreshChapters() {
     const rows = this.flatChapters();
     this.contents.hidden = !rows.length;
-    this.chapterHint.hidden = true;
+    this.hideChapterHint();
     fill(this.chapterRows, rows.map(({ chapter, depth }, index) => {
       const failure = this.failureOf(chapter);
       return h('button.chapter', {
         type: 'button',
         'data-order': chapter.display_order,
+        'data-depth': depth,
         className: `chapter${failure?.pending ? ' pending' : failure ? ' failed' : ''}`,
         tabIndex: -1,
-        style: { transitionDelay: `${Math.min(index, 12) * 10}ms` },
+        style: { transitionDelay: `${Math.min(index, 12) * 10}ms`, '--depth': String(Math.min(depth, 4)) },
         onpointerenter: (event) => this.showChapterHint(event.currentTarget),
-        onfocus: (event) => this.showChapterHint(event.currentTarget),
+        onfocus: (event) => this.showChapterHint(event.currentTarget, { immediate: true }),
         title: failure?.pending ? `Not downloaded yet\n${chapter.source_url}`
           : failure ? `Failed to download: ${failure.reason}\n${chapter.source_url}` : null,
         onclick: () => this.select(chapter.display_order),

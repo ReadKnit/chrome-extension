@@ -15,8 +15,9 @@
     sent = true;
     changes.disconnect();
     downloads.disconnect();
+    const serialize = globalThis.__readknitSerializeHtml ?? ((node) => node.outerHTML);
     const page = document.contentType === 'text/html'
-      ? `<!DOCTYPE html>\n${document.documentElement.outerHTML}`
+      ? `<!DOCTYPE html>\n${serialize(document.documentElement)}`
       : new XMLSerializer().serializeToString(document);
     parent.postMessage({ readknitRendered: name, html: page }, engine);
   });

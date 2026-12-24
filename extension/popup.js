@@ -19,10 +19,13 @@ const ask = async (command, details = {}) => {
 
 async function pageInTab() {
   try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['serialize-page.js'] });
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => ({
-        url: location.href, title: document.title, html: document.documentElement.outerHTML,
+        url: location.href,
+        title: document.title,
+        html: (globalThis.__readknitSerializeHtml ?? ((node) => node.outerHTML))(document.documentElement),
         faviconUrl: document.querySelector('link[rel~="icon" i]')?.href,
       }),
     });
@@ -113,6 +116,9 @@ const links = h('textarea.links', {
   },
 });
 let addingAt = '';
+let ownScrollSignature = null;
+let ownScrollFrame = null;
+let ownScrollTarget = null;
 
 const addingRow = (depth) => h('div.adding', { style: { marginLeft: `${depth * 16}px` } },
   links,
@@ -133,8 +139,10 @@ function outline() {
         rows.push(addingRow(depth));
       }
       const row = h('div.entry-row', {
+        className: own ? 'entry-row current-page' : 'entry-row',
         draggable: session.listedCount > 1, tabIndex: -1,
         'data-entry': entry.id,
+        'aria-current': own ? 'page' : null,
         style: { paddingLeft: `${depth * 16}px` },
         ondragstart: (event) => {
           dragged = entry.id;
@@ -231,7 +239,7 @@ function render() {
     h('div.option-row',
       h('label.toggle', {},
         h('input', { type: 'checkbox', checked: session.followInternalLinks, onchange: (event) => ask('followInternalLinks', { follow: event.target.checked }) }),
-        'Include linked pages from the same site'),
+        'Include referenced pages'),
       info('Also fetch same-site pages linked from each selected page, placing them right after the page that links to them. This can make the book much larger. Pages disallowed for automated clients in robots.txt are skipped.')),
 
     h('div.fetch-row',
@@ -253,6 +261,48 @@ function render() {
 
     fetches());
   outlineBox.scrollTop = scrolled;
+  const stopOwnScroll = () => { ownScrollTarget = null; };
+  outlineBox.addEventListener('wheel', stopOwnScroll, { passive: true, once: true });
+  outlineBox.addEventListener('pointerdown', stopOwnScroll, { passive: true, once: true });
+  outlineBox.addEventListener('touchstart', stopOwnScroll, { passive: true, once: true });
+  outlineBox.addEventListener('scrollend', () => {
+    if (ownScrollTarget !== null && Math.abs(outlineBox.scrollTop - ownScrollTarget) <= 2) {
+      ownScrollTarget = null;
+    }
+  });
+  const ownRow = outlineBox.querySelector('.entry-row.current-page');
+  const ownIndex = ownRow ? [...outlineBox.querySelectorAll('.entry-row')].indexOf(ownRow) : -1;
+  const signature = ownRow ? `${session.page.url}|${ownIndex}` : null;
+  if (ownRow && (signature !== ownScrollSignature || ownScrollTarget !== null)) {
+    ownScrollSignature = signature;
+    cancelAnimationFrame(ownScrollFrame);
+    const maxScroll = Math.max(0, outlineBox.scrollHeight - outlineBox.clientHeight);
+    if (maxScroll > 0) {
+      const boxRect = outlineBox.getBoundingClientRect();
+      const rowRect = ownRow.getBoundingClientRect();
+      const top = rowRect.top - boxRect.top + outlineBox.scrollTop;
+      const bottom = top + rowRect.height;
+      const visibleTop = outlineBox.scrollTop + 6;
+      const visibleBottom = outlineBox.scrollTop + outlineBox.clientHeight - 6;
+      const target = ownScrollTarget !== null
+        ? Math.max(0, Math.min(ownScrollTarget, maxScroll))
+        : (top < visibleTop || bottom > visibleBottom)
+          ? Math.max(0, Math.min(top - (outlineBox.clientHeight - rowRect.height) / 2, maxScroll))
+          : null;
+      if (target !== null && Math.abs(outlineBox.scrollTop - target) > 2) {
+        ownScrollTarget = target;
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        ownScrollFrame = requestAnimationFrame(() => {
+          outlineBox.scrollTo({ top: target, behavior: reduced ? 'instant' : 'smooth' });
+          if (reduced) ownScrollTarget = null;
+        });
+      } else {
+        ownScrollTarget = null;
+      }
+    } else {
+      ownScrollTarget = null;
+    }
+  }
   if (adding && (at !== addingAt || typing)) {
     links.focus();
     links.scrollIntoView({ block: 'nearest' });
@@ -289,6 +339,8 @@ function fetchItem(fetch) {
 }
 
 async function lookAgain() {
+  ownScrollSignature = null;
+  ownScrollTarget = null;
   const page = await pageInTab();
   if (page) {
     await ask('lookAgain', { page });

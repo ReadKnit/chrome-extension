@@ -127,20 +127,34 @@ class BookFetch {
 
   keepSoFar(document) {
     this.soFar = document;
-    this.storing ??= (async () => {
-      while (this.soFar && !this.cancelling && this.isBusy) {
-        const latest = this.soFar;
-        this.soFar = null;
+    if (!this.storing) {
+      const work = (async () => {
         try {
-          this.bookId = await this.keep(latest);
-          this.readSoFar += 1;
-          await this.store.reload();
-        } catch {
+          while (this.soFar && !this.cancelling && this.isBusy) {
+            const latest = this.soFar;
+            this.soFar = null;
+            try {
+              this.bookId = await this.keep(latest);
+              this.readSoFar += 1;
+              await this.store.reload();
+            } catch (error) {
+              if (error?.message === CANCELLED || this.cancelling) {
+                break;
+              }
+              this.reading?.stop(error.message);
+              throw error;
+            }
+          }
+        } finally {
+          this.soFar = null;
         }
-      }
-      this.soFar = null;
-      this.storing = null;
-    })();
+      })();
+      this.storing = work;
+      work.then(() => {
+        if (this.storing === work) this.storing = null;
+      }, () => {});
+    }
+    return this.storing;
   }
 
   async run(work) {
@@ -155,8 +169,11 @@ class BookFetch {
       } finally {
         this.reading?.stop(CANCELLED);
         this.reading = null;
-        await this.storing;
-        await this.store.reload();
+        try {
+          await this.storing;
+        } finally {
+          await this.store.reload();
+        }
       }
     })().then(
       (bookId) => this.runs === run && Object.assign(this, { state: 'done', bookId }),

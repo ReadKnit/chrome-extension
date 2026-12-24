@@ -268,7 +268,7 @@ class LibraryPage {
   }
 
   refreshTasks() {
-    const named = (name, says) => [h('span.task-name', { title: name }, name), h('span.task-says', {}, says)];
+    const named = (name, says) => [h('span.task-name', { title: name }, name), h('span.task-says', { title: says }, says)];
     fill(this.taskLines,
       this.state.books.map((book) => this.fetchLine(book, named)),
       this.exports.map((task) => [

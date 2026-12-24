@@ -157,6 +157,41 @@ function serve() {
         { 'Cross-Origin-Embedder-Policy': 'credentialless', 'Cross-Origin-Resource-Policy': 'cross-origin' });
       return;
     }
+    if (path === '/shadow.html') {
+      answer(200, MEDIA_TYPES.html, `<!doctype html><html lang="en"><head><title>Shadow Components Guide</title></head><body>
+        <shadow-nav>
+          <li><a href="/book/ch04-01-what-is-a-tally.html">Shadow Chapter One</a></li>
+          <li><a href="/book/ch04-02-counting-and-borrowing.html">Shadow Chapter Two</a></li>
+          <li><a href="/book/ch04-03-windows.html">Shadow Chapter Three</a></li>
+        </shadow-nav>
+        <main><article>
+          <h1>Shadow Components Guide</h1>
+          <p>Modern documentation sites often render interactive code samples inside custom elements with open shadow roots so copy buttons and styles stay encapsulated.</p>
+          <p>When a reader extracts the article, every example inside those shadow roots should remain readable while scoped stylesheets stay out of the text.</p>
+          <shadow-code-example></shadow-code-example>
+          <p>After the example, the guide explains how chaining promises keeps asynchronous control flow flat and predictable across network requests.</p>
+        </article></main>
+        <script>
+          class ShadowNav extends HTMLElement {
+            constructor() {
+              super();
+              const root = this.attachShadow({ mode: 'open' });
+              root.innerHTML = '<style>.hidden-css-token { color: red; }</style><nav><ul><slot></slot></ul></nav>';
+            }
+          }
+          class ShadowCodeExample extends HTMLElement {
+            constructor() {
+              super();
+              const root = this.attachShadow({ mode: 'open' });
+              root.innerHTML = '<style>.shadow-only-style-leak { display: block; }</style><div class="code-example"><pre class="language-js"><code>const result = await doSomething();\\nreturn result * 2;</code></pre></div>';
+            }
+          }
+          customElements.define('shadow-nav', ShadowNav);
+          customElements.define('shadow-code-example', ShadowCodeExample);
+        </script>
+      </body></html>`);
+      return;
+    }
     if (path === '/unlabeled.html') {
       answer(200, MEDIA_TYPES.html, `<!doctype html><html lang="en"><head><title>Plain Links</title></head><body>
         <div><ul>
@@ -312,7 +347,10 @@ async function popupOver(tab) {
   return popup;
 }
 
-async function keepOnly(popup, titles) {
+async function keepOnly(popup, titles, { includeReferenced = false } = {}) {
+  if (!includeReferenced) {
+    await popup.getByLabel('Include referenced pages').uncheck();
+  }
   if (!titles.length && !await popup.getByRole('button', { name: 'Deselect All' }).count()) return;
   await popup.getByRole('button', { name: 'Deselect All' }).click();
   await popup.locator('.outline-bar', { hasText: /^0 of / }).waitFor();
@@ -358,9 +396,9 @@ async function putFirst(popup, title) {
   await popup.waitForFunction((title) => document.querySelector('.entry-row .entry-title')?.textContent.startsWith(title), title);
 }
 
-async function thisPageAlone(popup) {
+async function thisPageAlone(popup, options) {
   await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
-  await keepOnly(popup, []);
+  await keepOnly(popup, [], options);
   return popup.getByRole('button', { name: 'Fetch 1 Page', exact: true });
 }
 
@@ -826,26 +864,45 @@ test('chapter anchor and cross-chapter links navigate within the preview and int
   await openChapters(book);
   await chaptersOf(book).filter({ hasText: 'Counting and Borrowing' }).click();
   await book.frameLocator('iframe.preview').getByText('The Borrow Rules').first().waitFor();
+  const countingChapter = await book.locator('iframe.preview[data-chapter]').getAttribute('data-chapter');
   assert.equal(await readable(), false);
-  await preview().locator('a[href="#the-borrow-rules"]').first().click();
-  await book.waitForFunction(() => document.querySelector('iframe.preview').contentWindow.scrollY > 0);
+  const anchor = preview().locator('a[href="#the-borrow-rules"]').first();
+  await anchor.scrollIntoViewIfNeeded();
+  const beforeAnchor = await scrolled();
+  await anchor.click();
+  await book.waitForFunction((y) => (document.querySelector('iframe.preview')?.contentWindow.scrollY ?? 0) > y, beforeAnchor);
   const atTheRules = await scrolled();
   assert.equal(preview().url(), 'about:srcdoc');
   assert.equal(await book.locator('#sidebar').count(), 1);
-  await preview().getByText('a tally owns its counts').click();
+  // Leaving via Next chapter without scrolling back must flush atTheRules so Back restores it.
+  await book.getByRole('button', { name: 'Next chapter', exact: true }).click();
+  await selected.filter({ hasText: 'The Window Type' }).waitFor({ state: 'attached' });
+  await revealTitleBar(book);
+  await back.click();
+  await selected.filter({ hasText: 'Counting and Borrowing' }).waitFor({ state: 'attached' });
+  await book.waitForFunction(([ch, y]) => document.querySelector('iframe.preview')?.dataset.chapter === ch
+    && Math.abs(document.querySelector('iframe.preview').contentWindow.scrollY - y) <= 2, [countingChapter, atTheRules]);
+
+  const link = preview().getByText('a tally owns its counts');
+  await link.scrollIntoViewIfNeeded();
+  const atLink = await scrolled();
+  await link.click();
   await selected.filter({ hasText: 'What Is a Tally?' }).waitFor({ state: 'attached' });
-  await book.waitForFunction(() => document.querySelector('iframe.preview').contentDocument.getElementById('a-tally-owns-its-counts'));
-  await book.waitForFunction(() => document.querySelector('iframe.preview').contentWindow.scrollY > 0);
+  await book.waitForFunction((ch) => document.querySelector('iframe.preview')?.dataset.chapter !== ch
+    && document.querySelector('iframe.preview').contentDocument.getElementById('a-tally-owns-its-counts')
+    && document.querySelector('iframe.preview').contentWindow.scrollY > 0, countingChapter);
   assert.notEqual(book.url(), address);
   await screenshot(book, 'linked-chapter');
 
   await revealTitleBar(book);
   await back.click();
   await selected.filter({ hasText: 'Counting and Borrowing' }).waitFor({ state: 'attached' });
-  await book.waitForFunction((y) => document.querySelector('iframe.preview')?.contentWindow.scrollY === y, atTheRules);
+  await book.waitForFunction(([ch, y]) => document.querySelector('iframe.preview')?.dataset.chapter === ch
+    && Math.abs(document.querySelector('iframe.preview').contentWindow.scrollY - y) <= 2, [countingChapter, atLink]);
   await revealTitleBar(book);
   await back.click();
-  await book.waitForFunction(() => document.querySelector('iframe.preview')?.contentWindow.scrollY === 0);
+  await book.waitForFunction(([ch, y]) => document.querySelector('iframe.preview')?.dataset.chapter === ch
+    && Math.abs(document.querySelector('iframe.preview').contentWindow.scrollY - y) <= 2, [countingChapter, beforeAnchor]);
   assert.match(await selected.textContent(), /Counting and Borrowing$/);
   await book.goBack();
   await selected.filter({ hasNotText: 'Counting and Borrowing' }).waitFor({ state: 'attached' });
@@ -1821,7 +1878,9 @@ test('nested headings preview offline, collapse independently and restore the pr
   const chapter = chaptersOf(book).filter({ hasText: 'Counting and Borrowing' });
   const hint = rail.locator('.chapter-hint');
   await chapter.hover();
-  await hint.hover();
+  await hint.waitFor({ state: 'visible' });
+  await book.waitForFunction(() => document.querySelector('.chapter-hint')?.classList.contains('previewable'));
+  await hint.click();
   const destination = hint.getByRole('button', { name: 'Two Writers at Once', exact: true });
   await destination.waitFor({ timeout: 3000 });
   assert.equal(await position(), before);
@@ -4169,8 +4228,9 @@ test('the library and popup track discovered links while only the first page is 
   const book = await libraryPage();
   const tab = await tabShowing(`${base}/unlabeled.html`);
   const popup = await popupOver(tab);
-  const button = await thisPageAlone(popup);
-  await popup.getByLabel('Include linked pages from the same site').check();
+  const button = await thisPageAlone(popup, { includeReferenced: true });
+  const referenced = popup.getByLabel('Include referenced pages');
+  assert.equal(await referenced.isChecked(), true);
   slower.set('/book/ch04-03-windows.html', 10_000);
   const fetch = await started(popup, button);
   const row = book.locator('#sidebar .book-row', { hasText: 'Plain Links' });
@@ -4264,7 +4324,26 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   await tools.getByRole('button', { name: 'Done' }).click();
   await book.setViewportSize({ width: 1280, height: 1100 });
   await screenshot(book, 'rich-chapter');
+  const selectedRowContrast = () => book.locator('#sidebar .book-row.selected').evaluate((row) => {
+    const channel = (css) => {
+      const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const lum = ([r, g, b]) => [r, g, b].map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    }).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const style = getComputedStyle(row);
+    const fg = lum(channel(style.color));
+    const bg = lum(channel(style.backgroundColor));
+    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+  });
   await book.emulateMedia({ colorScheme: 'dark' });
+  assert.ok(await selectedRowContrast() >= 4.5, 'selected row contrast dropped immediately on dark mode switch');
+  await book.locator('#sidebar .book-row.selected').evaluate((row) => Promise.all(row.getAnimations().map((a) => a.finished.catch(() => {}))));
+  assert.ok(await selectedRowContrast() >= 4.5, 'selected row contrast dropped after transition on dark mode switch');
   await screenshot(book, 'rich-dark');
   await book.evaluate(() => {
     navigator.clipboard.writeText = async (value) => { window.copied = value; };
@@ -4824,4 +4903,317 @@ test('reader tour arrows expose the real controls beside the tip without startin
   assert.equal(await page.locator('.chapter').count(), 3);
   assert.equal(await page.locator('.rail-toggle').count(), 0);
   await page.getByRole('button', { name: 'Speak', exact: true }).waitFor();
+});
+
+test('narrow 400x700 library, export, and settings fit the viewport and settings tabs navigate by keyboard', async () => {
+  const book = await openBookWithId(crawled);
+  await book.setViewportSize({ width: 400, height: 700 });
+  await book.evaluate(() => document.body.classList.remove('library-folded'));
+  await book.locator('#sidebar .book-row.selected').waitFor();
+  const toolbarEnd = await book.locator('.book-toolbar .toolbar-end').boundingBox();
+  assert.ok(toolbarEnd.x >= 0 && toolbarEnd.x + toolbarEnd.width <= 400, JSON.stringify(toolbarEnd));
+  await screenshot(book, 'narrow-400-sidebar');
+
+  await book.locator('#sidebar .book-row.selected').hover();
+  await book.locator('#sidebar .book-row.selected button.book-more').click();
+  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  const exportSheet = book.locator('dialog.export-sheet');
+  await exportSheet.waitFor();
+  const exportRects = await exportSheet.evaluate((sheet) => ({
+    sheet: sheet.getBoundingClientRect().toJSON(),
+    head: sheet.querySelector('.export-form-head').getBoundingClientRect().toJSON(),
+    overflow: sheet.scrollWidth > sheet.clientWidth,
+  }));
+  assert.ok(exportRects.sheet.left >= 0 && exportRects.sheet.right <= 400, JSON.stringify(exportRects));
+  assert.ok(exportRects.head.left >= 0 && exportRects.head.right <= 400, JSON.stringify(exportRects));
+  assert.equal(exportRects.overflow, false);
+  await screenshot(book, 'narrow-400-export');
+  await book.keyboard.press('Escape');
+  await exportSheet.waitFor({ state: 'detached' });
+
+  await revealTitleBar(book);
+  await book.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = book.locator('dialog.settings-sheet');
+  await settings.waitFor();
+  const settingsBox = await settings.boundingBox();
+  assert.ok(settingsBox.x >= 0 && settingsBox.x + settingsBox.width <= 400, JSON.stringify(settingsBox));
+  for (const label of ['Cancel', 'Save']) {
+    const btnBox = await settings.getByRole('button', { name: label, exact: true }).boundingBox();
+    assert.ok(btnBox.x >= 0 && btnBox.x + btnBox.width <= 400 && btnBox.y >= 0 && btnBox.y + btnBox.height <= 700, `${label}: ${JSON.stringify(btnBox)}`);
+  }
+  await screenshot(book, 'narrow-400-settings');
+
+  const tabs = settings.locator('.settings-tabs [role="tab"]');
+  const paneHeading = () => settings.locator('.settings-pane h2').textContent();
+  await tabs.first().focus();
+  await book.keyboard.press('ArrowRight');
+  assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true');
+  assert.equal(await paneHeading(), 'Reading');
+  await book.keyboard.press('ArrowLeft');
+  assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+  assert.equal(await paneHeading(), 'Content Updates');
+  await book.keyboard.press('End');
+  assert.equal(await tabs.last().getAttribute('aria-selected'), 'true');
+  assert.equal(await paneHeading(), 'Debugging');
+  await book.keyboard.press('Home');
+  assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+  assert.equal(await paneHeading(), 'Content Updates');
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+});
+
+test('popup highlights and scrolls This page into view and checks Include referenced pages by default', async () => {
+  const tab = await tabShowing(`${base}/book/ch08-02-labels.html`);
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  assert.equal(await popup.getByLabel('Include referenced pages').isChecked(), true);
+  await popup.waitForFunction(() => {
+    const box = document.querySelector('.popup-outline');
+    const own = document.querySelector('.entry-row.current-page');
+    if (!box || !own) return false;
+    const b = box.getBoundingClientRect();
+    const o = own.getBoundingClientRect();
+    return o.top >= b.top - 1 && o.bottom <= b.bottom + 1;
+  });
+  await popup.close();
+  await tab.close();
+});
+
+test('reading a downloaded chapter stays steady while remaining chapters finish downloading', async () => {
+  const tab = await tabShowing(`${base}/book/ch04-02-counting-and-borrowing.html?live`);
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  await keepOnly(popup, ['4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
+  slower.set('/book/ch04-03-windows.html', 900);
+  slower.set('/book/ch08-02-labels.html', 1800);
+  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
+  await fetch.getByRole('button', { name: 'Open Book' }).waitFor({ timeout: 20_000 });
+  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
+  const book = await opened;
+  watched(book, 'live download reader');
+  await book.locator('iframe.preview[data-chapter]').waitFor({ timeout: 15_000 });
+  await book.evaluate(() => {
+    const frame = document.querySelector('iframe.preview');
+    window.__firstFrame = frame;
+    frame.contentWindow.scrollTo(0, 320);
+  });
+  let replacedWhileFetchingPages = 0;
+  let driftedWhileFetchingPages = 0;
+  const trace = [];
+  while (await book.locator('.task-lines p.working').count()) {
+    await book.waitForTimeout(100);
+    const snap = await book.evaluate(() => {
+      const frame = document.querySelector('iframe.preview');
+      const task = document.querySelector('.task-lines p.working')?.textContent ?? '';
+      return {
+        same: frame === window.__firstFrame,
+        y: frame?.contentWindow?.scrollY ?? -1,
+        chapter: frame?.dataset.chapter,
+        ready: frame?.dataset.ready,
+        pendingImages: frame?.dataset.pendingImages,
+        task,
+      };
+    });
+    trace.push(snap);
+    if (snap.task && !snap.task.includes('3 of 3 pages')) {
+      if (!snap.same) replacedWhileFetchingPages += 1;
+      if (Math.abs(snap.y - 320) > 2) driftedWhileFetchingPages += 1;
+    }
+  }
+  slower.clear();
+  await book.locator('iframe.preview[data-chapter="1"]').waitFor({ timeout: 15_000 });
+  const finalScroll = await book.evaluate(() => document.querySelector('iframe.preview').contentWindow.scrollY);
+  assert.equal(replacedWhileFetchingPages, 0, JSON.stringify(trace));
+  assert.equal(driftedWhileFetchingPages, 0, JSON.stringify(trace));
+  assert.ok(Math.abs(finalScroll - 320) <= 2, `Expected scroll preserved at ~320 after completion, got ${finalScroll}`);
+  await book.close();
+  await popup.close();
+  await tab.close();
+});
+
+test('compact ToC rail lines share one left edge and grow longer for nested chapters and headings', async () => {
+  const tab = await tabShowing(`${base}/book/toc.html?rail-nested`);
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  await keepOnly(popup, ['4. Understanding Tallies']);
+  const fetch = await started(popup, popup.getByRole('button', { name: /^Fetch \d+ Pages$/ }));
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
+  const book = await opened;
+  watched(book, 'nested rail');
+  await book.setViewportSize({ width: 1280, height: 800 });
+  const nestedChapter = book.locator('.chapter-rows > button.chapter', { hasText: '4.1. What Is a Tally?' });
+  await nestedChapter.waitFor();
+  await nestedChapter.click();
+  await book.locator('.chapter-rows > button.rail-heading').first().waitFor();
+  await book.mouse.move(0, 0);
+  await book.evaluate(async () => {
+    document.activeElement?.blur();
+    await Promise.all(document.querySelector('.chapter-rows').getAnimations({ subtree: true }).map((a) => a.finished));
+  });
+  await book.waitForFunction(() => getComputedStyle(document.querySelector('.chapter-rows > button.chapter'), '::before').width === '10px');
+  const metrics = await book.evaluate(() => [...document.querySelectorAll('.chapter-rows > button.chapter, .chapter-rows > button.rail-heading')]
+    .map((el) => ({
+      kind: el.classList.contains('chapter') ? 'chapter' : 'heading',
+      text: el.textContent.trim(),
+      depth: Number(el.style.getPropertyValue('--depth') || 0),
+      left: Math.round(el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)),
+      width: parseFloat(getComputedStyle(el, '::before').width),
+    })));
+  assert.equal(new Set(metrics.map((m) => m.left)).size, 1, JSON.stringify(metrics));
+  const topChapter = metrics.find((m) => m.kind === 'chapter' && m.depth === 0);
+  const subChapter = metrics.find((m) => m.kind === 'chapter' && m.depth === 1);
+  const h2 = metrics.find((m) => m.kind === 'heading' && m.depth === 2);
+  const h3 = metrics.find((m) => m.kind === 'heading' && m.depth === 3);
+  assert.ok(topChapter && subChapter && h2 && h3, JSON.stringify(metrics));
+  assert.ok(topChapter.width < subChapter.width, JSON.stringify([topChapter, subChapter]));
+  assert.ok(subChapter.width < h2.width && h2.width < h3.width, JSON.stringify([subChapter, h2, h3]));
+
+  // Expanded ToC also indents headings further than their nested parent chapter.
+  await book.locator('button.chapters-button').click();
+  await book.locator('nav.contents.expanded .rail-heading').first().waitFor();
+  const expandedLefts = await book.evaluate(() => {
+    const ch = document.querySelector('.chapter-rows > button.chapter.selected .rail-title');
+    const hd = document.querySelector('.chapter-rows > button.rail-heading .rail-title');
+    return { chapterLeft: ch.getBoundingClientRect().left, headingLeft: hd.getBoundingClientRect().left };
+  });
+  assert.ok(expandedLefts.headingLeft > expandedLefts.chapterLeft + 8, JSON.stringify(expandedLefts));
+  await book.close();
+  await popup.close();
+  await tab.close();
+});
+
+test('Shadow DOM code examples and slotted links are captured in popup and rendered chapter previews', async () => {
+  const tab = await tabShowing(`${base}/shadow.html`);
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  await popup.locator('label.entry', { hasText: 'Shadow Chapter One' }).waitFor();
+  await keepOnly(popup, []);
+  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 1 Page', exact: true }));
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
+  const book = await opened;
+  watched(book, 'shadow dom book');
+  await book.locator('iframe.preview[data-chapter]').waitFor({ timeout: 15_000 });
+  const preview = book.frameLocator('iframe.preview');
+  const code = await preview.locator('pre').first().textContent();
+  assert.ok(code.includes('const result = await doSomething();'), code);
+  assert.ok(code.includes('return result * 2;'), code);
+  const bodyText = await preview.locator('body').textContent();
+  assert.ok(!bodyText.includes('shadow-only-style-leak'), bodyText);
+  assert.ok(!bodyText.includes('hidden-css-token'), bodyText);
+  await book.close();
+  await popup.close();
+  await tab.close();
+});
+
+test('compact ToC rail keeps a single bright indicator across navigation and never expands headings without clicking', async () => {
+  const tab = await tabShowing(`${base}/book/toc.html?rail-transitions`);
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
+  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
+  await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+  const opened = context.waitForEvent('page', (page) => page.url().includes('library.html?book='));
+  await fetch.getByRole('button', { name: 'Open Book' }).click();
+  const book = await opened;
+  watched(book, 'rail transitions');
+  await book.setViewportSize({ width: 1280, height: 800 });
+
+  const brightBars = () => book.evaluate(async () => {
+    await Promise.all(document.querySelector('.chapter-rows').getAnimations({ subtree: true }).map((a) => a.finished));
+    return [...document.querySelectorAll('.chapter-rows > button.chapter, .chapter-rows > button.rail-heading')]
+      .filter((el) => Number(getComputedStyle(el, '::before').opacity) >= 0.99)
+      .map((el) => ({ kind: el.classList.contains('chapter') ? 'chapter' : 'heading', text: el.textContent.trim() }));
+  });
+
+  // Open 4.1 (has multiple headings) at top -> only chapter bar is bright.
+  const tally = book.locator('.chapter-rows > button.chapter', { hasText: '4.1. What Is a Tally?' });
+  await tally.waitFor();
+  await tally.click();
+  await book.locator('.chapter-rows > button.rail-heading').first().waitFor();
+  await book.mouse.move(700, 400);
+  assert.deepEqual(await brightBars(), [{ kind: 'chapter', text: '4.1. What Is a Tally?' }]);
+
+  // Scroll down into a nested heading -> only that heading bar is bright (chapter bar dims).
+  const heading = book.locator('.chapter-rows > button.rail-heading', { hasText: 'Moving a Tally' });
+  await heading.click();
+  await heading.and(book.locator('[aria-current="location"]')).waitFor({ timeout: 3000 });
+  assert.deepEqual(await brightBars(), [{ kind: 'heading', text: 'Moving a Tally' }]);
+
+  // Switch to 4.2, then press Back -> restores single bright indicator on Moving a Tally.
+  const borrowing = book.locator('.chapter-rows > button.chapter', { hasText: '4.2. Counting and Borrowing' });
+  await borrowing.click();
+  await book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: 'Counting and Borrowing' }).waitFor();
+  await book.mouse.move(700, 400);
+  assert.deepEqual(await brightBars(), [{ kind: 'chapter', text: '4.2. Counting and Borrowing' }]);
+  await book.getByRole('button', { name: 'Back' }).click();
+  await book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: 'What Is a Tally?' }).waitFor();
+  await book.locator('.chapter-rows > button.rail-heading[aria-current="location"]', { hasText: 'Moving a Tally' }).waitFor();
+  assert.deepEqual(await brightBars(), [{ kind: 'heading', text: 'Moving a Tally' }]);
+
+  // Scroll back to top -> single bright indicator returns to chapter bar.
+  await book.evaluate(() => document.querySelector('iframe.preview').contentWindow.scrollTo(0, 0));
+  await book.waitForFunction(() => !document.querySelector('.rail-heading[aria-current]'));
+  assert.deepEqual(await brightBars(), [{ kind: 'chapter', text: '4.1. What Is a Tally?' }]);
+
+  // Pointer from <-> to trajectories on the compact rail.
+  const hint = book.locator('nav.contents .chapter-hint');
+  const box = await borrowing.boundingBox();
+  const midY = box.y + box.height / 2;
+
+  // 1. Passing across the rail from sidebar into the article must not pop up the hint.
+  await book.mouse.move(box.x - 40, midY);
+  await book.mouse.move(box.x + 120, midY, { steps: 5 });
+  await book.waitForTimeout(250);
+  assert.equal(await hint.isVisible(), false);
+
+  // 2. Hovering rail until pill shows, then moving right 120px and stopping, must NOT expand headings.
+  await borrowing.hover();
+  await hint.waitFor({ state: 'visible' });
+  await book.waitForFunction(() => document.querySelector('.chapter-hint')?.classList.contains('previewable'));
+  await book.mouse.move(box.x + 120, midY, { steps: 5 });
+  await book.waitForTimeout(250);
+  assert.equal(await book.locator('.chapter-hint.show-headings').count(), 0);
+
+  // 3. Sweeping right into the article or left to sidebar dismisses the pill cleanly.
+  await book.mouse.move(box.x + 420, midY, { steps: 4 });
+  await book.waitForTimeout(150);
+  assert.equal(await hint.isVisible(), false);
+  await borrowing.hover();
+  await hint.waitFor({ state: 'visible' });
+  await book.mouse.move(box.x - 40, midY, { steps: 4 });
+  await book.waitForTimeout(150);
+  assert.equal(await hint.isVisible(), false);
+
+  // 4. Explicit click on the previewable pill DOES expand headings.
+  await borrowing.hover();
+  await hint.waitFor({ state: 'visible' });
+  await book.waitForFunction(() => document.querySelector('.chapter-hint')?.classList.contains('previewable'));
+  await hint.click();
+  await book.locator('.chapter-hint.show-headings').waitFor({ state: 'visible' });
+
+  // 5. Reader iframe right-click menu clamps inside viewport and closes on iframe wheel or Escape.
+  const frameBox = await book.locator('iframe.preview').boundingBox();
+  await book.mouse.click(Math.floor(frameBox.x + frameBox.width - 24), Math.floor(frameBox.y + frameBox.height - 24), { button: 'right' });
+  const ctxMenu = book.locator('.context-menu[role="menu"]:not([hidden])');
+  await ctxMenu.waitFor({ state: 'visible' });
+  const menuBox = await ctxMenu.boundingBox();
+  assert.ok(menuBox.x >= 4 && menuBox.x + menuBox.width <= 1280 - 3, JSON.stringify(menuBox));
+  assert.ok(menuBox.y >= 4 && menuBox.y + menuBox.height <= 800 - 3, JSON.stringify(menuBox));
+  await book.mouse.move(Math.floor(frameBox.x + 200), Math.floor(frameBox.y + 200));
+  await book.mouse.wheel(0, 120);
+  await book.waitForFunction(() => document.querySelector('.context-menu[role="menu"]')?.hidden === true);
+
+  await book.mouse.click(Math.floor(frameBox.x + frameBox.width - 24), Math.floor(frameBox.y + frameBox.height - 24), { button: 'right' });
+  await ctxMenu.waitFor({ state: 'visible' });
+  await book.evaluate(() => document.querySelector('iframe.preview')?.contentWindow?.focus());
+  await book.keyboard.press('Escape');
+  await book.waitForFunction(() => document.querySelector('.context-menu[role="menu"]')?.hidden === true);
+
+  await book.close();
+  await popup.close();
+  await tab.close();
 });
