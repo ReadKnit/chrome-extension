@@ -1,3 +1,4 @@
+import { ReaderNavigation } from './navigation.js';
 import { readerTour, closeTour } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates } from './settings-notices.js';
 import { h, fill, count } from './dom.js';
@@ -85,13 +86,9 @@ export class BookView {
     this.preferences = preferences;
     this.bookMenu = bookMenu;
     this.toggle = toggle;
-    this.steps = steps;
     this.chapters = [];
-    this.headings = new HeadingRail(this);
-    this.selected = place?.chapter ?? null;
-    this.place = place ?? {};
-    this.request = 0;
-    this.loadingChapter = null;
+    this.navigation = new ReaderNavigation(id, place, steps);
+    this.outlineRequest = 0;
     this.imageUrls = [];
     this.tools = new ReadingTools(() => this.applyReading());
     this.listening = new AbortController();
@@ -104,6 +101,15 @@ export class BookView {
     this.messageIsError = false;
     this.dismissed = new Set();
     this.build();
+    this.headings = new HeadingRail({
+      contents: this.contents, reader: this.reader, chapterHint: this.chapterHint, chapterRows: this.chapterRows,
+      signal: this.listening.signal,
+      navigation: this.navigation,
+      exiting: () => Boolean(this.railExit),
+      center: () => { if (!this.browsingRail) this.centerChapter(); },
+      hint: (...args) => this.showChapterHint(...args),
+      select: (order, index) => this.select(order, index),
+    });
     this.load();
   }
 
@@ -126,6 +132,10 @@ export class BookView {
     this.releaseImages();
     this.speech.stop();
     this.listening.abort();
+  }
+
+  get selected() {
+    return this.navigation.selected;
   }
 
   get summary() {
@@ -159,38 +169,24 @@ export class BookView {
 
   async load({ live = false, first = false } = {}) {
     try {
+      const request = ++this.outlineRequest;
       const outline = await engine('outline', { id: this.id });
-      const wasSameChapter = this.preview.dataset.chapter === String(this.selected);
-      const wasReady = this.preview.dataset.ready === 'true';
-      const hadPendingImages = this.preview.dataset.pendingImages === 'true';
-      const loadingSame = !wasSameChapter && this.loadingChapter !== null && this.loadingChapter === this.selected;
-      const keepPreview = (wasSameChapter && wasReady && (live || (first && !hadPendingImages)))
-        || (live && loadingSame);
-      if (!keepPreview) {
-        this.headings.reset();
-      }
+      if (request !== this.outlineRequest || this.listening.signal.aborted) return;
       this.chapters = [...chaptersIn(outline.sections)];
       this.links = new documents.Links({
         sections: this.chapters.map(({ chapter }) => ({ attribution: { source: chapter.source_url }, sections: [] })),
       }, (order) => String(order));
       const selectedRow = this.chapters.find(({ chapter }) => chapter.display_order === this.selected)?.chapter
         ?? this.chapters[0]?.chapter;
-      this.selected = selectedRow?.display_order ?? null;
-      const stillSameChapter = this.preview.dataset.chapter === String(this.selected);
-      const nowReady = Boolean(selectedRow && !this.failureOf(selectedRow));
+      const action = this.navigation.refresh(selectedRow?.display_order ?? null,
+        Boolean(selectedRow && !this.failureOf(selectedRow)), { live, first });
+      if (action === 'reload') this.headings.reset();
       this.refreshChapters();
-      if (keepPreview && (stillSameChapter || loadingSame)) {
-        if (stillSameChapter) this.headings.render();
+      if (action !== 'reload') {
+        if (action === 'keep') this.headings.render();
         return;
       }
-      if (live && stillSameChapter && !wasReady && !nowReady) {
-        this.headings.render();
-        return;
-      }
-      const place = stillSameChapter && this.preview.contentWindow
-        ? { ...this.place, scroll: this.preview.contentWindow.scrollY }
-        : this.place;
-      await this.showChapter(place);
+      await this.showChapter(this.preview.contentWindow?.scrollY);
     } catch (error) {
       this.show(`Couldn't open book: ${error.message}`, true);
     }
@@ -213,26 +209,17 @@ export class BookView {
   }
 
   go(place) {
-    const chapter = place?.chapter ?? this.chapters[0]?.chapter.display_order ?? null;
-    const shown = this.place;
-    this.place = place ?? {};
-    if (chapter === this.selected && this.preview.dataset.chapter === String(chapter) && (shown.found ?? null) === (this.place.found ?? null)) {
-      this.scrollTo(this.place, this.preview.contentDocument.querySelector('mark.readknit-found'));
+    if (this.navigation.go(place, this.chapters[0]?.chapter.display_order ?? null)) {
+      this.scrollTo(this.navigation.place, this.preview.contentDocument.querySelector('mark.readknit-found'));
     } else {
-      this.selected = chapter;
       this.refreshPlace();
-      this.showChapter(this.place);
+      this.showChapter();
     }
     this.refreshHeader();
   }
 
   navigate(chapter, fragment = null, heading = null) {
-    // Save the current scroll position before pushing a new history entry so a
-    // link, arrow, rail jump, or Speak advance beats the debounced scroll handler.
-    if (this.preview.dataset.chapter === String(this.selected)) {
-      this.steps.keepScroll(this.preview.contentWindow.scrollY);
-    }
-    this.steps.navigate({ book: this.id, chapter, fragment, heading });
+    this.navigation.navigate(chapter, fragment, heading, this.preview.contentWindow?.scrollY);
   }
 
   scrollTo({ scroll = null, fragment = null, heading = null }, found = null) {
@@ -258,18 +245,16 @@ export class BookView {
     }
   }
 
-  async showChapter(place = {}) {
-    const order = this.selected;
-    const request = ++this.request;
-    if (order == null) return;
-    this.loadingChapter = order;
-    if (this.preview.dataset.chapter !== String(order)) {
+  async showChapter(scroll) {
+    const request = this.navigation.begin(scroll);
+    if (!request) return;
+    if (!this.navigation.current) {
       this.header.classList.remove('scroll-hide');
       this.header.classList.add('scroll-reveal');
     }
     try {
-      const chapter = await engineApart('chapter', { id: this.id, order });
-      if (request !== this.request || this.listening.signal.aborted) {
+      const chapter = await engineApart('chapter', { id: this.id, order: request.chapter });
+      if (this.listening.signal.aborted || !this.navigation.replaceFrame(request)) {
         for (const url of chapter.imageUrls) URL.revokeObjectURL(url);
         return;
       }
@@ -278,10 +263,8 @@ export class BookView {
       const frame = h('iframe.preview', { title: 'Chapter preview' });
       frame.style.colorScheme = this.tools.colorScheme;
       frame.onload = () => {
-        if (frame !== this.preview || request !== this.request) return;
-        this.loadingChapter = null;
-        frame.dataset.chapter = order;
-        this.previewLoaded(frame, chapter, place);
+        if (frame !== this.preview || this.listening.signal.aborted) return;
+        this.previewLoaded(frame, chapter, request);
       };
       frame.srcdoc = `<!doctype html><html><head>
         <link rel="stylesheet" href="${chrome.runtime.getURL('reader-assets/Temml-Local.css')}">
@@ -290,14 +273,18 @@ export class BookView {
       this.preview.replaceWith(frame);
       this.preview = frame;
     } catch (error) {
-      if (request === this.request) {
-        this.loadingChapter = null;
+      if (this.navigation.finish(request)) {
         this.show(`Couldn't open chapter: ${error.message}`, true);
       }
     }
   }
 
-  previewLoaded(frame, chapter, place) {
+  previewLoaded(frame, chapter, request) {
+    const failure = this.failureOf({ source_url: chapter.source });
+    const ready = !failure && Boolean(chapter.body);
+    const pendingImages = Boolean(chapter.hasPendingImages);
+    if (!this.navigation.finish(request, { ready, pendingImages })) return;
+    Object.assign(frame.dataset, { chapter: request.chapter, ready, pendingImages });
     const document = frame.contentDocument;
     document.head.prepend(h('style', { textContent: typography }));
     document.head.append(
@@ -307,12 +294,9 @@ export class BookView {
     document.body.firstElementChild.textContent = chapter.title;
     for (const link of document.querySelectorAll('a[href]')) {
       const href = link.getAttribute('href');
-      const local = this.links.localize(href, frame.dataset.chapter);
+      const local = this.links.localize(href, String(this.selected));
       if (href !== local) link.setAttribute('href', local);
     }
-    const failure = this.failureOf({ source_url: chapter.source });
-    frame.dataset.ready = String(!failure && Boolean(chapter.body));
-    frame.dataset.pendingImages = String(Boolean(chapter.hasPendingImages));
     if (failure) {
       document.body.append(h('div.failed_page', h('b', "This page couldn't be read."), ' ', failure.reason));
     } else if (!chapter.body) {
@@ -320,22 +304,22 @@ export class BookView {
     }
     setByline(document, chapter, this.summary?.lang_code);
     enhanceChapter(document);
-    const found = place.found ? markFound(document, place.found) : null;
+    const found = request.found ? markFound(document, request.found) : null;
     this.headings.loaded(this.selected, chapter.headings, document);
-    this.scrollTo(place, found);
+    this.scrollTo(request, found);
     this.refreshProgress();
     this.speech.shown(document, this.selected);
     readerTour(this);
     // Pointer events in the chapter do not bubble to the surrounding reader.
     document.addEventListener('pointermove', (event) => {
-      if (!this.chapterHint.hidden || this.hintTimer || this.previewTimer) this.hideChapterHint();
+      if (!this.chapterHint.hidden || this.hintTimer) this.hideChapterHint();
       this.peekTitleBar(event, frame);
     });
     this.followTitleBarScroll(frame);
     new frame.contentWindow.ResizeObserver(() => this.refreshProgress()).observe(document.documentElement);
     let keeping;
     frame.contentWindow.addEventListener('wheel', () => {
-      this.place.heading = null;
+      this.navigation.place.heading = null;
       menu.close();
     }, { passive: true });
     document.addEventListener('keydown', (event) => {
@@ -350,8 +334,8 @@ export class BookView {
       this.refreshProgress();
       clearTimeout(keeping);
       keeping = setTimeout(() => {
-        if (frame === this.preview && frame.dataset.chapter === String(this.selected)) {
-          this.steps.keepScroll(frame.contentWindow.scrollY);
+        if (frame === this.preview && this.navigation.current) {
+          this.navigation.steps.keepScroll(frame.contentWindow.scrollY);
         }
       }, 200);
     });
@@ -612,10 +596,13 @@ export class BookView {
   }
 
   buildRail() {
-    const arrow = (name, icon) => h('button.chapter-arrow', {
-      type: 'button', 'aria-label': name, innerHTML: icon,
+    this.chapterHints = {
       onpointerenter: (event) => this.showChapterHint(event.currentTarget),
       onfocus: (event) => this.showChapterHint(event.currentTarget, { immediate: true }),
+    };
+    const arrow = (name, icon) => h('button.chapter-arrow', {
+      type: 'button', 'aria-label': name, innerHTML: icon,
+      ...this.chapterHints,
       onpointerleave: () => this.hideChapterHint(),
       onblur: () => this.hideChapterHint(),
     });
@@ -663,8 +650,7 @@ export class BookView {
     resize.observe(this.reader);
     this.listening.signal.addEventListener('abort', () => {
       clearTimeout(recenterTimer);
-      clearTimeout(this.hintTimer);
-      clearTimeout(this.previewTimer);
+      this.hideChapterHint();
       cancelAnimationFrame(this.recenterFrame);
       resize.disconnect();
     });
@@ -690,9 +676,7 @@ export class BookView {
 
   hideChapterHint() {
     clearTimeout(this.hintTimer);
-    clearTimeout(this.previewTimer);
     this.hintTimer = null;
-    this.previewTimer = null;
     this.headings.hintRow = null;
     if (!this.railExit) this.chapterHint.hidden = true;
   }
@@ -704,21 +688,13 @@ export class BookView {
 
   showChapterHint(row, { immediate = false } = {}) {
     if (this.railExit) return;
-    clearTimeout(this.hintTimer);
-    clearTimeout(this.previewTimer);
-    this.hintTimer = null;
-    this.previewTimer = null;
-    if (!row || row.disabled || this.contents.classList.contains('expanded')) {
-      this.headings.hintRow = null;
-      this.chapterHint.hidden = true;
-      return;
-    }
-    if (!immediate && this.chapterHint.hidden) {
+    const wait = !immediate && this.chapterHint.hidden;
+    this.hideChapterHint();
+    if (!row || row.disabled || this.contents.classList.contains('expanded')) return;
+    if (wait) {
       this.hintTimer = setTimeout(() => {
         this.hintTimer = null;
-        if (row.isConnected && row.matches(':hover')) {
-          this.showChapterHint(row, { immediate: true });
-        }
+        if (row.isConnected && row.matches(':hover')) this.showChapterHint(row, { immediate: true });
       }, 110);
       return;
     }
@@ -883,8 +859,8 @@ export class BookView {
 
     this.nameLabel.textContent = summary.title;
     this.nameLabel.title = `${summary.author ? `${summary.title} — ${summary.author}` : summary.title}\nDouble-click to rename`;
-    this.backButton.disabled = !this.steps.canGoBack;
-    this.forwardButton.disabled = !this.steps.canGoForward;
+    this.backButton.disabled = !this.navigation.steps.canGoBack;
+    this.forwardButton.disabled = !this.navigation.steps.canGoForward;
   }
 
   updateSpeakButton() {
@@ -919,8 +895,7 @@ export class BookView {
         className: `chapter${failure?.pending ? ' pending' : failure ? ' failed' : ''}`,
         tabIndex: -1,
         style: { transitionDelay: `${Math.min(index, 12) * 10}ms`, '--depth': String(Math.min(depth, 4)) },
-        onpointerenter: (event) => this.showChapterHint(event.currentTarget),
-        onfocus: (event) => this.showChapterHint(event.currentTarget, { immediate: true }),
+        ...this.chapterHints,
         title: failure?.pending ? `Not downloaded yet\n${chapter.source_url}`
           : failure ? `Failed to download: ${failure.reason}\n${chapter.source_url}` : null,
         onclick: () => this.select(chapter.display_order),

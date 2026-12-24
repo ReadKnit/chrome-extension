@@ -12,48 +12,24 @@ export const OTHER_GROUP = 'plugins';
 
 const PLUGIN_ID = /^[a-z][a-z0-9-]*$/;
 
-const DEFAULT_EXPORT_CONFIG = {
-  configured: false,
-  formats: ['epub'],
-};
-
 export function exportFolder(group) {
   return EXPORT_GROUPS.find((each) => each.id === group).folder;
 }
 
-export function normalizeExportConfig(patch = {}, base = DEFAULT_EXPORT_CONFIG, plugins = null) {
-  const merged = { ...DEFAULT_EXPORT_CONFIG, ...base, ...patch };
-  const rawFormats = Array.isArray(merged.formats) ? merged.formats : [];
-  const requested = new Set(rawFormats.map((id) => String(id).trim().toLowerCase()));
-  const formats = plugins ? plugins.filter((id) => requested.has(id)) : [...requested].filter((id) => PLUGIN_ID.test(id));
-  if (formats.length === 0) {
-    throw new Error('Select at least one export format.');
-  }
-  return {
-    configured: Boolean(merged.configured),
-    formats,
-  };
-}
-
-export function readLocalExportConfig() {
+export function readFormats() {
   try {
-    const raw = JSON.parse(localStorage.getItem(EXPORT_CONFIG_KEY) ?? 'null');
-    if (raw) {
-      return normalizeExportConfig(raw);
-    }
-  } catch {
-  }
-  return { ...DEFAULT_EXPORT_CONFIG };
+    const { formats } = JSON.parse(localStorage.getItem(EXPORT_CONFIG_KEY));
+    const valid = formats.map((id) => String(id).trim().toLowerCase()).filter((id) => PLUGIN_ID.test(id));
+    if (valid.length) return valid;
+  } catch {}
+  return ['epub'];
 }
 
-export function writeLocalExportConfig(patch) {
-  const next = normalizeExportConfig(patch, readLocalExportConfig());
-  localStorage.setItem(EXPORT_CONFIG_KEY, JSON.stringify(next));
-  return next;
+export function saveFormats(formats) {
+  localStorage.setItem(EXPORT_CONFIG_KEY, JSON.stringify({ formats }));
 }
 
-export function describeExportSelection(config, catalog) {
-  const formats = config?.formats ?? ['epub'];
+export function describeExportSelection(formats, catalog) {
   const chosen = catalog.filter((f) => formats.includes(f.id));
   if (chosen.length > 1) {
     return chosen.length === catalog.length ? `All ${catalog.length} formats (.zip)` : `${chosen.length} formats (.zip)`;

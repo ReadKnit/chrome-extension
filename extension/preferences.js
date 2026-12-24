@@ -30,13 +30,24 @@ export const sitesOf = (books) => [...new Set(books.map(siteOf).filter(Boolean))
 
 const covers = (setting, site) => site === setting || site.endsWith(`.${setting}`);
 
-export async function readPreferences() {
+export async function readPreferences(changed) {
   const stored = await chrome.storage.local.get([BOOKS, COLLECTIONS, SOURCES, WATCHED, AUTO_HIDE, 'libraryShared', 'otherLibraryBookPreferences']);
   if (stored.libraryShared) {
     stored[BOOKS] = stored.otherLibraryBookPreferences ?? {};
     stored[WATCHED] = {};
     await chrome.storage.local.set({ [BOOKS]: stored[BOOKS], [WATCHED]: {}, libraryShared: false });
   }
+  if (changed) chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const keys = [BOOKS, COLLECTIONS, SOURCES, WATCHED, AUTO_HIDE].filter((key) => key in changes);
+    if (!keys.length) return;
+    for (const key of keys) stored[key] = changes[key].newValue;
+    changed(preferencesOf(stored), keys.some((key) => key === BOOKS || key === COLLECTIONS || key === WATCHED));
+  });
+  return preferencesOf(stored);
+}
+
+function preferencesOf(stored) {
   return {
     autoHideTitleBar: stored[AUTO_HIDE] ?? true,
     books: stored[BOOKS] ?? {},
@@ -46,31 +57,35 @@ export async function readPreferences() {
   };
 }
 
-export function onPreferencesChange(changed) {
-  chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area === 'local' && [BOOKS, COLLECTIONS, SOURCES, WATCHED, AUTO_HIDE].some((key) => key in changes)) {
-      changed(await readPreferences());
-    }
-  });
-}
+const storedMap = async (key) => (await chrome.storage.local.get(key))[key] ?? {};
 
 export async function setCollectionCollapsed(name, collapsed) {
-  const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
+  const collections = await storedMap(COLLECTIONS);
   await chrome.storage.local.set({
     [COLLECTIONS]: { ...collections, [name]: { rank: collections[name]?.rank, collapsed } },
   });
 }
 
 export async function saveCollectionOrder(names) {
-  const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
+  const collections = await storedMap(COLLECTIONS);
   const ordered = Object.fromEntries(names.map((name, rank) => [name, { rank, collapsed: Boolean(collections[name]?.collapsed) }]));
   await chrome.storage.local.set({ [COLLECTIONS]: { ...collections, ...ordered } });
 }
 
-export async function renameCollection(name, next) {
-  if (next.toLowerCase() === TOP_LEVEL.toLowerCase()) throw new Error('Choose a different collection name.');
+async function collectionChange(name, next) {
   const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {}, mcpSharing } =
     await chrome.storage.local.get([BOOKS, COLLECTIONS, 'mcpSharing']);
+  const updates = {};
+  if (mcpSharing?.collections?.includes(name)) {
+    const shared = mcpSharing.collections.flatMap((item) => item === name ? next ?? [] : item);
+    updates.mcpSharing = { ...mcpSharing, collections: shared };
+  }
+  return { books, collections, updates };
+}
+
+export async function renameCollection(name, next) {
+  if (next.toLowerCase() === TOP_LEVEL.toLowerCase()) throw new Error('Choose a different collection name.');
+  const { books, collections, updates } = await collectionChange(name, next);
   const names = [...Object.keys(collections), ...Object.values(books).map((book) => book.collection)];
   if (names.some((other) => other && other !== name && other.toLowerCase() === next.toLowerCase())) {
     throw new Error('A collection with this name already exists.');
@@ -80,20 +95,16 @@ export async function renameCollection(name, next) {
   }
   const settings = Object.hasOwn(collections, name) ? collections[name] : {};
   delete collections[name];
-  const updates = { [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } };
-  if (mcpSharing?.collections?.includes(name)) {
-    updates.mcpSharing = { ...mcpSharing, collections: mcpSharing.collections.map((item) => item === name ? next : item) };
-  }
-  await chrome.storage.local.set(updates);
+  await chrome.storage.local.set({ ...updates, [BOOKS]: books, [COLLECTIONS]: { ...collections, [next]: settings } });
 }
 
 // Older collections may exist only on their member books. Record their names
 // before a move or deletion can remove the last reference.
-async function saveBooks(books, names) {
-  const updates = { [BOOKS]: books };
+async function saveBooks(books, names, updates = {}) {
+  updates[BOOKS] = books;
   const keep = [...new Set(names.filter(Boolean))];
   if (keep.length) {
-    const { [COLLECTIONS]: collections = {} } = await chrome.storage.local.get(COLLECTIONS);
+    const collections = await storedMap(COLLECTIONS);
     const missing = keep.filter((name) => !Object.hasOwn(collections, name));
     if (missing.length) {
       updates[COLLECTIONS] = { ...collections, ...Object.fromEntries(missing.map((name) => [name, {}])) };
@@ -103,8 +114,7 @@ async function saveBooks(books, names) {
 }
 
 export async function removeCollection(name, topLevel = [], existing = null) {
-  const { [BOOKS]: books = {}, [COLLECTIONS]: collections = {}, mcpSharing } =
-    await chrome.storage.local.get([BOOKS, COLLECTIONS, 'mcpSharing']);
+  const { books, collections, updates } = await collectionChange(name);
   const live = existing ? new Set(existing.map(Number)) : null;
   let pruned = false;
   if (live) {
@@ -124,16 +134,13 @@ export async function removeCollection(name, topLevel = [], existing = null) {
     throw new Error(`“${name}” still contains books.`);
   }
   delete collections[name];
-  const updates = { [COLLECTIONS]: collections };
-  if (mcpSharing?.collections?.includes(name)) {
-    updates.mcpSharing = { ...mcpSharing, collections: mcpSharing.collections.filter((item) => item !== name) };
-  }
+  updates[COLLECTIONS] = collections;
   if (topLevel.length || pruned) updates[BOOKS] = books;
   await chrome.storage.local.set(updates);
 }
 
 export async function setBookPreferences(id, patch) {
-  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  const books = await storedMap(BOOKS);
   const previous = books[id]?.collection;
   const book = Object.fromEntries(Object.entries({ ...books[id], ...patch })
     .filter(([, value]) => value !== null && value !== undefined && value !== ''));
@@ -145,13 +152,18 @@ export async function setBookPreferences(id, patch) {
   await saveBooks(books, [previous]);
 }
 
-export async function forgetBook(id) {
-  await setWatched(id, null);
-  await setBookPreferences(id, { css: null, watchHours: null, hideMissing: null, rank: null, collection: null });
+export async function forgetBookPreferences(ids) {
+  const { [BOOKS]: books = {}, [WATCHED]: watched = {} } = await chrome.storage.local.get([BOOKS, WATCHED]);
+  const previous = ids.map((id) => books[id]?.collection);
+  for (const id of ids) {
+    delete books[id];
+    delete watched[id];
+  }
+  await saveBooks(books, previous, { [WATCHED]: watched });
 }
 
 export async function saveBookOrder(ids, moved, collection) {
-  const { [BOOKS]: books = {} } = await chrome.storage.local.get(BOOKS);
+  const books = await storedMap(BOOKS);
   const previous = Array.from(moved, (id) => books[id]?.collection);
   ids.forEach((id, rank) => { (books[id] ??= {}).rank = rank; });
   for (const id of moved) {
@@ -164,16 +176,6 @@ export async function saveBookOrder(ids, moved, collection) {
 
 export async function saveSettings(sources, autoHideTitleBar) {
   await chrome.storage.local.set({ [SOURCES]: { ...DEFAULT_SOURCES, ...sources }, [AUTO_HIDE]: autoHideTitleBar });
-}
-
-export async function setWatched(id, record) {
-  const { [WATCHED]: watched = {} } = await chrome.storage.local.get(WATCHED);
-  if (record) {
-    watched[id] = record;
-  } else {
-    delete watched[id];
-  }
-  await chrome.storage.local.set({ [WATCHED]: watched });
 }
 
 export async function resetPreferences() {

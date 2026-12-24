@@ -1,27 +1,18 @@
 import { h, fill, sheet } from './dom.js';
 import { engine } from './messages.js';
 import { NOT_DOWNLOADED } from './tokenizers.js';
-import { catalogOf, enabledPlugins, setPluginOptions } from './plugins.js';
+import { setPluginOptions } from './plugins.js';
 import { fieldsOf, optionsOf } from './plugin-manifest.js';
 import { PluginOptions } from './plugin-options.js';
-import {
-  EXPORT_GROUPS,
-  primaryExportButtonLabel,
-  readLocalExportConfig,
-  writeLocalExportConfig,
-} from './exports.js';
+import { EXPORT_GROUPS, primaryExportButtonLabel, readFormats, saveFormats } from './exports.js';
 
-export const NO_PLUGIN = 'No export plugins are enabled. Enable at least one in Settings → Plugins.';
-
-export class ExportForm {
-  constructor({ changed = () => {}, reserved = [] } = {}) {
+class ExportForm {
+  constructor(catalog, reserved, changed) {
     this.changed = changed;
-    this.catalog = [];
-    this.catalogReads = 0;
-    this.tokenizers = [];
+    this.catalog = catalog;
     this.options = new Map();
     this.reserved = reserved;
-    this.selectedFormats = new Set(readLocalExportConfig().formats);
+    this.selectedFormats = new Set(readFormats());
     this.status = '';
     this.isError = false;
     this.errorCode = null;
@@ -29,60 +20,16 @@ export class ExportForm {
     this.element = h('div.export-form');
   }
 
-  static async catalog() {
-    return catalogOf(await enabledPlugins());
-  }
-
-  async readCatalog() {
-    const read = ++this.catalogReads;
-    const catalog = await ExportForm.catalog();
-    if (read === this.catalogReads) {
-      this.catalog = catalog;
-    }
-  }
-
   async load() {
-    let failure = null;
-    const [, tokenizers] = await Promise.all([
-      this.readCatalog(),
-      engine('listTokenizers').catch((error) => {
-        failure = error;
-        return [];
-      }),
-    ]);
-    this.tokenizers = tokenizers;
+    try {
+      this.tokenizers = await engine('listTokenizers');
+    } catch (error) {
+      this.tokenizers = [];
+      this.status = "Couldn't load tokenizers: " + error.message;
+      this.isError = true;
+    }
     this.build();
     this.render();
-    if (failure) {
-      this.say(`Couldn't load tokenizers: ${failure.message}`, true);
-    }
-    return this;
-  }
-
-  async reload() {
-    await this.readCatalog();
-    if (this.groupsBox) {
-      this.drawGroups();
-      this.render();
-    }
-  }
-
-  get chosen() {
-    return this.catalog.filter((f) => this.selectedFormats.has(f.id)).map((f) => f.id);
-  }
-
-  get chosenOptions() {
-    return this.chosen.map((id) => this.options.get(id)).filter(Boolean);
-  }
-
-  get needsTokenizerDownload() {
-    return this.chosenOptions.some((options) => options.needsDownload);
-  }
-
-  get exportLabel() {
-    return primaryExportButtonLabel({
-      formats: this.chosen, catalog: this.catalog, needsTokenizerDownload: this.needsTokenizerDownload,
-    });
   }
 
   say(status, isError = false, code = null) {
@@ -92,15 +39,16 @@ export class ExportForm {
     this.render();
   }
 
-  async save() {
+  async save(chosen) {
     try {
-      const set = this.chosen
-        .filter((id) => this.options.has(id))
-        .map((id) => [id, optionsOf(this.options.get(id).manifest, this.options.get(id).values)]);
-      for (const [id, options] of set) {
-        await setPluginOptions(id, options);
+      const options = {};
+      for (const id of chosen) {
+        const fields = this.options.get(id);
+        if (fields) options[id] = optionsOf(fields.manifest, fields.values);
       }
-      return writeLocalExportConfig({ configured: true, formats: [...this.selectedFormats] });
+      if (Object.keys(options).length) await setPluginOptions(options);
+      saveFormats([...this.selectedFormats]);
+      return chosen;
     } catch (error) {
       this.say(error.message, true);
       return null;
@@ -138,9 +86,6 @@ export class ExportForm {
       onchange: () => this.choose(this.catalog.map((item) => item.id), this.selectAllInput.checked),
     });
 
-    this.groupsBox = h('div.export-groups');
-    this.drawGroups();
-
     this.statusLine = h('p.meta.export-status');
     fill(this.element,
       h('div.export-form-head',
@@ -149,30 +94,14 @@ export class ExportForm {
           this.selectAllInput,
           h('span.export-select-all-label', {}, 'Select All'),
           h('span.meta', {}, 'All formats (.zip)'))),
-      this.groupsBox,
+      h('div.export-groups', {}, this.groups()),
       this.statusLine);
   }
 
-  drawnOptions(item) {
-    const drawn = this.options.get(item.id);
-    if (drawn && JSON.stringify(drawn.manifest.options) === JSON.stringify(item.manifest.options)) {
-      return drawn;
-    }
-    this.options.delete(item.id);
-    if (fieldsOf(item.manifest).length) {
-      this.options.set(item.id, new PluginOptions(item, this));
-    }
-    return this.options.get(item.id) ?? null;
-  }
-
-  drawGroups() {
+  groups() {
     this.groupCheckboxes = new Map();
     this.formatCheckboxes = new Map();
-    if (!this.catalog.length) {
-      fill(this.groupsBox, h('p.hint', {}, NO_PLUGIN));
-      return;
-    }
-    const groups = EXPORT_GROUPS.map((group) => {
+    return EXPORT_GROUPS.map((group) => {
       const items = this.catalog.filter((item) => item.group === group.id);
       if (!items.length) {
         return null;
@@ -197,7 +126,10 @@ export class ExportForm {
           h('span.export-format-text',
             h('span.export-format-title', {}, item.label),
             h('span.export-format-desc', {}, item.description)));
-        return [row, this.drawnOptions(item)?.element];
+        if (!fieldsOf(item.manifest).length) return [row];
+        const options = new PluginOptions(item, this);
+        this.options.set(item.id, options);
+        return [row, options.element];
       });
       return h('section.export-group',
         h('label.export-group-head',
@@ -208,15 +140,11 @@ export class ExportForm {
         group.id === 'embedding' ? this.reserved.map(({ site, file }) => h('p.meta.reservation', {},
           `${site} declared a reservation against AI training or data mining (in ${file}) when these pages were fetched. Please check what is permitted before sending content to a model.`)) : null);
     });
-    fill(this.groupsBox, groups);
   }
 
   render() {
-    if (!this.selectAllInput) {
-      return;
-    }
     const { busy, catalog, selectedFormats } = this;
-    const chosen = this.chosen;
+    const chosen = catalog.filter(({ id }) => selectedFormats.has(id)).map(({ id }) => id);
     this.selectAllInput.checked = chosen.length > 0 && chosen.length === catalog.length;
     this.selectAllInput.indeterminate = chosen.length > 0 && chosen.length < catalog.length;
     this.selectAllInput.disabled = busy || !catalog.length;
@@ -245,21 +173,24 @@ export class ExportForm {
         ? h('button.small', {
           type: 'button',
           onclick: () => {
-            this.chosenOptions.forEach((options) => options.useApproximate());
+            for (const id of chosen) this.options.get(id)?.useApproximate();
             this.say('');
           },
         }, 'Use Approximate Instead')
         : null);
     this.statusLine.hidden = !this.status && !busy;
-    this.changed();
+    this.changed(chosen);
   }
 }
 
-export async function chooseExport({ books = 1, reserved = [] } = {}) {
+export async function chooseExport(catalog, books, reserved) {
   const actions = h('div.sheet-actions');
-  const form = new ExportForm({ changed: () => renderActions(), reserved });
-  function renderActions() {
-    const formats = form.chosen.length;
+  const form = new ExportForm(catalog, reserved, renderActions);
+  function renderActions(chosen) {
+    const formats = chosen.length;
+    const label = primaryExportButtonLabel({
+      formats: chosen, catalog, needsTokenizerDownload: chosen.some((id) => form.options.get(id)?.needsDownload),
+    });
     const together = [books > 1 ? `${books} books` : null, formats > 1 ? `${formats} formats` : null].filter(Boolean);
     fill(actions,
       together.length ? h('span.meta.sheet-note', {}, `${together.join(', ')}, saved as one .zip`) : null,
@@ -268,10 +199,9 @@ export async function chooseExport({ books = 1, reserved = [] } = {}) {
         type: 'button',
         disabled: form.busy || formats === 0,
         onclick: async () => {
-          const config = await form.save();
-          if (config) done(config);
+          if (await form.save(chosen)) done(chosen);
         },
-      }, form.exportLabel));
+      }, label));
   }
   await form.load();
   const { done, show } = sheet('sheet.export-sheet',

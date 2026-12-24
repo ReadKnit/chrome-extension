@@ -1,8 +1,8 @@
-export const STATE = 0;
-export const LENGTH = 1;
-export const WAITING = 0;
+const STATE = 0;
+const LENGTH = 1;
+const WAITING = 0;
 const DONE = 1;
-export const FAILED = 2;
+const FAILED = 2;
 
 function encodeWrites(written) {
   const bytes = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data));
@@ -47,18 +47,44 @@ export function decodeWrites(bytes) {
 
 const MAX_ANSWER = 1 << 30;
 
+// A page can wait on a retry delay, the network and then a scripted render.
+const LOAD_TIMEOUT = 180_000;
+const TIMED_OUT = 'Engine loader timed out';
+
+// Owned by the worker. Retire the entire buffer on timeout so even a reply
+// already being copied by the other thread cannot affect the next request.
+export class Mailbox {
+  ask(send, call, question, timeout = LOAD_TIMEOUT) {
+    if (call === this.expired) throw new Error(TIMED_OUT);
+    const control = new Int32Array(new SharedArrayBuffer(8));
+    this.data ??= new SharedArrayBuffer(1 << 20, { maxByteLength: MAX_ANSWER });
+    send({ type: 'load', call, control, data: this.data, ...question });
+    if (Atomics.wait(control, STATE, WAITING, timeout) === 'timed-out') {
+      this.expired = call;
+      this.data = null;
+      send({ type: 'expired', call });
+      throw new Error(TIMED_OUT);
+    }
+    const bytes = new Uint8Array(this.data, 0, control[LENGTH]).slice();
+    if (control[STATE] === FAILED) {
+      const failure = JSON.parse(new TextDecoder().decode(bytes));
+      throw Object.assign(new Error(failure.message), failure);
+    }
+    return bytes;
+  }
+}
+
 export class Engine {
   constructor() {
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-    this.control = new Int32Array(new SharedArrayBuffer(8));
-    this.data = new SharedArrayBuffer(1 << 20, { maxByteLength: MAX_ANSWER });
-    this.worker.postMessage({ type: 'bridge', control: this.control.buffer, data: this.data });
     this.calls = new Map();
     this.next = 1;
+    this.worker.onerror = (event) => this.stop(event.message || 'Engine worker failed');
     this.worker.onmessage = ({ data: message }) => this.received(message);
   }
 
   stop(reason) {
+    this.stopped = reason;
     this.worker.terminate();
     for (const { reject, loader } of this.calls.values()) {
       loader?.abort?.();
@@ -68,18 +94,26 @@ export class Engine {
   }
 
   call(method, args = [], { loader, observer } = {}) {
+    if (this.stopped !== undefined) return Promise.reject(new Error(this.stopped));
     const id = this.next++;
     return new Promise((resolve, reject) => {
       this.calls.set(id, { resolve, reject, loader, observer });
-      this.worker.postMessage({ id, method, args, courtesy: loader?.courtesy });
+      try {
+        this.worker.postMessage({ id, method, args, courtesy: loader?.courtesy });
+      } catch (error) {
+        this.calls.delete(id);
+        reject(error);
+      }
     });
   }
 
   received(message) {
-    const call = this.calls.get(message.id ?? message.call);
+    const id = message.id ?? message.call;
+    const call = this.calls.get(id);
+    if (!call) return;
     switch (message.type) {
       case 'result':
-        this.calls.delete(message.id);
+        this.calls.delete(id);
         if (message.error) {
           call.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
         } else {
@@ -87,24 +121,30 @@ export class Engine {
         }
         break;
       case 'load':
-        this.load(call?.loader, message);
+        this.load(call, message);
+        break;
+      case 'expired':
+        this.calls.delete(id);
+        call.loader?.abort?.();
+        call.reject(new Error(TIMED_OUT));
         break;
       case 'progress':
-        call?.observer?.(message);
+        call.observer?.(message);
         break;
       case 'willDownload':
-        call?.loader?.willDownload?.(message.urls);
+        call.loader?.willDownload?.(message.urls);
         break;
       case 'hold':
-        call?.loader?.hold?.(message.site, message.seconds);
+        call.loader?.hold?.(message.site, message.seconds);
         break;
     }
   }
 
-  async load(loader, { kind, url, plugin, document, assets }) {
+  async load(call, message) {
+    const { loader } = call;
+    const { kind, url, plugin, document, assets } = message;
     const asked = kind === 'render' ? `output from the ${plugin} plugin` : url;
     let answer;
-    let state = DONE;
     try {
       if (!loader) {
         throw Object.assign(new Error(`No loader was provided to handle ${asked}`), { code: 'unspecified' });
@@ -116,23 +156,23 @@ export class Engine {
       } else {
         answer = encodeWrites(await loader.render(plugin, document, assets));
       }
+      if (answer.byteLength > MAX_ANSWER) throw new Error(asked + ' exceeds the maximum supported size');
+      this.reply(message, DONE, answer);
     } catch (error) {
-      state = FAILED;
-      answer = new TextEncoder().encode(JSON.stringify({
-        message: error.message ?? String(error), code: error.code, status: error.status, retryAfter: error.retryAfter,
-      }));
+      this.reply(message, FAILED, new TextEncoder().encode(JSON.stringify({
+        message: error?.message ?? String(error), code: error?.code, status: error?.status, retryAfter: error?.retryAfter,
+      })));
     }
-    if (answer.byteLength > this.data.byteLength) {
-      if (answer.byteLength > MAX_ANSWER) {
-        state = FAILED;
-        answer = new TextEncoder().encode(JSON.stringify({ message: `${asked} exceeds the maximum supported size`, code: 'unspecified' }));
-      } else {
-        this.data.grow(answer.byteLength);
-      }
-    }
-    new Uint8Array(this.data).set(answer);
-    Atomics.store(this.control, LENGTH, answer.byteLength);
-    Atomics.store(this.control, STATE, state);
-    Atomics.notify(this.control, STATE);
+  }
+
+  reply(message, state, answer) {
+    // The worker blocks on one load at a time. Timeout and stop retire the call.
+    if (!this.calls.has(message.call)) return;
+    const { control, data } = message;
+    if (answer.byteLength > data.byteLength) data.grow(answer.byteLength);
+    new Uint8Array(data).set(answer);
+    Atomics.store(control, LENGTH, answer.byteLength);
+    Atomics.store(control, STATE, state);
+    Atomics.notify(control, STATE);
   }
 }

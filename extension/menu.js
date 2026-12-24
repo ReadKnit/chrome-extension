@@ -16,11 +16,12 @@ class Menu {
   constructor() {
     this.element = h('div.context-menu', { role: 'menu', hidden: true, onkeydown: moveMenuFocus });
     document.body.append(this.element);
-    document.addEventListener('mousedown', (event) => !this.element.contains(event.target) && !event.target.closest('.tour') && this.close());
+    const outside = (event) => !this.element.contains(event.target) && !event.target.closest('.tour') && this.close();
+    document.addEventListener('mousedown', outside);
     document.addEventListener('keydown', (event) => event.key === 'Escape' && this.close());
     window.addEventListener('blur', () => this.close());
     window.addEventListener('resize', () => this.close());
-    document.addEventListener('wheel', (event) => !this.element.contains(event.target) && !event.target.closest('.tour') && this.close(), { passive: true });
+    document.addEventListener('wheel', outside, { passive: true });
   }
 
   get isOpen() {

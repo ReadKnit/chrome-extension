@@ -18,6 +18,12 @@ import {
 
 const when = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+function saveActions(cancel, save, disabled = false) {
+  return h('div.sheet-actions',
+    h('button', { type: 'button', onclick: cancel }, 'Cancel'),
+    h('button.primary', { type: 'button', disabled, onclick: save }, 'Save'));
+}
+
 function intervalField(hours, name) {
   const inDays = !hours || hours % 24 === 0;
   const amount = h('input.interval-amount', {
@@ -534,7 +540,7 @@ function debuggingPane(signal) {
       type: 'button',
       onclick: () => {
         resetTour();
-        chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome') });
+        chrome.tabs.create({ url: chrome.runtime.getURL('library.html?welcome&replay') });
       },
     }, 'Reset new user experience')),
     pluginSimulation(signal), contentSimulation(signal));
@@ -554,7 +560,6 @@ export async function openSettings({ pane = 'sources', getBooks }) {
     message.textContent = text;
     message.hidden = !text;
   };
-  const actions = h('div.sheet-actions');
 
   const watchToggle = h('input.switch', { type: 'checkbox', checked: sources.watchHours > 0, 'aria-label': 'Check sources for new pages' });
   const interval = intervalField(sources.watchHours, 'Default interval');
@@ -599,7 +604,6 @@ export async function openSettings({ pane = 'sources', getBooks }) {
     plugins: {
       title: 'Plugins',
       icon: ICONS.plugin,
-      ...pluginsPane(signal),
     },
     ...(DEBUG_BUILD ? { debugging: { title: 'Debugging', icon: ICONS.settings } } : {}),
   };
@@ -642,6 +646,7 @@ export async function openSettings({ pane = 'sources', getBooks }) {
     pane = name;
     drawTabs();
     content.setAttribute('aria-label', panes[pane].title);
+    if (name === 'plugins' && !panes.plugins.element) Object.assign(panes.plugins, pluginsPane(signal));
     if (name === 'debugging') panes.debugging.element ??= debuggingPane(signal);
     if (name === 'mcp') {
       const slot = h('div');
@@ -672,13 +677,10 @@ export async function openSettings({ pane = 'sources', getBooks }) {
     await saveSettings(next, autoHide.checked);
     done(true);
   };
-  fill(actions,
-    h('button', { type: 'button', onclick: () => done(false) }, 'Cancel'),
-    h('button.primary', { type: 'button', onclick: save }, 'Save'));
   const { done, show } = sheet('settings-sheet',
     tabs,
     content,
-    h('footer.settings-footer', message, actions));
+    h('footer.settings-footer', message, saveActions(() => done(false), save)));
   for (const [key, { title, icon }] of Object.entries(panes)) {
     tabs.append(h('button', {
       type: 'button', role: 'tab', 'data-pane': key, 'aria-label': title, onclick: () => choose(key),
@@ -716,9 +718,7 @@ export async function editBookDetails(book) {
     h('label.field', { onkeydown: (event) => event.key === 'Enter' && save() }, 'Title', titleField),
     h('label.field', { onkeydown: (event) => event.key === 'Enter' && save() }, 'Author', authorField),
     message,
-    h('div.sheet-actions',
-      h('button', { type: 'button', onclick: () => done(false) }, 'Cancel'),
-      h('button.primary', { type: 'button', onclick: save }, 'Save')));
+    saveActions(() => done(false), save));
   const shown = show();
   titleField.focus();
   return shown;
@@ -738,15 +738,10 @@ export async function editBookCss(book) {
     h('h2.sheet-title', {}, 'Custom CSS'),
     h('p.meta', {}, `${book.title}: applied on top of the built-in reader stylesheet in chapter previews and styled export formats.${siteCss ? ` Overrides the site CSS configured for ${site} in Settings.` : ''}`),
     editor,
-    h('div.sheet-actions',
-      h('button', { type: 'button', onclick: () => done(false) }, 'Cancel'),
-      h('button.primary', {
-        type: 'button',
-        onclick: async () => {
-          await setBookPreferences(book.id, { css: editor.value.trim() ? editor.value : null });
-          done(true);
-        },
-      }, 'Save')));
+    saveActions(() => done(false), async () => {
+      await setBookPreferences(book.id, { css: editor.value.trim() ? editor.value : null });
+      done(true);
+    }));
   return show();
 }
 
@@ -810,23 +805,17 @@ export async function editBookWatch(book) {
     choices,
     h('div.watch-status', found, checkButton),
     message,
-    h('div.sheet-actions',
-      h('button', { type: 'button', onclick: () => done(false) }, 'Cancel'),
-      h('button.primary', {
-        type: 'button',
-        disabled: !hasSource,
-        onclick: async () => {
-          let watchHours;
-          try {
-            watchHours = { default: null, never: 0, own: mode() === 'own' ? interval.value() : 0 }[mode()];
-          } catch (error) {
-            message.textContent = error.message;
-            message.hidden = false;
-            return;
-          }
-          await setBookPreferences(book.id, { watchHours });
-          done(true);
-        },
-      }, 'Save')));
+    saveActions(() => done(false), async () => {
+      let watchHours;
+      try {
+        watchHours = mode() === 'own' ? interval.value() : mode() === 'never' ? 0 : null;
+      } catch (error) {
+        message.textContent = error.message;
+        message.hidden = false;
+        return;
+      }
+      await setBookPreferences(book.id, { watchHours });
+      done(true);
+    }, !hasSource));
   return show();
 }

@@ -164,7 +164,7 @@ export const fieldsOf = (manifest) => manifest.options.flatMap((group) => group.
 
 export const tokenizersOf = (manifest) => fieldsOf(manifest).filter((field) => typeOf(field)[0] === 'tokenizer').map((field) => field.name);
 
-export function valueOf(field, set) {
+function valueOf(field, set) {
   const [type, declared] = typeOf(field);
   const given = set === undefined || set === null || set === '' ? declared.default : set;
   if (given === undefined && type !== 'bool' && type !== 'tokenizer') {

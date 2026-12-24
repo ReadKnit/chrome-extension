@@ -15,8 +15,8 @@ function outline(headings) {
 }
 
 export class HeadingRail {
-  constructor(view) {
-    this.view = view;
+  constructor(rail) {
+    this.rail = rail;
     this.pages = new Map();
     this.closed = new Set();
     this.expansion = new Map();
@@ -40,13 +40,13 @@ export class HeadingRail {
     this.pages.set(order, outline(headings));
     // Closing an expanded list will render the new compact rows in closeContents.
     this.track();
-    if (this.view.railExit && this.view.contents.classList.contains('expanded')) return;
+    if (this.rail.exiting() && this.rail.contents.classList.contains('expanded')) return;
     this.render();
-    if (!this.view.browsingRail) this.view.centerChapter();
+    this.rail.center();
   }
 
   track() {
-    if (!this.targets.length || this.view.preview.dataset.chapter !== String(this.view.selected)) return;
+    if (!this.targets.length || !this.rail.navigation.current) return;
     const doc = this.targets[0].ownerDocument;
     const top = parseFloat(doc.defaultView.getComputedStyle(doc.documentElement).scrollPaddingTop) || 0;
     let lo = 0, hi = this.targets.length;
@@ -57,27 +57,27 @@ export class HeadingRail {
     }
     // The last few headings may all scroll to the same bottom position.
     const page = doc.scrollingElement;
-    const jump = this.view.place.heading;
+    const jump = this.rail.navigation.place.heading;
     const atEnd = page.scrollTop + page.clientHeight >= page.scrollHeight - 1;
     const active = atEnd && this.targets[jump]?.getBoundingClientRect().top >= top - 2 ? jump : lo - 1;
     if (this.active === active) return;
     this.active = active;
     this.highlight();
-    if (!this.view.browsingRail && !this.view.contents.classList.contains('expanded')) {
-      this.view.centerChapter();
+    if (!this.rail.contents.classList.contains('expanded')) {
+      this.rail.center();
     }
   }
 
   highlight() {
-    const list = this.view.chapterRows;
+    const list = this.rail.chapterRows;
     list.querySelector('.rail-heading[aria-current]')?.removeAttribute('aria-current');
-    list.querySelector(`.rail-heading[data-order="${this.view.selected}"][data-heading="${this.active}"]`)
+    list.querySelector(`.rail-heading[data-order="${this.rail.navigation.selected}"][data-heading="${this.active}"]`)
       ?.setAttribute('aria-current', 'location');
   }
 
   async read(order) {
     if (this.pages.has(order)) return this.pages.get(order);
-    const pending = engineApart('headings', { id: this.view.id, order }).then(outline);
+    const pending = engineApart('headings', { id: this.rail.navigation.book, order }).then(outline);
     this.pages.set(order, pending);
     try {
       const nodes = await pending;
@@ -107,9 +107,9 @@ export class HeadingRail {
           paddingInlineStart: expanded ? `${30 + baseIndent + depth * 14}px` : '10px',
           '--depth': String(Math.min(baseDepth + depth, 4)),
         },
-        onpointerenter: (e) => this.view.showChapterHint(e.currentTarget),
-        onfocus: (e) => this.view.showChapterHint(e.currentTarget, { immediate: true }),
-        onclick: () => this.view.select(order, index),
+        onpointerenter: (e) => this.rail.hint(e.currentTarget),
+        onfocus: (e) => this.rail.hint(e.currentTarget, { immediate: true }),
+        onclick: () => this.rail.select(order, index),
       }, h('span.rail-title', title));
       button.classList.toggle('deep', depth > 1);
       const result = [button];
@@ -118,7 +118,7 @@ export class HeadingRail {
           if (shown) this.closed.add(key);
           else this.closed.delete(key);
           this.render();
-          this.view.chapterRows.querySelector(`[data-order="${order}"][data-heading="${index}"] + .rail-toggle`)?.focus();
+          this.rail.chapterRows.querySelector(`[data-order="${order}"][data-heading="${index}"] + .rail-toggle`)?.focus();
         });
         toggle.style.marginLeft = `${baseIndent + depth * 14}px`;
         result.push(toggle);
@@ -129,7 +129,7 @@ export class HeadingRail {
   }
 
   render() {
-    const { contents, chapterRows } = this.view;
+    const { contents, chapterRows } = this.rail;
     const expanded = contents.classList.contains('expanded');
     for (const item of chapterRows.querySelectorAll('.rail-heading, .rail-toggle')) item.remove();
     this.visible?.disconnect();
@@ -148,8 +148,8 @@ export class HeadingRail {
               this.highlight();
             }
           }, (error) => {
-            if (observer !== this.visible || !row.isConnected || this.view.listening?.signal.aborted
-              || error.message === `The library has no document ${this.view.id}`) return;
+            if (observer !== this.visible || !row.isConnected || this.rail.signal.aborted
+              || error.message === `The library has no document ${this.rail.navigation.book}`) return;
             throw error;
           });
         }
@@ -167,8 +167,8 @@ export class HeadingRail {
   renderChapter(row, nodes, expanded) {
     if (!nodes.length) return;
     const order = Number(row.dataset.order);
-    const current = order === this.view.selected;
-    const shown = expanded ? this.expansion.get(order) ?? (current && this.view.reader.clientHeight >= 320) : current;
+    const current = order === this.rail.navigation.selected;
+    const shown = expanded ? this.expansion.get(order) ?? (current && this.rail.reader.clientHeight >= 320) : current;
     const items = [];
     const baseDepth = Number(row.dataset.depth ?? 0);
     if (expanded) {
@@ -185,7 +185,7 @@ export class HeadingRail {
   }
 
   async preview(row) {
-    const { chapterHint, reader } = this.view;
+    const { chapterHint, reader } = this.rail;
     const order = Number(row.dataset.order);
     const nodes = await this.read(order);
     if (this.hintRow !== row || chapterHint.hidden || !row.isConnected) return;
@@ -194,7 +194,7 @@ export class HeadingRail {
       return;
     }
     const entry = ({ title, index, children }) => {
-      const button = h('button', { type: 'button', onclick: () => this.view.select(order, index) }, title);
+      const button = h('button', { type: 'button', onclick: () => this.rail.select(order, index) }, title);
       if (!children.length) return button;
       const group = h('div.hint-group', children.map(entry));
       const toggle = this.disclosure(title, true, () => {
@@ -208,9 +208,9 @@ export class HeadingRail {
     const bottom = reader.getBoundingClientRect().bottom - 8;
     const top = Math.min(bounds.top, bottom - 110);
     const list = h('div.hint-headings', nodes.map(entry));
-    chapterHint.style.top = `${top - this.view.contents.getBoundingClientRect().top}px`;
+    chapterHint.style.top = `${top - this.rail.contents.getBoundingClientRect().top}px`;
     chapterHint.classList.add('show-headings');
     chapterHint.style.maxHeight = `${bottom - top}px`;
-    fill(chapterHint, h('button.hint-title', { type: 'button', onclick: () => this.view.select(order) }, row.textContent), list);
+    fill(chapterHint, h('button.hint-title', { type: 'button', onclick: () => this.rail.select(order) }, row.textContent), list);
   }
 }

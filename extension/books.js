@@ -1,9 +1,12 @@
-export function totalCount(urls) {
-  return (urls ?? []).reduce((count, entry) => count + 1 + totalCount(entry.sub_urls), 0);
+export function* everyEntry(entries) {
+  for (const entry of entries ?? []) {
+    yield entry;
+    yield* everyEntry(entry.sub_urls);
+  }
 }
 
 export function addressesOf(urls) {
-  return (urls ?? []).flatMap((entry) => [entry.url, ...addressesOf(entry.sub_urls)]);
+  return Array.from(everyEntry(urls), (entry) => entry.url);
 }
 
 export function* chaptersIn(sections, depth = 0) {
@@ -13,19 +16,16 @@ export function* chaptersIn(sections, depth = 0) {
   }
 }
 
+export const pageOf = (address) => address.split('#')[0];
+
 export function pageUpdates(listed, sections) {
-  const page = (address) => address.split('#')[0];
   const kept = new Set();
   const found = new Map();
-  function visit(entries) {
-    for (const entry of entries ?? []) {
-      const url = page(entry.url);
-      if (!kept.has(url) && !found.get(url)) found.set(url, entry.title?.trim() || '');
-      visit(entry.sub_urls);
-    }
+  for (const { chapter } of chaptersIn(sections)) kept.add(pageOf(chapter.source_url));
+  for (const entry of everyEntry(listed)) {
+    const url = pageOf(entry.url);
+    if (!kept.has(url) && !found.get(url)) found.set(url, entry.title?.trim() || '');
   }
-  for (const { chapter } of chaptersIn(sections)) kept.add(page(chapter.source_url));
-  visit(listed);
   return { newPages: [...found.keys()], pageTitles: [...found.values()] };
 }
 
@@ -64,26 +64,32 @@ export function sourceJson(source) {
   return JSON.stringify(sorted);
 }
 
+const sources = new WeakMap();
+
 export function sourceOf(summary) {
-  try {
-    const source = JSON.parse(summary.source);
-    return source && typeof source.address === 'string' ? source : null;
-  } catch {
-    return null;
+  if (!summary) return null;
+  if (!sources.has(summary)) {
+    let source;
+    try {
+      source = JSON.parse(summary.source);
+    } catch {}
+    sources.set(summary, typeof source?.address === 'string' ? source : null);
   }
+  return sources.get(summary);
 }
 
 export const searchWords = (query) => query.split(/\s+/).map((word) => word.replace(/"/g, '')).filter((word) => word.length >= 3);
 
 export function missingText(missing) {
-  const count = (kind, name) => {
-    const n = missing.filter((item) => item.kind === kind).length;
-    return n > 0 ? `${n} ${name}${n === 1 ? '' : 's'}` : null;
-  };
-  const parts = [
-    count('page', 'page') && `${count('page', 'page')} couldn't be read`,
-    count('image', 'image') && `${count('image', 'image')} didn't download`,
-  ].filter(Boolean);
+  let pages = 0;
+  let images = 0;
+  for (const { kind } of missing) {
+    if (kind === 'page') pages++;
+    if (kind === 'image') images++;
+  }
+  const parts = [];
+  if (pages) parts.push(`${pages} page${pages === 1 ? '' : 's'} couldn't be read`);
+  if (images) parts.push(`${images} image${images === 1 ? '' : 's'} didn't download`);
   return parts.length ? parts.join(' and ') : null;
 }
 

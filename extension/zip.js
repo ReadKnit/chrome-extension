@@ -40,29 +40,52 @@ function fields(...values) {
   return bytes;
 }
 
-export function zipOf(files) {
+export function zipWriter(output) {
   const now = new Date();
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
   const taken = new Set();
-  const parts = [];
   const directory = [];
   let offset = 0;
-  for (const [name, data] of files) {
+  async function add(name, data) {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     const path = new TextEncoder().encode(named(name, taken));
     const about = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, date], [4, crcOf(bytes)], [4, bytes.length], [4, bytes.length], [2, path.length], [2, 0]];
-    parts.push(fields([4, 0x04034b50], ...about), path, bytes);
+    if (offset + 30 + path.length + bytes.length > 0xffffffff || path.length > 0xffff || taken.size > 0xffff) {
+      throw new Error('ZIP limit exceeded. Export fewer books at a time.');
+    }
+    await output.write(fields([4, 0x04034b50], ...about));
+    await output.write(path);
+    await output.write(bytes);
     directory.push(fields([4, 0x02014b50], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]), path);
     offset += 30 + path.length + bytes.length;
   }
-  const directorySize = directory.reduce((length, part) => length + part.length, 0);
-  const end = fields([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, directorySize], [4, offset], [2, 0]);
-  const zip = new Uint8Array(offset + directorySize + end.length);
-  let at = 0;
-  for (const part of [...parts, ...directory, end]) {
-    zip.set(part, at);
-    at += part.length;
+  async function finish() {
+    const size = directory.reduce((length, part) => length + part.length, 0);
+    if (offset + size > 0xffffffff) throw new Error('ZIP limit exceeded. Export fewer books at a time.');
+    for (const part of directory) await output.write(part);
+    await output.write(fields([4, 0x06054b50], [2, 0], [2, 0], [2, taken.size], [2, taken.size], [4, size], [4, offset], [2, 0]));
   }
-  return zip;
+  return { add, finish };
+}
+
+// Keep the backing file until the downloads API reports a terminal state.
+export async function saveArchive(root, render, save) {
+  const name = 'export-' + crypto.randomUUID() + '.zip';
+  const file = await root.getFileHandle(name, { create: true });
+  try {
+    const output = await file.createWritable();
+    try {
+      const writer = zipWriter(output);
+      await render(writer.add);
+      await writer.finish();
+      await output.close();
+    } catch (error) {
+      await output.abort().catch(() => {});
+      throw error;
+    }
+    return await save(await file.getFile());
+  } finally {
+    await root.removeEntry(name);
+  }
 }

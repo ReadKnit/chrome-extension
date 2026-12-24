@@ -1,3 +1,5 @@
+const nodes = (children) => children.flat(Infinity).filter((child) => child != null && child !== false);
+
 export function h(tag, properties = {}, ...children) {
   if (properties instanceof Node || typeof properties === 'string' || Array.isArray(properties)) {
     children.unshift(properties);
@@ -23,12 +25,12 @@ export function h(tag, properties = {}, ...children) {
       element.setAttribute(key, value === true ? '' : value);
     }
   }
-  element.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
+  element.append(...nodes(children));
   return element;
 }
 
 export function fill(element, ...children) {
-  element.replaceChildren(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
+  element.replaceChildren(...nodes(children));
   return element;
 }
 

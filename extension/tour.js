@@ -5,8 +5,11 @@ import { demonstrateDrag } from './tour-drag.js';
 const key = 'readknit.tour';
 let active;
 
-export function enableTour() {
+export async function welcomeTour() {
   if (localStorage.getItem(key) === null) localStorage.setItem(key, 'on');
+  // During an unpacked upgrade Chrome can run the previous install listener
+  // before activating the worker that records welcomeShown.
+  else if (!history.state && !(await chrome.storage.local.get('welcomeShown')).welcomeShown) window.close();
 }
 
 export function resetTour() {
@@ -14,7 +17,7 @@ export function resetTour() {
   for (const name of Object.keys(localStorage)) {
     if (name === key || name.startsWith(key + '.')) localStorage.removeItem(name);
   }
-  enableTour();
+  localStorage.setItem(key, 'on');
 }
 
 function available(name) {
@@ -262,7 +265,7 @@ export async function readerTour(book) {
 }
 
 function startReader(book) {
-  const page = book.steps;
+  const page = book.navigation.steps;
   const actions = () => page.bookList.querySelector('.book-actions');
   tour('reader', [
     {

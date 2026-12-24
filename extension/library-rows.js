@@ -25,12 +25,15 @@ export function collectionNames(books, preferences) {
   return [...new Set([...Object.keys(preferences.collections), ...names])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
+export function byBookRank(preferences) {
+  const rank = ({ id }) => preferences.books[id]?.rank ?? Infinity;
+  return (a, b) => rank(a) - rank(b);
+}
+
 export function groupBooks(books, preferences, sort = readSort()) {
   const groups = new Map([...collectionNames(books, preferences), ''].map((name) => [name, []]));
   for (const book of books) groups.get(preferences.books[book.id]?.collection ?? '').push(book);
-  const rank = ({ id }) => preferences.books[id]?.rank ?? Infinity;
-  const compare = sort.added === 'off' && sort.title === 'off'
-    ? (a, b) => rank(a) - rank(b) : compareBooks(sort);
+  const compare = sort.added === 'off' && sort.title === 'off' ? byBookRank(preferences) : compareBooks(sort);
   for (const group of groups.values()) group.sort(compare);
   return groups;
 }

@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
+import { unzipped } from './zip.mjs';
 import { initSync, Library, checkPluginMetadata, readPages } from '../extension/engine/generated/rknit_wasm.js';
 import { exportFolder } from '../extension/exports.js';
 import { checkManifest as validateManifest, optionsOf } from '../extension/plugin-manifest.js';
@@ -85,23 +85,7 @@ function libraryModule(name) {
 }
 
 function zipEntries(bytes) {
-  const files = {};
-  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  let at = bytes.readUInt32LE(end + 16);
-  for (let left = bytes.readUInt16LE(end + 10); left > 0; left -= 1) {
-    const method = bytes.readUInt16LE(at + 10);
-    const size = bytes.readUInt32LE(at + 20);
-    const [nameLength, extraLength, commentLength] = [28, 30, 32].map((offset) => bytes.readUInt16LE(at + offset));
-    const local = bytes.readUInt32LE(at + 42);
-    const name = bytes.toString('utf8', at + 46, at + 46 + nameLength);
-    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
-    const data = bytes.subarray(start, start + size);
-    if (!name.endsWith('/')) {
-      files[name] = method === 8 ? inflateRawSync(data) : Buffer.from(data);
-    }
-    at += 46 + nameLength + extraLength + commentLength;
-  }
-  return files;
+  return Object.fromEntries([...unzipped(bytes)].filter(([name]) => !name.endsWith('/')));
 }
 
 const KEPT = new URL('fixtures/plugin-exports.json', import.meta.url);
@@ -319,6 +303,27 @@ const paragraph = (...content) => ({ type: 'paragraph', content });
 const link = (href, label) => ({ type: 'link', href, content: [text(label)] });
 const cell = (label, header = false) => ({ header, content: [text(label)] });
 
+test('byte token budgets preserve all text or fail', async () => {
+  const script = readFileSync(new URL('chunks.js', plugins), 'utf8');
+  for (const { text: value, max_tokens, fits, blocks, expected, overlap_tokens = 0 } of JSON.parse(readFileSync(new URL('chunk-budgets.json', fixtures)))) {
+    const chunks = { ...CHUNKS, max_tokens, overlap_tokens, prepend_heading_path: false };
+    const tokenizer = { name: 'bytes', format: 'tiktoken', bytes: new TextEncoder().encode('YQ== 0') };
+    const plugin = loaded(script, settingsGive({ chunks, tokenizer }));
+    const book = documentOf('', [sectionOf('', 'https://example.org/', blocks ?? [paragraph(text(value))])]);
+    let result;
+    const render = async () => plugin.render(book, {}, { write: (_, data) => { result = data; } });
+    if (fits || expected) {
+      await render();
+      const records = result.trim().split('\n').map(line => JSON.parse(line));
+      if (expected) assert.deepEqual(records.map(({ markdown, text }) => [markdown, text]), expected);
+      else assert.equal(records.map(record => record.text).join(''), value);
+    } else {
+      await assert.rejects(render, /max_tokens/);
+      assert.equal(result, undefined);
+    }
+  }
+});
+
 async function writes(script, document) {
   const files = {};
   const keep = (path, data) => { files[path] = typeof data === 'string' ? data : Buffer.from(data).toString('utf8'); };
@@ -326,6 +331,33 @@ async function writes(script, document) {
   await loaded(readFileSync(new URL(script, plugins), 'utf8'), settingsGive()).render(document, {}, { write: keep, zip });
   return files;
 }
+
+test('export filenames and numbered note titles follow the shared naming examples', () => {
+  const cases = JSON.parse(readFileSync(new URL('export-names.json', fixtures), 'utf8'));
+  const { safeExportStem } = libraryModule('readknit/document');
+  const { noteStems } = libraryModule('readknit/pkb');
+  assert.deepEqual(cases.map(({ title }) => safeExportStem(title)), cases.map(item => item.export));
+  assert.deepEqual(noteStems(cases), cases.map(item => item.note));
+});
+
+test('HTML and TextPack prefix nested anchors but leave literal section markers alone', async () => {
+  const source = 'https://example.org/notes';
+  const heading = { type: 'heading', id: 'topic', anchors: ['alias'], level: 6, content: [{ type: 'anchor', id: 'inside' }, text('Notes')] };
+  const chapter = sectionOf('', source, [{ type: 'definitions', entries: [{ type: 'description', blocks: [heading] }] }]);
+  const book = documentOf('Book', [sectionOf('Start', 'https://example.org/', [
+    paragraph(link('__sec_9__#zz', 'literal'), link(source + '#inside', 'jump')),
+  ], [chapter])]);
+  const original = structuredClone(book);
+  const html = (await writes('html.js', book))['Book.html'];
+  const markdown = (await writes('textpack.js', book))['text.md'];
+  assert.ok(html.includes('href="__sec_9__#zz"'));
+  assert.ok(markdown.includes('[literal](__sec_9__#zz)'));
+  for (const output of [html, markdown]) {
+    assert.ok(output.includes('#s2-inside'));
+    assert.ok(output.includes('id="s2-inside"'));
+  }
+  assert.deepEqual(book, original);
+});
 
 test('shared library splits lines consistently, places Markdown anchors accurately, and clamps heading levels to 1–6', () => {
   assert.deepEqual(libraryModule('readknit/document').lines('a\r\nb\n\nc\r'), ['a', 'b', '', 'c\r']);
@@ -382,6 +414,13 @@ test('untitled sections fall back to numbered labels across Markdown, EPUB, and 
   ]));
   assert.ok(notion['Notion Guide.md'].includes('- [Section 1](Notion%20Guide/01%20Chapter.md)\n- [Part 1]('), notion['Notion Guide.md']);
   assert.ok(notion['Notion Guide/02 Part 1.md'].includes('[Call](tel:+15550100)[Notes](notes.html#more)'));
+});
+
+test('Notion equations never replace literal markers in prose, code or math', async () => {
+  const math = tex => ({ type: 'math', display: false, tex, text: tex });
+  const content = paragraph(text('NOTIONMATH0END '), { type: 'code', text: 'NOTIONMATH1END' }, math('NOTIONMATH1END'), math('x'));
+  const files = await writes('notion.js', documentOf('Guide', [sectionOf('One', '', [content])]));
+  assert.ok(files['Guide/01 One.md'].includes('NOTIONMATH0END `NOTIONMATH1END`$$NOTIONMATH1END$$$$x$$'));
 });
 
 test('Obsidian escapes line-leading syntax, separates adjacent code spans, and sanitizes brackets inside link aliases', async () => {

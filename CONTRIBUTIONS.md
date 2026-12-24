@@ -70,6 +70,13 @@ npx playwright install chromium
 npm test
 ```
 
+Each browser scenario starts in a fresh profile and seeds its own books. Once
+the engine and plugins are installed, run the startup and storage checks with
+`node --test --test-concurrency=1 tests/startup.test.mjs tests/storage.test.mjs`.
+
+To run a single reader scenario by name, use
+`node --test --test-name-pattern="chapter anchor" tests/extension.test.mjs`.
+
 Playwright runs headless with disposable profiles. Keep native interaction
 and audible playback tests on an isolated desktop.
 

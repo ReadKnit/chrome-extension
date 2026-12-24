@@ -140,16 +140,11 @@ function fnv1aHex(text) {
   return hash.toString(16).padStart(16, '0');
 }
 
-function resolveSpec(spec) {
-  const trimmed = String(spec ?? '').trim();
-  if (!trimmed || trimmed.toLowerCase() === 'heuristic') {
-    return { kind: 'heuristic' };
-  }
+function resolveSpec(trimmed) {
   const preset = PRESETS.find((p) => p.id === trimmed);
   if (preset) {
-    if (!preset.format) return { kind: 'heuristic' };
+    if (!preset.format) return null;
     return {
-      kind: 'remote',
       name: preset.id,
       format: preset.format,
       url: preset.download_url,
@@ -161,20 +156,18 @@ function resolveSpec(spec) {
     const format = cleanPath.endsWith('.tiktoken') ? 'tiktoken' : cleanPath.endsWith('.json') ? 'hugging_face_json' : null;
     const name = nameOfUrl(trimmed);
     return {
-      kind: 'remote',
       name,
       format,
       url: trimmed,
-      cache_file: safeCacheName(`${name}-${fnv1aHex(trimmed).slice(0, 8)}`, format),
+      cache_file: safeCacheName('url-' + fnv1aHex(trimmed), format),
     };
   }
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(trimmed) && !trimmed.startsWith('.')) {
     return {
-      kind: 'remote',
       name: trimmed,
       format: 'hugging_face_json',
       url: `https://${HF_HOST}/${trimmed}/resolve/main/tokenizer.json`,
-      cache_file: safeCacheName(trimmed, 'hugging_face_json'),
+      cache_file: safeCacheName('hf-' + fnv1aHex(trimmed), 'hugging_face_json'),
     };
   }
   throw new Error(`Unknown tokenizer "${trimmed}". Choose a preset, enter a Hugging Face org/model or URL, or import a local file.`);
@@ -303,9 +296,7 @@ export class TokenizerStore {
     }
 
     const resolved = resolveSpec(trimmed);
-    if (resolved.kind === 'heuristic') {
-      return null;
-    }
+    if (!resolved) return null;
 
     const existing = await readOpfsBytes(dir, resolved.cache_file);
     if (existing) {
@@ -388,7 +379,7 @@ export class TokenizerStore {
     await this.check({ name: rawName, format, bytes });
 
     const dir = await opfsTokenizersDir();
-    const cacheFile = safeCacheName(`local_${rawName}`, format);
+    const cacheFile = safeCacheName('local-' + fnv1aHex(id), format);
     await writeOpfsBytes(dir, cacheFile, bytes);
 
     const index = await readIndex(dir);
@@ -413,7 +404,7 @@ export class TokenizerStore {
     const index = await readIndex(dir);
     const preset = PRESETS.find((p) => p.id === id);
     const cacheFile = index[id]?.cache_file ?? (preset?.format ? safeCacheName(preset.id, preset.format) : null);
-    if (cacheFile) {
+    if (cacheFile && !Object.entries(index).some(([key, entry]) => key !== id && entry.cache_file === cacheFile)) {
       await removeOpfsFile(dir, cacheFile);
     }
     if (id in index) {

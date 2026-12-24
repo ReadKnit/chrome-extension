@@ -26,7 +26,7 @@ ReadKnit builds a linked table of contents from the pages you select. In this ex
 
 ## Export formats
 
-Export one or more books in any combination of ten built-in formats. ReadKnit bundles multiple files into a single ZIP and remembers your format choices for next time.
+Export one or more books in any combination of ten built-in formats. ReadKnit bundles multiple files into a single ZIP and remembers your format choices for next time. If the filename is already taken, Chrome saves a new copy. The completion message shows the saved filename.
 
 <p align="center"><img src="art/export-formats.png" width="880" alt="The Export dialog shows EPUB, GitHub Markdown, and an Obsidian or Foam vault selected for one ZIP download."></p>
 

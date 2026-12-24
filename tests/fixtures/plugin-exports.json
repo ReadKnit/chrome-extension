@@ -57,7 +57,7 @@
    "Texts/file-1.html": "e3b2c4ed446caa91d707",
    "Texts/file-2.html": "7bc69ed837aa24e945e9",
    "Texts/file-3.html": "16526d1aaa1687401771",
-   "Texts/file-4.html": "417c5587a520b5d7ec34",
+   "Texts/file-4.html": "e9caac5d9047d8cbdb3d",
    "Texts/file-5.html": "77dbcf424b3a232475d9",
    "content.opf": "622d41999aa23ea4f91e",
    "mimetype": "e468e350d1143eb648f6",
@@ -74,7 +74,7 @@
    "Texts/file-1.html": "e3b2c4ed446caa91d707",
    "Texts/file-2.html": "7bc69ed837aa24e945e9",
    "Texts/file-3.html": "16526d1aaa1687401771",
-   "Texts/file-4.html": "417c5587a520b5d7ec34",
+   "Texts/file-4.html": "e9caac5d9047d8cbdb3d",
    "Texts/file-5.html": "77dbcf424b3a232475d9",
    "content.opf": "bfa0cdf4fd01f22814f0",
    "cover.png": "26ad7467a54fb3408b1a",
@@ -116,11 +116,11 @@
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "e3b0c44298fc1c149afb",
    "Styles/reader.css": "620c6e58eb6cd4fb5c64",
-   "Texts/file-1.html": "ddd7b9f4c89206265011",
+   "Texts/file-1.html": "378366227b1e4ae36f5d",
    "content.opf": "d1bca9dce1cb41db5ff3",
    "mimetype": "e468e350d1143eb648f6",
-   "nav.xhtml": "9b7f1f2c923368c21566",
-   "toc.ncx": "49dfbb356424461741a3"
+   "nav.xhtml": "bd01aa9041c648ee8457",
+   "toc.ncx": "39ffd86a9dddff691d9a"
   }
  },
  "epub, a page of every script, with the book's CSS and its cover": {
@@ -129,12 +129,12 @@
    "META-INF/container.xml": "2c4ac940a2259acfcfb2",
    "Styles/book_stylesheet.css": "6355fd93af457f90dbad",
    "Styles/reader.css": "620c6e58eb6cd4fb5c64",
-   "Texts/file-1.html": "ddd7b9f4c89206265011",
+   "Texts/file-1.html": "378366227b1e4ae36f5d",
    "content.opf": "869cb4447f5fca803d2f",
    "cover.png": "26ad7467a54fb3408b1a",
    "mimetype": "e468e350d1143eb648f6",
-   "nav.xhtml": "9b7f1f2c923368c21566",
-   "toc.ncx": "49dfbb356424461741a3"
+   "nav.xhtml": "bd01aa9041c648ee8457",
+   "toc.ncx": "39ffd86a9dddff691d9a"
   }
  },
  "epub, a document of edge cases": {
@@ -275,8 +275,8 @@
  "markdown, a page of every script": {
   "filename": "Ünïcode- a-b -c--.markdown.zip",
   "files": {
-   "Ünïcode- a-b -c--/01-ünïcode-σοφιασ.md": "debbd72b5cd1216cb4af",
-   "Ünïcode- a-b -c--/README.md": "d761b2f00c9b355c1548"
+   "Ünïcode- a-b -c--/01-ünïcode-σοφιασ-日本語のテキスト.md": "12fd02f755b7a116620c",
+   "Ünïcode- a-b -c--/README.md": "d33e2b3c71b65d0d37a2"
   }
  },
  "markdown, a document of edge cases": {
@@ -317,7 +317,7 @@
  "jsonl, the formulas": {
   "filename": "Formulas.jsonl",
   "files": {
-   "Formulas.jsonl": "3bd46642b1098da917db"
+   "Formulas.jsonl": "88acebd2fb9ad4b2bae2"
   }
  },
  "jsonl, every kind of markup": {
@@ -329,7 +329,7 @@
  "jsonl, a page of every script": {
   "filename": "Ünïcode- a-b -c--.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.jsonl": "1d1fe8d43cda66a9c98c"
+   "Ünïcode- a-b -c--.jsonl": "12560f6713bb13ea7c11"
   }
  },
  "jsonl, a document of edge cases": {
@@ -347,19 +347,19 @@
  "chunks, the handbook": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "9fab5dbd5cb65fa41512"
+   "The Tally Handbook.chunks.jsonl": "9bddeb5cc8f1f06501ef"
   }
  },
  "chunks, the handbook, with a WordPiece tokenizer, of default sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "c617477de04984b7db20"
+   "The Tally Handbook.chunks.jsonl": "1481f0f76683344e571e"
   }
  },
  "chunks, the handbook, with a WordPiece tokenizer, of small sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "f713c77e14901b2bc656"
+   "The Tally Handbook.chunks.jsonl": "0c5732c1c699fe60b3cb"
   }
  },
  "chunks, the handbook, with a WordPiece tokenizer, without heading paths or image descriptions": {
@@ -371,49 +371,49 @@
  "chunks, the handbook, with a BPE tokenizer, of default sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "764f07b00af46f8a25a3"
+   "The Tally Handbook.chunks.jsonl": "9198b6d3959311161cdc"
   }
  },
  "chunks, the handbook, with a BPE tokenizer, of small sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "1fe5c08fdeea47814ac1"
+   "The Tally Handbook.chunks.jsonl": "a9eadc425fbda99d935f"
   }
  },
  "chunks, the handbook, with a BPE tokenizer, without heading paths or image descriptions": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "99235c00de95bce91f63"
+   "The Tally Handbook.chunks.jsonl": "e14ccc860516d11e6ec0"
   }
  },
  "chunks, the handbook, with a Unigram tokenizer, of default sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "288fc5efef737fa3aa43"
+   "The Tally Handbook.chunks.jsonl": "ee6c1fba3cdfd266a186"
   }
  },
  "chunks, the handbook, with a Unigram tokenizer, of small sizes": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "ec172f597d16fa0e3fde"
+   "The Tally Handbook.chunks.jsonl": "4d488abe73bf941dff4e"
   }
  },
  "chunks, the handbook, with a Unigram tokenizer, without heading paths or image descriptions": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "1f00e4b1fd441520b109"
+   "The Tally Handbook.chunks.jsonl": "4ffe249dedc3fc6fd066"
   }
  },
  "chunks, the handbook, counted with a tiktoken Export chose": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "d03cad48105bd7d6fb85"
+   "The Tally Handbook.chunks.jsonl": "3cfe00c1f5e11d6f2312"
   }
  },
  "chunks, the handbook, counted with a tokenizer.json Export chose": {
   "filename": "The Tally Handbook.chunks.jsonl",
   "files": {
-   "The Tally Handbook.chunks.jsonl": "ff67876ee5ff87b8cfb0"
+   "The Tally Handbook.chunks.jsonl": "83b7a135414e6af418db"
   }
  },
  "chunks, the tutorials": {
@@ -431,7 +431,7 @@
  "chunks, the tutorials, with a WordPiece tokenizer, of small sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "570755cb739100bf9700"
+   "Tutorials- a -set-.chunks.jsonl": "5beec96453c8629ca656"
   }
  },
  "chunks, the tutorials, with a WordPiece tokenizer, without heading paths or image descriptions": {
@@ -443,55 +443,55 @@
  "chunks, the tutorials, with a BPE tokenizer, of default sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "e8912be648223d1646b3"
+   "Tutorials- a -set-.chunks.jsonl": "66e9044c9d82ee9d00bd"
   }
  },
  "chunks, the tutorials, with a BPE tokenizer, of small sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "ae89aaa7902e0a51dcfb"
+   "Tutorials- a -set-.chunks.jsonl": "b4b0eab25e96deffdbbd"
   }
  },
  "chunks, the tutorials, with a BPE tokenizer, without heading paths or image descriptions": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "fb153d9e583b3374c13d"
+   "Tutorials- a -set-.chunks.jsonl": "51621bfd2c54c0000e8a"
   }
  },
  "chunks, the tutorials, with a Unigram tokenizer, of default sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "fa98a11fb2dbcaca8b88"
+   "Tutorials- a -set-.chunks.jsonl": "d8a9e49ffc49e5a1d96e"
   }
  },
  "chunks, the tutorials, with a Unigram tokenizer, of small sizes": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "329122a8465f6452b86f"
+   "Tutorials- a -set-.chunks.jsonl": "431a211c3f20fbb81bcb"
   }
  },
  "chunks, the tutorials, with a Unigram tokenizer, without heading paths or image descriptions": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "f2eaa750952794baffbd"
+   "Tutorials- a -set-.chunks.jsonl": "268682208379df95f364"
   }
  },
  "chunks, the tutorials, counted with a tiktoken Export chose": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "a8175f749291cbd2ce51"
+   "Tutorials- a -set-.chunks.jsonl": "212d2b99121d91df60ac"
   }
  },
  "chunks, the tutorials, counted with a tokenizer.json Export chose": {
   "filename": "Tutorials- a -set-.chunks.jsonl",
   "files": {
-   "Tutorials- a -set-.chunks.jsonl": "2d9df425eebc5dbfde4e"
+   "Tutorials- a -set-.chunks.jsonl": "2ff1f7b64c76d740e039"
   }
  },
  "chunks, the formulas": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "af7448a00894e0276c4a"
+   "Formulas.chunks.jsonl": "1629087ddc5572dbd526"
   }
  },
  "chunks, the formulas, with a WordPiece tokenizer, of default sizes": {
@@ -503,7 +503,7 @@
  "chunks, the formulas, with a WordPiece tokenizer, of small sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "3a11a7b3cdacfa31b311"
+   "Formulas.chunks.jsonl": "0283687f335414dc215e"
   }
  },
  "chunks, the formulas, with a WordPiece tokenizer, without heading paths or image descriptions": {
@@ -515,13 +515,13 @@
  "chunks, the formulas, with a BPE tokenizer, of default sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "6091efd79a0413981539"
+   "Formulas.chunks.jsonl": "e4f735050c1d4fc226e4"
   }
  },
  "chunks, the formulas, with a BPE tokenizer, of small sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "424c57d1c34bdbec2843"
+   "Formulas.chunks.jsonl": "91645cc5bf0180895975"
   }
  },
  "chunks, the formulas, with a BPE tokenizer, without heading paths or image descriptions": {
@@ -533,13 +533,13 @@
  "chunks, the formulas, with a Unigram tokenizer, of default sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "a06a5d7d222e540c05cd"
+   "Formulas.chunks.jsonl": "ba968c5d989e225d5f89"
   }
  },
  "chunks, the formulas, with a Unigram tokenizer, of small sizes": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "2c991eabb0b642798dca"
+   "Formulas.chunks.jsonl": "e13dabc7261eba9763de"
   }
  },
  "chunks, the formulas, with a Unigram tokenizer, without heading paths or image descriptions": {
@@ -551,13 +551,13 @@
  "chunks, the formulas, counted with a tiktoken Export chose": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "b9dc18e03f72c3be74e0"
+   "Formulas.chunks.jsonl": "d59851198919135bd131"
   }
  },
  "chunks, the formulas, counted with a tokenizer.json Export chose": {
   "filename": "Formulas.chunks.jsonl",
   "files": {
-   "Formulas.chunks.jsonl": "bfe94b1bfd2459604219"
+   "Formulas.chunks.jsonl": "e72684e858ebe8e4c726"
   }
  },
  "chunks, every kind of markup": {
@@ -575,7 +575,7 @@
  "chunks, every kind of markup, with a WordPiece tokenizer, of small sizes": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
-   "Every kind.chunks.jsonl": "8ea2685e28ae7a6e40ef"
+   "Every kind.chunks.jsonl": "95babba4d50ab94bb471"
   }
  },
  "chunks, every kind of markup, with a WordPiece tokenizer, without heading paths or image descriptions": {
@@ -593,7 +593,7 @@
  "chunks, every kind of markup, with a BPE tokenizer, of small sizes": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
-   "Every kind.chunks.jsonl": "ff6a0599fdb04ae780c7"
+   "Every kind.chunks.jsonl": "b590f819a21614fb21f5"
   }
  },
  "chunks, every kind of markup, with a BPE tokenizer, without heading paths or image descriptions": {
@@ -611,7 +611,7 @@
  "chunks, every kind of markup, with a Unigram tokenizer, of small sizes": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
-   "Every kind.chunks.jsonl": "d682a75f056d8ada9368"
+   "Every kind.chunks.jsonl": "fe3103960b56839c07bf"
   }
  },
  "chunks, every kind of markup, with a Unigram tokenizer, without heading paths or image descriptions": {
@@ -623,85 +623,85 @@
  "chunks, every kind of markup, counted with a tiktoken Export chose": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
-   "Every kind.chunks.jsonl": "187df0838a2fc37e2f26"
+   "Every kind.chunks.jsonl": "25ac317de104c6b9872a"
   }
  },
  "chunks, every kind of markup, counted with a tokenizer.json Export chose": {
   "filename": "Every kind.chunks.jsonl",
   "files": {
-   "Every kind.chunks.jsonl": "f603cca46a842c9f9090"
+   "Every kind.chunks.jsonl": "1c391e6817afcea0f96f"
   }
  },
  "chunks, a page of every script": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "8de52315c627d1fba431"
+   "Ünïcode- a-b -c--.chunks.jsonl": "6546ef6081964a017d7f"
   }
  },
  "chunks, a page of every script, with a WordPiece tokenizer, of default sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "6c59618b21a5beb5b9f6"
+   "Ünïcode- a-b -c--.chunks.jsonl": "5178a4da7138776e4b69"
   }
  },
  "chunks, a page of every script, with a WordPiece tokenizer, of small sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "8bb85037b22c8a0f13de"
+   "Ünïcode- a-b -c--.chunks.jsonl": "c84154d26fb10d120f6d"
   }
  },
  "chunks, a page of every script, with a WordPiece tokenizer, without heading paths or image descriptions": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "61bc892b6bde7e4451ac"
+   "Ünïcode- a-b -c--.chunks.jsonl": "951bcd6726aef2e265a1"
   }
  },
  "chunks, a page of every script, with a BPE tokenizer, of default sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "2f35b44ed86da81ea463"
+   "Ünïcode- a-b -c--.chunks.jsonl": "22f318ce366de7ff2459"
   }
  },
  "chunks, a page of every script, with a BPE tokenizer, of small sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "5125a6f4c76faf14ebc9"
+   "Ünïcode- a-b -c--.chunks.jsonl": "39ee7d7d36b4c80f6d54"
   }
  },
  "chunks, a page of every script, with a BPE tokenizer, without heading paths or image descriptions": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "03153255b5a2853d5cdf"
+   "Ünïcode- a-b -c--.chunks.jsonl": "57ee3f48435806482e0c"
   }
  },
  "chunks, a page of every script, with a Unigram tokenizer, of default sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "7a80218afa231b679e2c"
+   "Ünïcode- a-b -c--.chunks.jsonl": "b4aefcfcb38bd21263b8"
   }
  },
  "chunks, a page of every script, with a Unigram tokenizer, of small sizes": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "f785e193f9760e8d4081"
+   "Ünïcode- a-b -c--.chunks.jsonl": "ce37471b806c3ef7a092"
   }
  },
  "chunks, a page of every script, with a Unigram tokenizer, without heading paths or image descriptions": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "3051539dc4ab1f2d1aa9"
+   "Ünïcode- a-b -c--.chunks.jsonl": "0a369e9ba7af94c85695"
   }
  },
  "chunks, a page of every script, counted with a tiktoken Export chose": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "743c4de20a44dd47d49c"
+   "Ünïcode- a-b -c--.chunks.jsonl": "e75573c9eefcd9fb6083"
   }
  },
  "chunks, a page of every script, counted with a tokenizer.json Export chose": {
   "filename": "Ünïcode- a-b -c--.chunks.jsonl",
   "files": {
-   "Ünïcode- a-b -c--.chunks.jsonl": "b49e1ebde5a821c14a60"
+   "Ünïcode- a-b -c--.chunks.jsonl": "70dc33df3676c54b3dc7"
   }
  },
  "chunks, a document of edge cases": {
@@ -719,7 +719,7 @@
  "chunks, a document of edge cases, with a WordPiece tokenizer, of small sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "ad0efadd3a9d639b1a74"
+   "a-b- -Edge- - Book….chunks.jsonl": "df0e97b45afc12ab1111"
   }
  },
  "chunks, a document of edge cases, with a WordPiece tokenizer, without heading paths or image descriptions": {
@@ -737,7 +737,7 @@
  "chunks, a document of edge cases, with a BPE tokenizer, of small sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "a1738354dbdc60cd454d"
+   "a-b- -Edge- - Book….chunks.jsonl": "60d5ff5f44f0c36489e4"
   }
  },
  "chunks, a document of edge cases, with a BPE tokenizer, without heading paths or image descriptions": {
@@ -755,7 +755,7 @@
  "chunks, a document of edge cases, with a Unigram tokenizer, of small sizes": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "71e8f36a03d983d7cd3f"
+   "a-b- -Edge- - Book….chunks.jsonl": "7eb30915b7c4336a8b6f"
   }
  },
  "chunks, a document of edge cases, with a Unigram tokenizer, without heading paths or image descriptions": {
@@ -767,13 +767,13 @@
  "chunks, a document of edge cases, counted with a tiktoken Export chose": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "504041102b553c994241"
+   "a-b- -Edge- - Book….chunks.jsonl": "ee7ed62d87649dc58ecc"
   }
  },
  "chunks, a document of edge cases, counted with a tokenizer.json Export chose": {
   "filename": "a-b- -Edge- - Book….chunks.jsonl",
   "files": {
-   "a-b- -Edge- - Book….chunks.jsonl": "f07ad077adad0822b774"
+   "a-b- -Edge- - Book….chunks.jsonl": "ed188f766fa31a1762e7"
   }
  },
  "chunks, a document of one empty section": {
@@ -914,8 +914,8 @@
  "obsidian, a page of every script": {
   "filename": "Ünïcode- a-b -c--.obsidian.zip",
   "files": {
-   "Ünïcode- a-b -c--/01 Ünïcode ΣΟΦΙΑΣ.md": "fd7093358634f1aec634",
-   "Ünïcode- a-b -c--/_Index.md": "8260baa0e1d0a99a5d76"
+   "Ünïcode- a-b -c--/01 Ünïcode ΣΟΦΙΑΣ- 日本語のテキスト 🎉.md": "c7a4ece91b747e1f784e",
+   "Ünïcode- a-b -c--/_Index.md": "cb207eeabc4abcc993cb"
   }
  },
  "obsidian, a document of edge cases": {
@@ -988,7 +988,7 @@
   "filename": "Ünïcode- a-b -c--.textpack",
   "files": {
    "info.json": "ac6dbcd2ee9abdb243a2",
-   "text.md": "12eedb35c768e5d8e953"
+   "text.md": "551aeef33751ddc71e21"
   }
  },
  "textpack, a document of edge cases": {
@@ -1000,7 +1000,7 @@
    "assets/noext": "4c4b6a3be1314ab86138",
    "assets/noext-2": "4c4b6a3be1314ab86138",
    "info.json": "81ec5283a9ba9a74a4f3",
-   "text.md": "f103593b71c05856eb1d"
+   "text.md": "899e1b4d938abe783550"
   }
  },
  "textpack, a document of one empty section": {
@@ -1076,8 +1076,8 @@
  "logseq, a page of every script": {
   "filename": "Ünïcode- a-b -c--.logseq.zip",
   "files": {
-   "Ünïcode- a-b -c--/pages/Ünïcode- a-b -c.md": "0f3f6c2a838686fa5e5e",
-   "Ünïcode- a-b -c--/pages/Ünïcode- a-b -c___01 Ünïcode ΣΟΦΙΑΣ.md": "8dd667c7464a390be952"
+   "Ünïcode- a-b -c--/pages/Ünïcode- a-b -c.md": "c31595ef85b09d9e9a2d",
+   "Ünïcode- a-b -c--/pages/Ünïcode- a-b -c___01 Ünïcode ΣΟΦΙΑΣ- 日本語のテキスト 🎉.md": "7b494a4fbb692d981973"
   }
  },
  "logseq, a document of edge cases": {
@@ -1130,7 +1130,7 @@
  "roam, a page of every script": {
   "filename": "Ünïcode- a-b -c--.roam.json",
   "files": {
-   "Ünïcode- a-b -c--.roam.json": "82a8352115160e37d229"
+   "Ünïcode- a-b -c--.roam.json": "400d2bb13e5891629364"
   }
  },
  "roam, a document of edge cases": {
@@ -1215,9 +1215,9 @@
  "notion, a page of every script": {
   "filename": "Ünïcode- a-b -c--.notion.zip",
   "files": {
-   "Ünïcode- a-b -c.md": "045bbbf49b54f6057b06",
-   "Ünïcode- a-b -c/01 Ünïcode ΣΟΦΙΑΣ.md": "13a6b80021ed3583dbea",
-   "Ünïcode- a-b -c/Chapters.csv": "da1926aa9d77729513cf"
+   "Ünïcode- a-b -c.md": "4b3fffca2e817540fa3a",
+   "Ünïcode- a-b -c/01 Ünïcode ΣΟΦΙΑΣ- 日本語のテキスト 🎉.md": "105909cc0de74dbf57c9",
+   "Ünïcode- a-b -c/Chapters.csv": "6ddf8c10ae742a43ba7f"
   }
  },
  "notion, a document of edge cases": {
@@ -1260,7 +1260,7 @@
  "html, the formulas": {
   "filename": "Formulas.html",
   "files": {
-   "Formulas.html": "4f1e36ad26920d5f2b43"
+   "Formulas.html": "2c993acace8193c0d181"
   }
  },
  "html, every kind of markup": {
@@ -1272,13 +1272,13 @@
  "html, a page of every script": {
   "filename": "Ünïcode- a-b -c--.html",
   "files": {
-   "Ünïcode- a-b -c--.html": "7a871e893f25321fdb13"
+   "Ünïcode- a-b -c--.html": "31b506264f4c889c481a"
   }
  },
  "html, a document of edge cases": {
   "filename": "a-b- -Edge- - Book….html",
   "files": {
-   "a-b- -Edge- - Book….html": "b4023a043344559bb15b"
+   "a-b- -Edge- - Book….html": "a90d33b48294bca473ea"
   }
  },
  "html, a document of one empty section": {
@@ -1305,7 +1305,7 @@
    "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/6b1c403726f67fa3.svg": "b34ce6cbec271000c5dc",
    "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/a1f4e76d065256cf.svg": "24e89edbe9040292091c",
    "cloud-docs/The Tally Handbook.notion.zip > The Tally Handbook/Images/ae77b92c33e8e638.svg": "03d14af51f2225d4b942",
-   "embedding/The Tally Handbook.chunks.jsonl": "9fab5dbd5cb65fa41512",
+   "embedding/The Tally Handbook.chunks.jsonl": "9bddeb5cc8f1f06501ef",
    "embedding/The Tally Handbook.jsonl": "9e2887ff7c80a67093d0",
    "pkb/The Tally Handbook.roam.json": "f03f47ff71f3b64a6901",
    "pkb/The Tally Handbook.textpack > assets/11a25d1cc5ef74d9.svg": "6866baeafd89b8fc372d",
@@ -1378,7 +1378,7 @@
  "together: epub, obsidian, chunks": {
   "filename": "The Tally Handbook-export.zip",
   "files": {
-   "embedding/The Tally Handbook.chunks.jsonl": "9fab5dbd5cb65fa41512",
+   "embedding/The Tally Handbook.chunks.jsonl": "9bddeb5cc8f1f06501ef",
    "pkb/obsidian/01 Understanding Tallies - The Tally Handbook.md": "19388120dcb3a1e76d7d",
    "pkb/obsidian/02 What Is a Tally- - The Tally Handbook.md": "3ccf600a2947f0d29c75",
    "pkb/obsidian/03 Counting and Borrowing - The Tally Handbook.md": "98756be4823d9f7985e7",

@@ -71,20 +71,20 @@ export class Speech {
     this.continuing = false;
     this.turn = 0;
     this.note = '';
-    this.chromeVoices = null;
+    this.voices = null;
     this.buildControls();
   }
 
-  get voices() {
+  localVoices(voices) {
     const lang = this.lang.toLowerCase().split('-')[0];
     const speaks = (voice) => Number(Boolean(lang) && Boolean(voice.lang?.toLowerCase().startsWith(lang)));
-    return (this.chromeVoices ?? [])
+    return voices
       .filter((voice) => !voice.remote && voice.voiceName)
       .sort((a, b) => speaks(b) - speaks(a) || quality(b) - quality(a));
   }
 
   get voice() {
-    const voices = this.voices;
+    const voices = this.voices ?? [];
     return voices.find((voice) => voice.voiceName === this.settings.voice) ?? voices[0] ?? null;
   }
 
@@ -109,7 +109,7 @@ export class Speech {
     const load = async () => {
       const voices = await chrome.tts.getVoices();
       if (!this.open || this.voicesChanged !== load) return;
-      this.chromeVoices = voices;
+      this.voices = this.localVoices(voices);
       this.fillVoices();
       if (this.turn === turn && this.voice) this.play();
       else this.refresh();
@@ -240,7 +240,7 @@ export class Speech {
       this.refresh();
       return;
     }
-    const sentences = sentencesOf(block.text, this.lang);
+    const sentences = block.sentences ??= sentencesOf(block.text, this.lang);
     if (this.sentence >= sentences.length) {
       this.block += 1;
       this.sentence = 0;
@@ -311,7 +311,7 @@ export class Speech {
   }
 
   fillVoices() {
-    const voices = this.voices;
+    const voices = this.voices ?? [];
     const selected = this.voice?.voiceName;
     const hint = HAS_NATURAL_VOICES && !voices.some(isNatural)
       ? h('p.meta', 'Chrome natural voices: open any page in Reading mode once to enable') : null;
@@ -341,7 +341,7 @@ export class Speech {
     this.playButton.title = this.playing ? 'Pause' : 'Read aloud';
     this.playButton.setAttribute('aria-label', this.playButton.title);
     this.playButton.querySelector('.tool-icon').innerHTML = this.playing ? ICONS.pause : ICONS.play;
-    this.status.textContent = this.note || (voice || !this.chromeVoices ? '' : 'No local voices available in Chrome');
+    this.status.textContent = this.note || (voice || !this.voices ? '' : 'No local voices available in Chrome');
     this.status.hidden = !this.open || !this.status.textContent;
   }
 }
