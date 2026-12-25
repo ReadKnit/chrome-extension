@@ -112,8 +112,8 @@ function dataTable(table) {
   }
 }
 
-function equations(doc) {
-  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+function equations(doc, root) {
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const texts = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
@@ -142,13 +142,13 @@ function equations(doc) {
       node.replaceWith(fragment);
     }
   }
-  for (const math of doc.querySelectorAll('math[display="block"]')) {
+  for (const math of root.querySelectorAll('math[display="block"]')) {
     wrap(math, 'rk-equation', 'span');
   }
 }
 
-export function enhanceChapter(doc) {
-  equations(doc);
+export function enhanceChapter(doc, root = doc.body) {
+  equations(doc, root);
   // Keep toolbar geometry in the initial layout, but tokenize only nearby listings.
   const pending = new WeakMap();
   let observer;
@@ -164,6 +164,7 @@ export function enhanceChapter(doc) {
     pending.set(pre, highlight);
     observer.observe(pre);
   }
-  doc.querySelectorAll('pre').forEach((pre) => codeBlock(pre, observe));
-  doc.querySelectorAll('table').forEach(dataTable);
+  root.querySelectorAll('pre').forEach((pre) => codeBlock(pre, observe));
+  root.querySelectorAll('table').forEach(dataTable);
+  return () => observer?.disconnect();
 }

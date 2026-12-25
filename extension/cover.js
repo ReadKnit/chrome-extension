@@ -134,9 +134,16 @@ export async function faviconPng(address, iconUrl) {
   }
 }
 
+export function bookCover(title, publisher, width = WIDTH) {
+  const canvas = canvasOf(width, width * HEIGHT / WIDTH);
+  const context = canvas.getContext('2d');
+  context.scale(width / WIDTH, width / WIDTH);
+  draw(context, title, publisher, plateOf(title, publisher));
+  return canvas;
+}
+
 export async function coverPng(title, publisher) {
-  const canvas = canvasOf(WIDTH, HEIGHT);
-  draw(canvas.getContext('2d'), title, publisher, plateOf(title, publisher));
+  const canvas = bookCover(title, publisher);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   return new Uint8Array(await blob.arrayBuffer());
 }

@@ -26,11 +26,11 @@ function readable(element) {
   return !element.closest(SKIPPED) && !element.querySelector(BLOCKS);
 }
 
-function blocksOf(document) {
-  if (!document?.body) {
+function blocksOf(root) {
+  if (!root) {
     return [];
   }
-  return [...document.body.querySelectorAll(BLOCKS)]
+  return [...root.querySelectorAll(BLOCKS)]
     .filter(readable)
     .map((element) => ({ element, text: element.innerText.replace(/\s+/g, ' ').trim() }))
     .filter(({ text }) => /[\p{L}\p{N}]/u.test(text));

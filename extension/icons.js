@@ -5,6 +5,8 @@ export const svg = (paths, stroke = 1.5) => `<svg viewBox="0 0 16 16" width="16"
 export const ICONS = {
   back: svg('<path d="M10 3 5 8l5 5"/>'),
   forward: svg('<path d="m6 3 5 5-5 5"/>'),
+  continuous: svg('<path d="M2.8 1.3v3.4A1.3 1.3 0 0 0 4.1 6h7.8a1.3 1.3 0 0 0 1.3-1.3V1.3M2.8 14.7v-4.2a1 1 0 0 1 1-1h6.4l3 3v2.2M10.2 9.5v3h3"/>', 1.35),
+  singlePage: svg('<path d="M12.8 5v8.4a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V2.6a1 1 0 0 1 1-1h5.2L12.8 5ZM9.4 1.6V5h3.4"/>', 1.35),
   refetch: svg('<path d="M13.2 8.6A5.2 5.2 0 1 1 11.6 4"/><path d="M12.6 1.8v2.9H9.7"/>'),
   export: svg('<path d="M8 2.2v7.6"/><path d="m4.8 6.8 3.2 3.2 3.2-3.2"/><path d="M2.8 11.2v1.6a1 1 0 0 0 1 1h8.4a1 1 0 0 0 1-1v-1.6"/>'),
   chapters: svg('<circle cx="3" cy="4.5" r=".9" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="3" cy="11.5" r=".9" fill="currentColor" stroke="none"/><path d="M6 4.5h7.5M6 8h7.5M6 11.5h7.5"/>'),

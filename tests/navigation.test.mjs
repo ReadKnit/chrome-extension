@@ -1,6 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ReaderNavigation } from '../extension/navigation.js';
+import { ChapterFlow } from '../extension/chapter-flow.js';
+
+test('a preload cancelled by single page cannot replace a later continuous request', async () => {
+  const loads = [];
+  const added = [];
+  const root = {
+    ownerDocument: { defaultView: { scrollTo() {} } },
+    isConnected: true,
+    getBoundingClientRect: () => ({ top: 0 }),
+    after: node => added.push(node),
+  };
+  const flow = new ChapterFlow({ index: 0, root }, {
+    load: () => new Promise(resolve => loads.push(resolve)),
+    render: chapter => chapter,
+  });
+  const stale = flow.extend();
+  flow.keepActive();
+  const current = flow.extend();
+  loads[0]({ root: 'stale', imageUrls: [] });
+  await stale;
+  assert.deepEqual(added, []);
+  loads[1]({ root: 'current', imageUrls: [] });
+  await current;
+  assert.deepEqual(added, ['current']);
+});
 
 test('partial saves keep a live reader, final images and refetches reload it', () => {
   const nav = new ReaderNavigation(5, { chapter: 1 }, {});

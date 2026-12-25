@@ -39,6 +39,9 @@ export async function startEngine(probe = { to: 'engine', command: 'ready' }) {
       if (!/receiving end does not exist|message (port|channel) closed/i.test(error.message)) throw error;
       return null;
     });
+    // A popup can be newer than the offscreen document that owns the job.
+    // Older engines answer session requests but ignore this optional snapshot.
+    if (!answer && probe.command === 'fetchLinks') return { value: undefined };
     if (answer && (probe.command !== 'ready' || answer.value === true)) return answer;
     await new Promise((resolve) => setTimeout(resolve, 40));
   }

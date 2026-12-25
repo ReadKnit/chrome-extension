@@ -108,7 +108,7 @@ export function loaderFor() {
     if (until === Infinity) {
       queue.waiting = queue.waiting.filter(({ url, reject }) => {
         if (siteOf(url) !== site) return true;
-        reject(new Error(`Downloads from ${site} stopped for this fetch`));
+        reject(new Error(`Downloads from ${site} stopped for this book`));
         return false;
       });
       return;
@@ -133,7 +133,7 @@ export function loaderFor() {
     const answer = new Promise((settle, reject) => {
       if (stopped.aborted) return reject(stopped.reason);
       const site = siteOf(url);
-      if (queue.held.get(site) === Infinity) return reject(new Error(`Downloads from ${site} stopped for this fetch`));
+      if (queue.held.get(site) === Infinity) return reject(new Error(`Downloads from ${site} stopped for this book`));
       queue.waiting.push({ url, settle, reject });
       queues.add(queue);
     });

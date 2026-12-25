@@ -1,7 +1,8 @@
 import { askBackground } from './messages.js';
 import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
-import { pageUpdates, sourceJson } from './books.js';
+import { attachMedia, removeMedia } from './media.js';
+import { chaptersIn, pageOf, pageUpdates, sourceJson, sourceOf } from './books.js';
 import { coverPng, faviconPng } from './cover.js';
 import { exportFolder } from './exports.js';
 import { describedBy, renderingOf } from './plugin-host.js';
@@ -26,7 +27,7 @@ const SEARCH_LIMIT = 50;
 
 let fetchIds = 0;
 
-const CANCELLED = 'Fetch was canceled';
+const CANCELLED = 'Download was canceled';
 
 class BookFetch {
   constructor(store, name = '') {
@@ -39,7 +40,9 @@ class BookFetch {
 
   begin(state) {
     Object.assign(this, {
-      state, reason: '', bookId: null, pagesDone: 0, pagesTotal: 0, imagesDone: 0, imagesTotal: 0, failures: [],
+      state, reason: '', bookId: null, replacing: false,
+      exportOnly: false, exporting: false, filename: '',
+      pagesDone: 0, pagesTotal: 0, imagesDone: 0, imagesTotal: 0, failures: [], currentPage: null,
       failedPages: [], readSoFar: 0, soFar: null, storing: null, cancelling: false,
     });
     this.store.changed();
@@ -63,28 +66,37 @@ class BookFetch {
   }
 
   get progressText() {
-    if (this.cancelling) {
-      return 'Canceling…';
-    }
+    if (this.cancelling) return 'Canceling…';
+    if (this.exporting) return 'Exporting…';
     const counted = [[this.pagesDone, this.pagesTotal, 'pages'], [this.imagesDone, this.imagesTotal, 'images']]
       .filter(([, total]) => total > 0)
-      .map(([done, total, name]) => `${done} of ${total} ${name}`);
+      .map(([done, total, name]) => this.state === 'done' && done === total
+        ? `${done} ${done === 1 ? name.slice(0, -1) : name}`
+        : `${done} of ${total} ${name}`);
     return counted.join(' · ') || 'Starting…';
   }
 
   get summary() {
     const { id, title, state, reason, bookId, failures, failedPages, readSoFar, fraction, progressText, cancelling } = this;
-    return { id, title, state, reason, bookId, failures, failedPages, readSoFar, fraction, progressText, cancelling };
+    return {
+      id, title, state, reason, bookId, replacing: this.replacing,
+      exportOnly: this.exportOnly, exporting: this.exporting, filename: this.filename,
+      failures, failedPages, readSoFar, fraction, progressText, cancelling,
+    };
   }
 
-  observe({ event, download, reason, document, count }) {
+  observe({ event, download, reason, document, count, url }) {
     if (event === 'readSoFar') return this.keepSoFar(document);
+    if (event === 'processing') this.currentPage = url;
     if (event === 'pages') this.pagesTotal += count;
     if (event === 'images') this.imagesTotal += count;
     if (download) {
       const page = download.media_type.includes('html');
-      if (page) this.pagesDone++;
-      else this.imagesDone++;
+      if (page) {
+        this.pagesDone++;
+        this.processed?.push({ url: download.url, failed: event === 'failure' });
+        this.currentPage = null;
+      } else this.imagesDone++;
       if (event === 'failure') {
         this.failures.push(`${download.url}: ${reason}`);
         if (page) this.failedPages.push(download.url);
@@ -101,10 +113,26 @@ class BookFetch {
     return this.reading.call(method, [argument], { loader: this.store.loader(), observer: (message) => this.observe(message) });
   }
 
-  async keep(document) {
+  async save(document, request) {
+    const origin = sourceOf(this.store.book(request.replacing));
+    if (request.merge) return this.store.keep(document, { ...request, origin });
+    if (!origin?.media?.length) return this.store.keep(document, request);
+
+    // Retain recordings from older versions only for chapters that survive the update.
+    const pages = new Set(Array.from(chaptersIn(document.sections), ({ chapter }) => pageOf(chapter.attribution.source)));
+    const media = origin.media.filter(entry => pages.has(entry.page));
+    const source = sourceJson({ ...JSON.parse(request.source), media });
+    const id = await this.store.keep(document, { ...request, source });
+    await removeMedia(origin.media.filter(entry => !pages.has(entry.page)))
+      .catch(() => this.failures.push('Could not remove old media files'));
+    return id;
+  }
+
+  async keep(document, partial = false) {
     const request = await this.saveRequest;
     if (this.cancelling) throw new Error(CANCELLED);
-    return this.store.keep(document, this.bookId === null ? request : { replacing: this.bookId, source: request.source });
+    const options = { ...request, replacing: this.bookId ?? undefined };
+    return partial ? this.store.keep(document, options) : this.save(document, options);
   }
 
   keepSoFar(document) {
@@ -116,7 +144,7 @@ class BookFetch {
             const latest = this.soFar;
             this.soFar = null;
             try {
-              this.bookId = await this.keep(latest);
+              this.bookId = await this.keep(latest, true);
               this.readSoFar += 1;
               await this.store.reload();
             } catch (error) {
@@ -172,7 +200,7 @@ class BookFetch {
   }
 
   cancel() {
-    if (!this.isBusy || this.cancelling) {
+    if (!this.isBusy || this.cancelling || this.exporting) {
       return;
     }
     this.cancelling = true;
@@ -181,22 +209,42 @@ class BookFetch {
     this.store.changed();
   }
 
-  async start(sitemap, source, faviconUrl) {
-    if (sitemap.length === 0) {
-      return;
-    }
-    const request = { urls: sitemap, source: sourceJson(source), follow_internal_links: source.follow_internal_links };
+  async start(sitemap, source, faviconUrl, { replacing, merge, exportOnly = false, plugins, css } = {}) {
+    if (!sitemap.length) return;
+    const request = { replacing, merge, urls: sitemap, source: sourceJson(source), follow_internal_links: source.follow_internal_links, exportOnly };
     await this.run(async () => {
-      this.saveRequest = faviconPng(source.address, faviconUrl).then((favicon) => ({
-        ...request, source: sourceJson({ ...source, favicon }),
-      }));
+      this.exportOnly = exportOnly;
+      if (!exportOnly) {
+        this.bookId = replacing ?? null;
+        this.replacing = replacing != null;
+        this.saveRequest = faviconPng(source.address, faviconUrl).then((favicon) => ({
+          ...request, source: sourceJson({ ...source, favicon }),
+        }));
+      }
       const document = await this.read('readPages', request);
       await this.storing;
-      return this.keep(document);
+      if (this.cancelling) throw new Error(CANCELLED);
+      if (!exportOnly) this.bookId = await this.keep(document);
+      if (plugins) {
+        this.exporting = true;
+        this.store.changed();
+        try {
+          // Merge exports the full updated book. Export alone never touches the library.
+          const book = exportOnly ? { ...document.details, document }
+            : merge ? this.store.requireBook(this.bookId) : { ...document.details, id: this.bookId };
+          const render = await this.store.prepareExport(plugins);
+          const file = await render(book, css);
+          this.filename = (await save(file.bytes, file.filename)).filename;
+        } catch (error) {
+          this.reason = "Couldn't export: " + error.message;
+          if (exportOnly) throw new Error(this.reason);
+        } finally {
+          this.exporting = false;
+        }
+      }
+      return this.bookId;
     });
-    if (this.state === 'done') {
-      this.store.tellFetched(this.bookId);
-    }
+    if (this.state === 'done' && !exportOnly) this.store.tellFetched(this.bookId);
   }
 
   async refetch(bookId) {
@@ -207,7 +255,7 @@ class BookFetch {
       const document = await this.read('readPagesAgain', source);
       const favicon = await icon;
       if (this.cancelling) throw new Error(CANCELLED);
-      return this.store.keep(document, { replacing: bookId, source: favicon ? sourceJson({ ...origin, favicon }) : source });
+      return this.save(document, { replacing: bookId, source: favicon ? sourceJson({ ...origin, favicon }) : source });
     });
   }
 
@@ -318,7 +366,7 @@ export class Store {
   async deleteAll({ everything = false } = {}) {
     this.requireAvailable();
     if (this.running.length || this.deleting.size) {
-      throw new Error('A book is currently being fetched or deleted. Try again after it finishes.');
+      throw new Error('A book is currently being downloaded or deleted. Try again after it finishes.');
     }
     this.resetting = true;
     try {
@@ -357,9 +405,23 @@ export class Store {
     this.everyFetch.find((fetch) => fetch.id === id)?.cancel();
   }
 
-  newFetch(name) {
-    this.requireAvailable();
+  requireIdle(id) {
+    this.requireAvailable(id);
+    if (id == null) return;
+    if (this.refetches.get(id)?.isWorking || this.fetches.some((fetch) => fetch.isBusy && fetch.bookId === id)) {
+      throw new Error('This book is already being downloaded. Try again after it finishes.');
+    }
+  }
+
+  newFetch(name, replacing) {
+    this.requireIdle(replacing);
+    if (replacing != null) {
+      this.requireBook(replacing);
+      this.refetches.delete(replacing);
+    }
     const fetch = new BookFetch(this, name);
+    // Only popup jobs retain link history, never background refetches.
+    fetch.processed = [];
     const kept = this.fetches.filter((other) => other.isBusy);
     const ended = this.fetches.filter((other) => !other.isBusy).slice(0, KEPT_FETCHES - 1);
     this.fetches = [fetch, ...kept, ...ended];
@@ -375,6 +437,18 @@ export class Store {
     return this.fetches.map((fetch) => fetch.summary);
   }
 
+  // Only an expanded popup asks for history. Keep it out of progress broadcasts.
+  fetchLinks(id, offset = 0) {
+    const fetch = this.fetches.find((item) => item.id === id);
+    if (!fetch) return null;
+    const active = fetch.isBusy && !fetch.cancelling;
+    return {
+      current: active ? fetch.currentPage : null,
+      processed: fetch.processed.slice(offset, offset + 200),
+      total: fetch.processed.length,
+    };
+  }
+
   get running() {
     return this.everyFetch.filter((fetch) => fetch.isBusy);
   }
@@ -384,7 +458,8 @@ export class Store {
     this.telling ??= setTimeout(() => {
       this.telling = null;
       const running = this.running;
-      const fraction = running.length ? running.reduce((sum, fetch) => sum + fetch.fraction, 0) / running.length : null;
+      const fraction = running.length
+        ? running.reduce((sum, fetch) => sum + fetch.fraction, 0) / running.length : null;
       const refetches = this.needsReload ? undefined : this.fetchProgress();
       this.needsReload = false;
       chrome.runtime.sendMessage({ type: 'changed', fraction, refetches }).catch(() => {});
@@ -408,6 +483,11 @@ export class Store {
 
   book(id) {
     return this.books.find((book) => book.id === id);
+  }
+
+  async chapter(id, order) {
+    const chapter = await this.engine.call('chapter', [id, order]);
+    return attachMedia(chapter, sourceOf(this.book(id))?.media);
   }
 
   outline(id) {
@@ -440,6 +520,7 @@ export class Store {
         try {
           await this.engine.call('deleteDocument', [id]);
           this.refetches.delete(id);
+          await removeMedia(sourceOf(this.book(id))?.media);
         } catch (error) {
           failed[id] = error.message;
         }
@@ -452,7 +533,7 @@ export class Store {
   }
 
   refetchOf(id) {
-    this.requireAvailable(id);
+    this.requireIdle(id);
     if (!this.refetches.has(id)) {
       this.refetches.set(id, new BookRefetch(this, id));
     }
@@ -573,9 +654,7 @@ export class Store {
           }
         },
       };
-      return exports.length === 1
-        ? this.engine.call('exportPlugin', [book.id, exports[0].metadata, exports[0].assets], { loader })
-        : this.engine.call('exportPlugins', [book.id, exports, all], { loader });
+      return this.engine.call('exportBook', [book.id ?? book.document, exports, all], { loader });
     };
   }
 
@@ -600,8 +679,8 @@ export class Store {
 
   fetchProgress() {
     return Object.fromEntries([
-      ...this.fetches.filter((fetch) => fetch.bookId !== null)
-        .map((fetch) => [fetch.bookId, { first: true, finding: false, onlyMissing: false, fetch: fetch.summary, isWorking: fetch.isBusy }]),
+      ...this.fetches.filter((fetch) => fetch.bookId !== null).reverse()
+        .map((fetch) => [fetch.bookId, { first: !fetch.replacing, finding: false, onlyMissing: false, fetch: fetch.summary, isWorking: fetch.isBusy }]),
       ...[...this.refetches].map(([id, refetch]) => [id, { ...refetch.summary, isWorking: refetch.isWorking }]),
     ]);
   }

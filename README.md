@@ -1,49 +1,47 @@
-<p align="center"><img src="art/banner.png" width="880" alt="ReadKnit combines web pages into a book you can read offline, search, and export."></p>
+<p align="center"><img src="art/banner.png" width="880" alt="ReadKnit turns a website into an offline book."></p>
 
 # ReadKnit for Chrome
 
-**Turn a website into a searchable offline book.** Save an entire documentation site, a tutorial series, or a few blog posts. ReadKnit finds the table of contents. You choose which pages to save and in what order.
+Save a documentation site, a tutorial series, or just the chapters you need. ReadKnit makes them searchable offline and remembers where you left off in each book. Your library stays in Chrome by default. No account required.
 
-Start reading as soon as the first page is saved. Search across your library and export books to your e-reader, note-taking app, or AI tools.
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/readknit/lolkopbghkjcggephkamfajofdjadogg)** or [install from source](CONTRIBUTIONS.md#build-locally). Requires Chrome 134 or later.
 
-Your books stay in Chrome by default. No account, no analytics, no ReadKnit servers. [Privacy policy](PRIVACY.md)
+<p align="left"><img src="art/demo.svg" width="880" alt="Walkthrough of saving the Night Sky Field Guide, finding a passage, organizing the Astronomy collection and exporting the book."></p>
 
-[Install](#install) · [Saving a book](#saving-a-book) · [Export formats](#export-formats) · [Connect an AI assistant](#connect-an-ai-assistant) · [Contributing](#contributing)
+## Save a book
 
-<p align="center"><img src="art/demo.svg" width="880" alt="ReadKnit saves four pages of the Rust book, switches reading themes, highlights a search result, and exports the selected formats."></p>
+Click **ReadKnit** in the Chrome toolbar to see the table of contents. Uncheck pages you want to skip and drag chapters into reading order. Choose **Add to Library**, **Download As**, or **Both**.
 
-The demo and screenshots feature [The Rust Programming Language](https://doc.rust-lang.org/book/), dual-licensed under MIT and Apache 2.0.
+<p align="left"><img src="art/toc-selection.png" width="880" alt="All ten pages are selected as Finding True North moves up in the table of contents."></p>
 
-## Install
+## Read and search offline
 
-[Install ReadKnit from the Chrome Web Store](https://chromewebstore.google.com/detail/readknit/lolkopbghkjcggephkamfajofdjadogg) or [build it locally](CONTRIBUTIONS.md#build-locally). Both require Chrome 134 or later.
+Start reading as soon as the first chapter is saved. In the top bar, choose **Single page** to read one chapter at a time or **Continuous** to scroll across chapters. Use the floating arrows to jump between them.
 
-## Saving a book
+<p align="left"><img src="art/chapter-navigation.png" width="880" alt="On macOS, hold ⌘ to reveal the chapter shortcuts. Press ⌘← or ⌘→ to jump to the previous or next chapter."></p>
 
-ReadKnit builds a linked table of contents from the pages you select. In this example, the book includes only the ownership chapter and its three sections.
+Press **⌘K** on macOS or **Ctrl+K** on Windows and Linux to open **Quick access**. Reopen a recent page or search your whole library. Use **↑** and **↓** to choose a match, then press **Enter** to [open the highlighted passage](art/reader-search.png).
 
-<p align="center"><img src="art/toc-selection.png" width="480" alt="The New Book dialog shows the chapter overview and three sections on ownership selected out of 111 pages."></p>
+<p align="left"><img src="art/quick-access.png" width="880" alt="A search for meteor finds three chapters, with Meteor Showers selected."></p>
 
-## Export formats
+## Organize your library
 
-Export one or more books in any combination of ten built-in formats. ReadKnit bundles multiple files into a single ZIP and remembers your format choices for next time. If the filename is already taken, Chrome saves a new copy. The completion message shows the saved filename.
+Turn on **Rearrange** at the bottom of the sidebar. Select related books, click the folder-plus button, and name your collection. Drag books into it or reorder them whenever you like.
 
-<p align="center"><img src="art/export-formats.png" width="880" alt="The Export dialog shows EPUB, GitHub Markdown, and an Obsidian or Foam vault selected for one ZIP download."></p>
+<p align="left"><img src="art/selection-actions.png" width="880" alt="Four books from a flat list now sit together in the Astronomy collection."></p>
 
-### Add a custom export format
+Following an ongoing series? Right-click its title and choose **Watch for New Pages**.
 
-In **Settings → Plugins**, load a local `.js` file such as the [AsciiDoc example](examples/asciidoc.js).
+## Export and share
 
-To contribute a new format or improve an existing one, see the [ReadKnit plugin documentation](https://github.com/ReadKnit/js-plugins#change-a-format).
+Right-click a book and choose **Export Selection**. Pick any combination of ten formats. ReadKnit bundles multiple files into one ZIP.
 
-## Connect an AI assistant
+<p align="left"><img src="art/export-formats.png" width="880" alt="EPUB, GitHub Markdown and an Obsidian or Foam vault selected for a single download."></p>
 
-On macOS and Linux, open **Settings → MCP** to connect an AI assistant through [rknit](https://github.com/ReadKnit/rknit). Choose which books your assistant can access and which tools it can use.
+Browse the [export plugins](https://github.com/ReadKnit/js-plugins) or load a custom format like the [AsciiDoc example](examples/asciidoc.js) in **Settings → Plugins**.
 
-## Contributing
+On macOS and Linux, **Settings → MCP** lets you choose which books an AI assistant can access through [rknit](https://github.com/ReadKnit/rknit).
 
-See the [contributor guide](CONTRIBUTIONS.md) for build instructions, tests, and packaging.
+---
 
-## License
-
-Released under the [MIT License](LICENSE).
+[Contributing](CONTRIBUTIONS.md) · [Privacy policy](PRIVACY.md) · [MIT License](LICENSE)

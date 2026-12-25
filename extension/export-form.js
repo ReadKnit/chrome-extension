@@ -1,4 +1,5 @@
 import { h, fill, sheet } from './dom.js';
+import { ICONS, toolButton } from './icons.js';
 import { engine } from './messages.js';
 import { NOT_DOWNLOADED } from './tokenizers.js';
 import { setPluginOptions } from './plugins.js';
@@ -6,7 +7,7 @@ import { fieldsOf, optionsOf } from './plugin-manifest.js';
 import { PluginOptions } from './plugin-options.js';
 import { EXPORT_GROUPS, primaryExportButtonLabel, readFormats, saveFormats } from './exports.js';
 
-class ExportForm {
+export class ExportForm {
   constructor(catalog, reserved, changed) {
     this.changed = changed;
     this.catalog = catalog;
@@ -20,7 +21,7 @@ class ExportForm {
     this.element = h('div.export-form');
   }
 
-  async load() {
+  async load({ compact = false } = {}) {
     try {
       this.tokenizers = await engine('listTokenizers');
     } catch (error) {
@@ -28,7 +29,11 @@ class ExportForm {
       this.status = "Couldn't load tokenizers: " + error.message;
       this.isError = true;
     }
-    this.build();
+    this.statusLine = h('p.meta.export-status', { role: 'status' });
+    this.groupCheckboxes = new Map();
+    this.formatCheckboxes = new Map();
+    if (compact) this.compact();
+    else this.build();
     this.render();
   }
 
@@ -79,6 +84,42 @@ class ExportForm {
     this.say('');
   }
 
+  checkbox(item) {
+    const box = h('input', {
+      type: 'checkbox', 'aria-label': item.label,
+      onchange: () => this.choose([item.id], box.checked),
+    });
+    this.formatCheckboxes.set(item.id, box);
+    if (fieldsOf(item.manifest).length) this.options.set(item.id, new PluginOptions(item, this));
+    return box;
+  }
+
+  compact() {
+    const ids = this.catalog.map(({ id }) => id);
+    this.total = h('span.meta');
+    fill(this.element,
+      h('div.outline-bar', h('strong', 'Export formats'), this.total, h('span.spacer'),
+        h('button.small', { onclick: () => this.choose(ids, true) }, 'Select all'),
+        h('button.small', { onclick: () => this.choose(ids, false) }, 'Clear')),
+      h('div.format-grid', this.catalog.map(item => {
+        const name = item.label.replace(/ \(\.[^)]*\)$/, '');
+        const row = h('div.format-choice', h('label', { title: item.label + ' — ' + item.description },
+          this.checkbox(item), item.icon ? h('img.export-format-icon', { src: item.icon, alt: '' }) : null,
+          h('span', name)));
+        const options = this.options.get(item.id);
+        if (options) row.append(toolButton({
+          name: name + ' settings', icon: ICONS.settings,
+          onclick: () => {
+            const { show, done } = sheet('sheet.export-sheet',
+              h('h2.sheet-title', item.label), options.element, this.statusLine,
+              h('div.sheet-actions', h('button.primary', { onclick: () => done() }, 'Done')));
+            show().then(() => this.element.append(this.statusLine));
+          },
+        }));
+        return row;
+      })), this.statusLine);
+  }
+
   build() {
     this.selectAllInput = h('input', {
       type: 'checkbox',
@@ -86,7 +127,6 @@ class ExportForm {
       onchange: () => this.choose(this.catalog.map((item) => item.id), this.selectAllInput.checked),
     });
 
-    this.statusLine = h('p.meta.export-status');
     fill(this.element,
       h('div.export-form-head',
         h('p.meta', {}, 'Choose one or more formats. Multiple formats, multi-file formats, and multi-book exports are bundled into one .zip archive. Your selection is remembered for next time.'),
@@ -99,8 +139,6 @@ class ExportForm {
   }
 
   groups() {
-    this.groupCheckboxes = new Map();
-    this.formatCheckboxes = new Map();
     return EXPORT_GROUPS.map((group) => {
       const items = this.catalog.filter((item) => item.group === group.id);
       if (!items.length) {
@@ -114,21 +152,15 @@ class ExportForm {
       const chosenCount = h('span.export-group-hint');
       this.groupCheckboxes.set(group.id, { box: groupBox, items, chosenCount });
       const rows = items.flatMap((item) => {
-        const box = h('input', {
-          type: 'checkbox',
-          'aria-label': item.label,
-          onchange: () => this.choose([item.id], box.checked),
-        });
-        this.formatCheckboxes.set(item.id, box);
+        const box = this.checkbox(item);
         const row = h('label.export-format-row',
           box,
           item.icon ? h('img.export-format-icon', { src: item.icon, alt: '' }) : null,
           h('span.export-format-text',
             h('span.export-format-title', {}, item.label),
             h('span.export-format-desc', {}, item.description)));
-        if (!fieldsOf(item.manifest).length) return [row];
-        const options = new PluginOptions(item, this);
-        this.options.set(item.id, options);
+        const options = this.options.get(item.id);
+        if (!options) return [row];
         return [row, options.element];
       });
       return h('section.export-group',
@@ -138,16 +170,20 @@ class ExportForm {
           chosenCount),
         h('div.export-group-items', rows),
         group.id === 'embedding' ? this.reserved.map(({ site, file }) => h('p.meta.reservation', {},
-          `${site} declared a reservation against AI training or data mining (in ${file}) when these pages were fetched. Please check what is permitted before sending content to a model.`)) : null);
+          `${site} declared a reservation against AI training or data mining (in ${file}) when these pages were downloaded. Please check what is permitted before sending content to a model.`)) : null);
     });
   }
 
   render() {
     const { busy, catalog, selectedFormats } = this;
     const chosen = catalog.filter(({ id }) => selectedFormats.has(id)).map(({ id }) => id);
-    this.selectAllInput.checked = chosen.length > 0 && chosen.length === catalog.length;
-    this.selectAllInput.indeterminate = chosen.length > 0 && chosen.length < catalog.length;
-    this.selectAllInput.disabled = busy || !catalog.length;
+    if (this.total) {
+      this.total.textContent = chosen.length + ' of ' + catalog.length;
+    } else {
+      this.selectAllInput.checked = chosen.length > 0 && chosen.length === catalog.length;
+      this.selectAllInput.indeterminate = chosen.length > 0 && chosen.length < catalog.length;
+      this.selectAllInput.disabled = busy || !catalog.length;
+    }
     for (const { box, items, chosenCount } of this.groupCheckboxes.values()) {
       const count = items.filter((item) => selectedFormats.has(item.id)).length;
       chosenCount.textContent = `${count} of ${items.length}`;

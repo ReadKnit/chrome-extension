@@ -80,3 +80,27 @@ test('tokenizers with colliding sanitized names remain independent across import
   });
   assert.deepEqual(values, ['one', 'two', 'a_b', 'a']);
 });
+
+test('per-book positions outlive recent pages, follow reordered chapters and clear on deletion', async (t) => {
+  const page = await libraryPage(await freshBrowser(t));
+  const result = await page.evaluate(async () => {
+    const { rememberPage, recentPages, resumePlace, savedPercent, forgetReading } = await import('./reading-history.js');
+    const chapter = (n, order = n) => ({ display_order: order, source_url: `https://example.org/${n}`, title: `Page ${n}` });
+    rememberPage(1, chapter(2), 140, 45);
+    for (let n = 1; n <= 21; n++) rememberPage(2, chapter(n), 0, n);
+    rememberPage(2, chapter(18), 120, 88);
+    const recent = recentPages();
+    const moved = resumePlace(1, [{ chapter: chapter(2, 6) }], { book: 1 });
+    const replaced = resumePlace(1, [{ chapter: chapter(4, 2) }], { book: 1 });
+    const percent = savedPercent(1);
+    forgetReading([2]);
+    const remaining = recentPages();
+    forgetReading();
+    return { moved, replaced, percent, count: recent.length, latest: recent[0].scroll,
+      duplicates: recent.filter(row => row.chapter === 18).length, remaining, cleared: savedPercent(1) == null };
+  });
+  assert.deepEqual(result, {
+    moved: { book: 1, chapter: 6, scroll: 140 }, replaced: { book: 1 }, percent: 45,
+    count: 20, latest: 120, duplicates: 1, remaining: [], cleared: true,
+  });
+});

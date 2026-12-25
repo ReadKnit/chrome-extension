@@ -1,4 +1,4 @@
-import { h, fill } from './dom.js';
+import { h, fill, shortcutsBlocked } from './dom.js';
 import { ICONS, svg } from './icons.js';
 import { demonstrateDrag } from './tour-drag.js';
 
@@ -40,7 +40,7 @@ function dismiss() {
 function finish() {
   const toast = h('aside.tour-toast', { popover: 'manual', role: 'status' },
     h('span.tool-icon', { innerHTML: ICONS.check }), 'Tour complete',
-    h('button', { type: 'button', onclick: remove }, 'End'));
+    h('button', { type: 'button', onclick: remove }, 'Dismiss'));
   const timer = setTimeout(remove, 6000);
   function remove() {
     clearTimeout(timer);
@@ -75,7 +75,7 @@ function illuminate(canvas, targets) {
   }
 }
 
-function place(card, target, space, anchor) {
+function place(card, target, space, bookRow) {
   const box = target.getBoundingClientRect();
   const hit = (target.querySelector('.chapters-button') ?? target).getBoundingClientRect();
   const x = hit.left + hit.width / 2;
@@ -85,18 +85,16 @@ function place(card, target, space, anchor) {
   let left = clamp(x - width / 2, innerWidth - width);
   let top = box.bottom + 12;
   let side = 'below';
-  if (anchor && innerWidth <= 650) {
-    const row = anchor.closest('.book-row').getBoundingClientRect();
-    left = clamp(row.right - width, innerWidth - width);
-    top = row.bottom + 10;
+  if (bookRow && innerWidth <= 650) {
+    left = clamp(box.right - width, innerWidth - width);
+    top = box.bottom + 10;
   } else if (space?.isConnected) {
     const slot = space.getBoundingClientRect();
     left = clamp(slot.right - width, innerWidth - width);
     top = slot.top + 10;
-  } else if (anchor && innerWidth > 650) {
-    const origin = anchor.getBoundingClientRect();
-    left = clamp(origin.right + 16, innerWidth - width);
-    top = clamp(origin.top, innerHeight - height);
+  } else if (bookRow) {
+    left = clamp(box.right + 16, innerWidth - width);
+    top = clamp(box.top, innerHeight - height);
     side = 'right';
   } else if (target.closest('.contents') && box.right + width + 20 < innerWidth) {
     left = box.right + 10;
@@ -117,8 +115,9 @@ function place(card, target, space, anchor) {
 const arrow = svg('<path d="M2 8h12M9 3l5 5-5 5"/>');
 const cross = svg('<path d="M3 3l10 10M3 13 13 3"/>');
 const clicked = (el, target) => target.contains(el);
+const clickedButton = (el, target) => target.contains(el) && el.closest('button:enabled');
 
-function tour(name, steps) {
+function tour(name, steps, onClose) {
   const card = h('aside.tour', { 'aria-label': 'ReadKnit tour' });
   const canvas = h('canvas', { 'aria-hidden': 'true' });
   const layer = h('div.tour-layer', { popover: 'manual' }, canvas, card);
@@ -128,6 +127,7 @@ function tour(name, steps) {
   let index = 0;
   let target, space, demo, pending, frame;
   const step = () => steps[index];
+  const handlesArrows = el => card.contains(el) || (step().bookRow && el === target);
 
   function position() {
     if (!layer.isConnected || signal.aborted) return;
@@ -136,7 +136,7 @@ function tour(name, steps) {
       return;
     }
     if (space) space.style.height = card.offsetHeight + 10 + 'px';
-    place(card, target, space, step().anchor?.());
+    place(card, target, space, step().bookRow);
     illuminate(canvas, [target, ...(demo ? [demo.heading] : [])]);
     demo?.position();
   }
@@ -157,15 +157,18 @@ function tour(name, steps) {
     lifetime.abort();
     clear();
     active = null;
+    onClose?.();
   }
 
-  function advance(delta) {
+  async function advance(delta) {
     if (signal.aborted || pending) return;
-    const focus = card.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
+    const focus = handlesArrows(document.activeElement) && document.activeElement.matches(':focus-visible');
     clear();
     // Leaving a step can synchronously redraw the sidebar and call show().
     pending = true;
-    step().leave?.(delta);
+    const leaving = step().leave?.(delta);
+    if (leaving) await leaving;
+    if (signal.aborted) return;
     pending = false;
     index += delta;
     if (index < 0 || index === steps.length) {
@@ -174,7 +177,7 @@ function tour(name, steps) {
       return;
     }
     show();
-    if (focus) card.querySelector('.tour-next')?.focus({ preventScroll: true });
+    if (focus && !step().bookRow) card.querySelector('.tour-next')?.focus({ preventScroll: true });
   }
 
   function show() {
@@ -188,11 +191,12 @@ function tour(name, steps) {
     const button = (cls, title, icon, onclick) => h('button.' + cls, {
       type: 'button', title, 'aria-label': title, innerHTML: icon, onclick,
     });
+    const last = index === steps.length - 1;
     fill(card,
       h('div', { role: 'status' }, h('span.meta', (index + 1) + '/' + steps.length), ' ', step().text),
       h('div.tour-actions', button('tour-skip', 'Dismiss tour', cross, dismiss), h('span.spacer'),
         index ? button('tour-prev', 'Back', arrow, () => advance(-1)) : null,
-        button('tour-next', 'Skip step', arrow, () => advance(1))));
+        button('tour-next', last ? 'Finish tour' : 'Next', last ? ICONS.check : arrow, () => advance(1))));
     const after = step().after?.(target);
     if (after) {
       space = h('div.tour-space', { 'aria-hidden': 'true' });
@@ -204,6 +208,7 @@ function tour(name, steps) {
     if (target.closest('.book-list')) {
       (space ?? target).scrollIntoView({ block: 'nearest' });
     }
+    if (step().bookRow) target.focus({ preventScroll: true });
     demo = step().demo?.(layer, target);
     resize.observe(card);
     resize.observe(target);
@@ -221,14 +226,16 @@ function tour(name, steps) {
 
   active = { name, close, show, advance };
   localStorage.setItem(key + '.' + name, 'seen');
-  window.addEventListener('resize', () => {
-    if (step().anchor) {
-      clear();
-      show();
-    } else position();
+  window.addEventListener('resize', position, { signal });
+  document.addEventListener('focusin', event => {
+    if (step().bookRow && event.target.matches('.book-row') && target !== event.target) show();
   }, { signal });
   window.addEventListener('pagehide', close, { signal });
   document.addEventListener('transitionend', position, { signal });
+  // A panel is part of its step. Let the reader use it before moving on.
+  document.addEventListener('toggle', event => {
+    if (event.target === step().panel && event.newState === 'closed') advance(1);
+  }, { signal, capture: true });
   document.addEventListener('scroll', position, { capture: true, signal });
   window.addEventListener('storage', event => {
     if (event.key === key && event.newValue !== 'on') close();
@@ -236,10 +243,12 @@ function tour(name, steps) {
   document.addEventListener('keydown', event => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === 'Escape') {
+      if (shortcutsBlocked() || event.target.closest('input, [role="menu"]') ||
+          document.querySelector('.contents.expanded, .book-list:is(.picking, .rearranging)')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       dismiss();
-    } else if (card.contains(event.target) && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    } else if (handlesArrows(event.target) && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
       if (event.key === 'ArrowRight') advance(1);
       else if (index) advance(-1);
@@ -248,60 +257,90 @@ function tour(name, steps) {
   document.addEventListener('click', event => {
     if (!layer.isConnected || card.contains(event.target) || !step().accept?.(event.target, target)) return;
     pending = true;
-    setTimeout(() => {
+    function proceed() {
       pending = false;
       advance(1);
+    }
+    // Let a dialog opened by the control restore focus before the next tip.
+    setTimeout(() => {
+      const dialog = document.querySelector('dialog[open]');
+      if (dialog) dialog.addEventListener('close', proceed, { once: true, signal });
+      else proceed();
     });
   }, { signal, capture: true });
   show();
 }
 
+function sidebarSettled() {
+  const moving = document.querySelector('#sidebar').getAnimations();
+  return Promise.allSettled(moving.map(animation => animation.finished));
+}
+
 export async function readerTour(book) {
   if (!prepareReader()) return;
-  // Wait for the toolbar to settle as the welcome screen folds away.
-  const moving = document.querySelector('#sidebar').getAnimations();
-  await Promise.allSettled(moving.map(animation => animation.finished));
+  await sidebarSettled();
   if (prepareReader() && book.element.isConnected && !book.contents.hidden) startReader(book);
 }
 
 function startReader(book) {
   const page = book.navigation.steps;
-  const actions = () => page.bookList.querySelector('.book-actions');
+  const mac = navigator.platform.startsWith('Mac');
+  const row = () => page.bookList.querySelector('.book-row:focus') ??
+    page.bookList.querySelector('.book-row.selected') ?? page.bookList.querySelector('.book-row');
+  const pager = {
+    target: () => book.pager.element, accept: clickedButton,
+    text: 'Scroll or move the pointer to see your chapter and progress. Hover over an arrow for the title, then click to jump.' +
+      (mac ? ' Hold ⌘ to see shortcuts.' : ''),
+  };
   tour('reader', [
     {
       target: () => book.settingsButton, accept: clicked,
-      text: 'Opens the settings for MCP, content and plugin updates.',
+      text: 'Welcome to the reader. Try each highlighted control or use the arrows to look around. Settings is where you manage updates and MCP.',
     },
     {
-      target: () => book.toolsButton, accept: clicked,
+      target: () => book.toolsButton, panel: book.tools.element,
       text: 'Use Reading Tools to change the font, theme and layout.',
-      leave: () => book.tools.element.hidePopover(),
     },
     {
       target: () => book.speakButton, accept: clicked,
       text: 'Use Speak to listen to the book and choose a voice and speed.',
     },
     {
-      target: () => book.chaptersButton, accept: clicked,
+      target: () => book.modeButtons, accept: clickedButton,
+      text: 'Continuous lets you scroll across chapters. Single page stops at each chapter break. Scroll up to bring the top bar back.',
+    },
+    ...(book.pager.element.hidden ? [] : [pager]),
+    {
+      target: () => book.chaptersButton, panel: book.contents,
       text: 'Open the table of contents to jump to a chapter or heading.',
       leave: delta => {
-        book.closeContents();
-        if (delta > 0 && page.folded) page.fold(false);
+        if (delta > 0 && page.folded) {
+          page.fold(false, { remember: false });
+          return sidebarSettled();
+        }
       },
     },
     {
-      target: actions, anchor: actions, accept: clicked,
-      text: 'Hover over a book to select its checkbox. Click … or right-click the book to open its menu.',
+      target: () => page.quickKey, accept: clicked,
+      text: `Press ${mac ? '⌘K' : 'Ctrl+K'} for Quick access. Reopen a recent page or search your library. Use ↑ and ↓ to choose a result and Enter to open it.`,
     },
     {
-      target: () => page.selectionActions, accept: clicked,
-      text: 'Select books with the checkboxes, then export, move or delete them together here.',
+      target: row, bookRow: true, accept: clicked,
+      text: `Use ↑ or ↓ to select a book and Enter to open it. Hold Shift to extend the selection. ${mac ? '⌘' : 'Ctrl'}-click to toggle books or press ${mac ? '⌘A' : 'Ctrl+A'} to select all. Right-click for actions.`,
     },
     {
-      target: () => page.sortButtons, accept: clicked,
-      text: 'Sort by date added or title. Click again to reverse the order, then once more to turn sorting off.',
+      target: () => page.rearrange, accept: clicked,
+      text: 'Rearrange shows drag handles. Drag books into order or onto a collection. Click to select books, then use the folder-plus button to group them.',
     },
-  ]);
+    {
+      target: () => page.selectionButton.hidden ? page.sortButtons : page.selectionButton, accept: clickedButton,
+      get text() {
+        return page.selectionButton.hidden
+          ? 'Sort by date added or title. Click again to reverse the order, then once more to turn sorting off.'
+          : 'Click the selection count to move or export books together. Press Esc to clear the selection and see the sort buttons.';
+      },
+    },
+  ], () => page.finishTour());
 }
 
 export function refreshTour() {

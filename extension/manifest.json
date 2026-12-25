@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ReadKnit",
-  "description": "Turn web pages into books: discover a site's table of contents, fetch rendered pages, and export to EPUB, Markdown, and more.",
+  "description": "Save a website as a searchable offline book. Arrange chapters, listen as you read and export to EPUB, Markdown and more.",
   "version": "0.0.3",
   "minimum_chrome_version": "134",
   "icons": {
@@ -24,6 +24,7 @@
     "type": "module"
   },
   "permissions": [
+    "activeTab",
     "alarms",
     "scripting",
     "downloads",

@@ -65,7 +65,7 @@ const files = ['rknit_wasm.js', 'rknit_wasm_bg.wasm', 'THIRD-PARTY-LICENSES.md']
 const data = await Promise.all(files.map((file) => readFile(directory + '/' + file)));
 wasm.initSync({ module: data[1] });
 const functions = ['discoverPages', 'default', 'errorCodeForHttpStatus', 'readPages', 'readPagesAgain',
-  'readMissingOf', 'pagesAgain', 'pagesUnasked', 'checkPluginMetadata', 'linksInHtml'];
+  'readMissingOf', 'pagesAgain', 'pagesUnasked', 'checkPluginMetadata', 'linksInHtml', 'exportPluginOf', 'exportPluginsOf'];
 const methods = ['section', 'asset', 'documents', 'outline', 'search', 'updateDetails', 'deleteDocument',
   'document', 'store', 'storeMissingRead', 'exportPlugin', 'exportPlugins'];
 const missing = functions.filter((name) => typeof wasm[name] !== 'function');

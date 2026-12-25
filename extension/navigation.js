@@ -48,8 +48,18 @@ export class ReaderNavigation {
   finish(request, frame) {
     if (request !== this.loading) return false;
     this.loading = null;
-    if (frame) this.shown = { order: request.chapter, ...frame };
+    if (frame) this.show(request.chapter, frame);
     return true;
+  }
+
+  show(order, frame) {
+    this.shown = { order, ...frame };
+  }
+
+  turn(chapter, scroll) {
+    this.steps.keepScroll(scroll);
+    this.go({ book: this.book, chapter });
+    this.steps.pushPlace(this.place);
   }
 
   navigate(chapter, fragment, heading, scroll) {

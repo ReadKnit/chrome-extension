@@ -78,7 +78,7 @@ test('public installs only the verified, compatible WASM asset of the latest rel
       export default function init() {}
       ${discovery ? "export function discoverPages() {}" : ""}
       export { initSync as readPages, initSync as readPagesAgain, initSync as readMissingOf, initSync as linksInHtml,
-        initSync as pagesAgain, initSync as pagesUnasked, initSync as checkPluginMetadata, initSync as errorCodeForHttpStatus };
+        initSync as exportPluginOf, initSync as exportPluginsOf, initSync as pagesAgain, initSync as pagesUnasked, initSync as checkPluginMetadata, initSync as errorCodeForHttpStatus };
       export class Library {
         static open() {} documents() {} outline() {} search() {} updateDetails() {} deleteDocument() {}
         document() {} store() {} storeMissingRead() {} exportPlugin() {} ${methods}
