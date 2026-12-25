@@ -84,7 +84,7 @@ test('Store incremental keepSoFar propagates real storage errors and stays quiet
   let mode = 'fail';
   store.keep = async () => {
     if (mode === 'fail') throw new Error('storage quota exceeded');
-    throw new Error('Fetch was canceled');
+    throw new Error('Download was canceled');
   };
 
   const failingFetch = store.newFetch('Broken Book');
@@ -97,6 +97,33 @@ test('Store incremental keepSoFar propagates real storage errors and stays quiet
   cancelledFetch.begin('fetching');
   cancelledFetch.saveRequest = Promise.resolve({ source: '{}' });
   await assert.doesNotReject(() => cancelledFetch.keepSoFar({ title: 'Cancelled' }));
+});
+
+test('page link history follows chapter processing, excludes images and stays out of progress broadcasts', () => {
+  const store = new Store();
+  store.changed = () => {};
+  const task = store.newFetch('Long book');
+  task.begin('fetching');
+  const first = 'https://example.org/first';
+  const next = 'https://example.org/next';
+  const page = (url) => ({ url, media_type: 'text/html' });
+  const read = (offset = 0) => store.fetchLinks(task.id, offset);
+  task.observe({ event: 'processing', url: first });
+  task.observe({ event: 'processing', url: first });
+  task.observe({ event: 'download', download: { url: 'image', media_type: 'image/png' } });
+  assert.deepEqual(read(), { current: first, processed: [], total: 0 });
+  task.observe({ event: 'failure', download: page(first), reason: 'offline' });
+  task.observe({ event: 'processing', url: next });
+  assert.deepEqual(read(), { current: next, processed: [{ url: first, failed: true }], total: 1 });
+  task.observe({ event: 'download', download: page(next) });
+  for (let i = 0; i < 200; i++) task.observe({ event: 'download', download: page(next + i) });
+  assert.equal(read().processed.length, 200);
+  assert.deepEqual(read(200).processed.map(item => item.url), [next + '198', next + '199']);
+  assert.equal(read().current, null);
+  assert.ok(!JSON.stringify(store.fetchList()).includes(next));
+  task.state = 'done';
+  store.dismiss(task.id);
+  assert.equal(read(), null);
 });
 
 test('batch deletion keeps failed books and refreshes the listing once', async () => {
@@ -183,7 +210,7 @@ test('deletion waits for a running retry and rejects new work on the same book',
   await started.promise;
   const deleting = store.deleteBooks([1]);
   assert.throws(() => store.refetch(1), /Deletion in progress/);
-  await assert.rejects(store.deleteAll(), /being fetched or deleted/);
+  await assert.rejects(store.deleteAll(), /being downloaded or deleted/);
   assert.deepEqual(calls, ['document']);
   reading.resolve({});
   await deleting;
@@ -262,4 +289,50 @@ test('batch export writes each book before rendering the next and cleans up canc
   store.prepareExport = async () => async () => { throw new Error('no renderer'); };
   await assert.rejects(run(), /None of the 3 books/);
   assert.equal(files.size, 0);
+});
+
+test('an in-place fetch blocks concurrent writes and can be canceled before the original book changes', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+  const store = new Store();
+  store.changed = () => {};
+  store.books = [{ id: 1, title: 'Original' }];
+  const fetch = store.newFetch('Edited', 1);
+  const pending = Promise.withResolvers();
+  fetch.read = () => pending.promise;
+  store.reload = async () => {};
+  let writes = 0;
+  store.keep = () => { writes++; };
+  const work = fetch.start([{ url: 'https://example.org/' }], { address: 'https://example.org/' }, null, { replacing: 1 });
+  assert.throws(() => store.newFetch('Another', 1), /already being downloaded/);
+  assert.throws(() => store.refetch(1), /already being downloaded/);
+  fetch.cancel();
+  pending.resolve({});
+  await work;
+  assert.equal(fetch.state, 'cancelled');
+  assert.equal(writes, 0);
+  assert.equal(store.books[0].title, 'Original');
+});
+
+test('an export failure leaves a completed library copy only when storage was selected', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+  const store = new Store();
+  const saved = [];
+  const notified = [];
+  store.changed = store.reload = () => {};
+  store.tellFetched = id => notified.push(id);
+  store.keep = document => saved.push(document);
+  store.prepareExport = async () => { throw new Error('plugin unavailable'); };
+  const page = { url: 'https://example.org/' };
+  const book = { details: { title: 'Example' } };
+  for (const exportOnly of [true, false]) {
+    const task = store.newFetch('Example');
+    task.read = async () => book;
+    await task.start([page], { address: page.url }, null, { plugins: [{}], exportOnly });
+    assert.equal(task.state, exportOnly ? 'failed' : 'done');
+    assert.equal(task.reason, "Couldn't export: plugin unavailable");
+    assert.equal(task.bookId, exportOnly ? null : 1);
+    assert.equal(task.summary.exporting, false);
+  }
+  assert.deepEqual(saved, [book]);
+  assert.deepEqual(notified, [1]);
 });

@@ -11,6 +11,17 @@
   --rk-muted: color-mix(in srgb, currentColor 74%, transparent);
 }
 body { font-family: Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
+.rk-chapter { display: flow-root; }
+.rk-chapter:not(:last-child)::after {
+  content: "";
+  display: block;
+  width: 32%;
+  height: 1px;
+  margin: 4em auto 0;
+  background: var(--rk-line);
+}
+/* A short chapter can reach the top while its neighbour is loading. */
+.rk-chapter:last-child:not(:first-child) { min-height: 100vh; }
 h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
 .readknit-byline { font-family: system-ui, sans-serif; }
 p { text-wrap: pretty; }

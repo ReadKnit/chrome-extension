@@ -236,12 +236,17 @@ export class NewBook {
     };
   }
 
-  fetchPages() {
+  matchingBooks() {
+    return this.store.engine.call('matchingBooks', [[this.page.url, ...addressesOf(this.sitemap)]]);
+  }
+
+  fetchPages(choice) {
     const pages = this.sitemap;
     if (!this.page || !pages.length) return;
     const [first] = pages;
     const name = first.title || (first.url === this.page.url && this.page.title) || new URL(first.url).host;
-    this.store.newFetch(name).start(pages, this.source(pages), this.page.faviconUrl);
+    const source = this.source(pages);
+    this.store.newFetch(name, choice?.replacing).start(pages, source, this.page.faviconUrl, choice);
   }
 
   snapshot() {

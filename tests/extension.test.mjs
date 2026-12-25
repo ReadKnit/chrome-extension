@@ -58,6 +58,7 @@ const watched = (page, name) => page.on('pageerror', (error) => thrown.push(`${n
 
 const pluginsRepository = { revision: '', changed: (path, text) => text };
 const robots = { text: null };
+const episodeNotes = Promise.withResolvers();
 const refusal = { pattern: null, status: 403, retryAfter: null, left: Infinity, at: [], then: null };
 const refusing = (pattern, details = {}) => Object.assign(refusal, { status: 403, retryAfter: null, left: Infinity, at: [], then: null, ...details, pattern });
 
@@ -118,6 +119,23 @@ function serve() {
         return;
       }
       path = path.replace('/private/', '/book/');
+    }
+    if (path === '/book/episode.html') {
+      answer(200, 'text/html', `<!doctype html><html><head><title>Episode one</title></head><body>
+        <article><h1>Episode one</h1><p>In this episode, we review the models and explain the measurements in the study.</p>
+        <video controls preload="none"><source src="/private/episode.webm?token=temporary"></video>
+        <audio controls preload="none" src="/private/episode.mp3"></audio>
+        <p>The <a href="/private/notes.html">study notes</a> stay available even if the original recording can no longer be downloaded.</p>
+        </article></body></html>`);
+      return;
+    }
+    if (path === '/book/notes.html') {
+      episodeNotes.promise.then(() => answer(200, 'text/html', '<title>Study notes</title><article><p>The measurements and study results are listed here.</p></article>'));
+      return;
+    }
+    if (path === '/book/episode.webm' || path === '/book/episode.mp3') {
+      answer(404, 'text/plain', 'No recording');
+      return;
     }
     if (path in PLUGIN_ASSETS) {
       answer(200, path.endsWith('.html') ? 'text/html' : 'text/plain', PLUGIN_ASSETS[path].replaceAll('{origin}', address.origin));
@@ -401,10 +419,15 @@ async function putFirst(popup, title) {
   await popup.waitForFunction((title) => document.querySelector('.entry-row .entry-title')?.textContent.startsWith(title), title);
 }
 
+function applyTo(popup, pages) {
+  const name = pages === 1 ? 'Apply to 1 Page' : `Apply to ${pages} Pages`;
+  return popup.getByRole('button', { name, exact: true });
+}
+
 async function thisPageAlone(popup, options) {
   await popup.getByText('Scanning for pages…').waitFor({ state: 'detached', timeout: 30_000 });
   await keepOnly(popup, [], options);
-  return popup.getByRole('button', { name: 'Fetch 1 Page', exact: true });
+  return applyTo(popup, 1);
 }
 
 async function started(popup, button) {
@@ -417,9 +440,11 @@ async function started(popup, button) {
   return popup.locator(`.fetch-item[data-fetch="${await latest.jsonValue()}"]`);
 }
 
+const showInLibrary = (fetch) => fetch.getByRole('button', { name: 'Show in library', disabled: false });
+
 async function openFetchedBook(fetch) {
   const opened = openingLibrary(fetch.page().context());
-  await fetch.getByRole('button', { name: 'Open Book' }).click();
+  await showInLibrary(fetch).click();
   return opened;
 }
 
@@ -509,6 +534,7 @@ test('empty library explains how to create a book and opens Settings across tabs
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
   await settings.getByRole('checkbox', { name: 'Check sources for new pages' }).waitFor();
+  assert.equal(await settings.getByRole('tab', { name: 'Reading', exact: true }).count(), 0);
   await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
   await addedPlugins(settings, 0);
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -516,20 +542,61 @@ test('empty library explains how to create a book and opens Settings across tabs
   await page.close();
 });
 
-test('unreadable tabs offer a sample that opens in the normal reader', async (t) => {
+test('popup on a new tab, Chrome Extensions and the Web Store offers relevant actions and can scan a chosen tab', async () => {
+  const article = await tabShowing(base + '/drawing.html');
+  const popup = await context.newPage();
+  watched(popup, 'popup');
+  // Loading popup.html in a test tab doesn't issue a toolbar click's activeTab grant.
+  await popup.addInitScript(() => {
+    const get = chrome.tabs.get.bind(chrome.tabs);
+    chrome.tabs.get = async (id) => id === 0
+      ? { id, url: new URLSearchParams(location.search).get('source') } : get(id);
+  });
+  const show = (source) => popup.goto(`chrome-extension://${id}/popup.html?tab=0&source=${encodeURIComponent(source)}`);
+  await show('chrome://extensions/');
+  await popup.getByText('Show steps').click();
+  await popup.getByText(/Under Site access/).waitFor();
+  await show('https://chromewebstore.google.com/detail/example');
+  await popup.locator('.tab-choices button', { hasText: article.url() }).waitFor();
+  assert.equal(await popup.getByText('Read a sample →').count(), 0);
+  await show('chrome://newtab/');
+  await popup.getByText('Read a sample →').waitFor();
+  const surface = popup.locator('.popup-surface');
+  assert.equal(await surface.locator('.popup-header, .popup-body, .fetches').count(), 3);
+  assert.ok(await surface.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    return bounds.left === 0 && bounds.top === 0 && bounds.width === document.body.clientWidth;
+  }));
+  if (process.env.READKNIT_SCREENSHOTS) {
+    await popup.locator('body').screenshot({ path: join(process.env.READKNIT_SCREENSHOTS, 'popup-surface.png') });
+  }
+  await popup.getByText('Choose a tab').click();
+  await popup.locator('.tab-choices button', { hasText: article.url() }).click();
+  await popup.locator('.page-line', { hasText: article.url() }).waitFor();
+  await scanned(popup);
+  await popup.close();
+  await article.close();
+});
+
+test('the ReadKnit popup offers a sample in an empty library and contents in the reader', async (t) => {
   const page = await libraryPage();
   const popup = await context.newPage();
   t.after(() => Promise.all([popup.close(), page.close()]));
   const tab = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
   await popup.goto(`chrome-extension://${id}/popup.html?tab=${tab}`);
-  await popup.getByText('This page is a little sleepy').waitFor();
+  await popup.getByText('Start a new book').waitFor();
   await popup.getByRole('button', { name: 'Library', exact: true }).locator('svg').waitFor();
   await popup.getByRole('button', { name: 'Read a sample' }).waitFor();
   assert.equal(await page.locator('.welcome a').count(), 0);
   await page.getByRole('button', { name: 'Download sample book' }).click();
   await page.locator('.book-row.selected', { hasText: 'The Living Coast' }).waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: 'Reading Tools' }).waitFor();
-  await openChapters(page);
+  await page.locator('iframe.preview[data-ready="true"]').waitFor();
+  await popup.reload();
+  await popup.locator('.tab-context').waitFor({ timeout: 5000 });
+  assert.match(await popup.locator('.context-head').innerText(), /The Living Coast · Chapter 1 of 3/);
+  await popup.getByRole('button', { name: 'Contents' }).click();
+  await page.locator('nav.contents.expanded').waitFor();
   assert.equal(await chaptersOf(page).count(), 3);
   const book = Number(new URL(page.url()).searchParams.get('book'));
   const again = await page.evaluate(() => chrome.runtime.sendMessage({ to: 'engine', command: 'sample' }));
@@ -568,10 +635,10 @@ test('Debugging simulates new pages in multiple books without changing watched s
     await screenshot(page, 'simulated-content');
     await preview.click();
     await settings.locator('.page-list li').first().waitFor({ state: 'hidden' });
-    await settings.getByRole('button', { name: 'Refetch GitHub Docs' }).click();
+    await settings.getByRole('button', { name: 'Download GitHub Docs' }).click();
     await settings.getByText('4 pages added').waitFor();
     await settings.getByText('5 new pages in 2 books').waitFor();
-    await settings.getByRole('button', { name: 'Refetch all' }).click();
+    await settings.getByRole('button', { name: 'Download all' }).click();
     await settings.getByText('All selected books are up to date.').waitFor();
     await settings.getByRole('button', { name: 'End content simulation' }).click();
     await settings.locator('.content-notices').waitFor({ state: 'hidden' });
@@ -607,16 +674,19 @@ test('New Book scans the current page immediately and persists the concurrent do
   await popup.locator('.popup-body .page-line').waitFor();
   // The scan replaces the controls when its results arrive.
   await scanned(popup);
+  assert.equal(await popup.getByLabel('Concurrent downloads').count(), 0);
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
   const atATime = popup.getByLabel('Concurrent downloads');
   assert.equal(await atATime.inputValue(), '6');
   await atATime.fill('2');
-  await atATime.blur();
+  await popup.getByRole('button', { name: 'Done' }).click();
   await popup.close();
 
   popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
   assert.equal(await popup.getByLabel('Concurrent downloads').inputValue(), '2');
   await popup.getByLabel('Concurrent downloads').fill('6');
-  await popup.getByLabel('Concurrent downloads').blur();
+  await popup.getByRole('button', { name: 'Done' }).click();
   await popup.close();
   await tab.close();
 });
@@ -654,13 +724,13 @@ test('crawls a discovered table of contents in parallel without opening tabs or 
   await scanned(popup);
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing', '4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   await putFirst(popup, '4.1. What Is a Tally?');
-  await popup.getByRole('button', { name: 'Fetch 5 Pages' }).waitFor();
+  await applyTo(popup, 5).waitFor();
   await screenshot(popup, 'popup');
   const pages = context.pages().length;
   const windows = await popup.evaluate(async () => (await chrome.windows.getAll()).length);
   load.most = 0;
   requests.clear();
-  await started(popup, popup.getByRole('button', { name: 'Fetch 5 Pages' }));
+  await started(popup, applyTo(popup, 5));
   await popup.close();
 
   const book = await openBook('What Is a Tally?');
@@ -692,15 +762,39 @@ test('library stays readable while fetching, and canceling a fetch stops immedia
   slower.set(slow, 20_000);
   const fetch = await started(popup, await thisPageAlone(popup));
   await fetch.locator('progress').waitFor();
+  await fetch.locator('summary').click();
+  await fetch.locator('.processing a', { hasText: slow }).waitFor();
 
   const book = await openBookWithId(crawled);
   await book.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor({ timeout: 5_000 });
   await book.locator('#sidebar .book-row').first().waitFor({ timeout: 5_000 });
   const books = await book.locator('#sidebar .book-row').count();
   assert.equal(await fetch.locator('progress').count(), 1, 'the fetch is still under way');
+  const show = fetch.getByRole('button', { name: 'Show in library' });
+  assert.ok(await show.isVisible());
+  assert.ok(await show.isDisabled());
 
-  await fetch.getByRole('button', { name: 'Cancel' }).click();
+  const cancel = fetch.getByRole('button', { name: 'Cancel', exact: true });
+  const keep = fetch.getByRole('button', { name: 'Keep downloading' });
+  const confirm = fetch.getByRole('button', { name: 'Confirm cancellation' });
+  const footer = fetch.locator('.fetch-actions');
+  await footer.scrollIntoViewIfNeeded();
+  const bounds = await footer.boundingBox();
+  await cancel.dblclick();
+  await waitUntil(() => confirm.isEnabled(), 'confirmation after a double click');
+  assert.deepEqual(await footer.boundingBox(), bounds);
+  assert.ok(await keep.evaluate(el => document.activeElement === el));
+  await keep.press('Escape');
+  assert.ok(await cancel.evaluate(el => document.activeElement === el));
+  await cancel.click();
+  await keep.click();
+  await fetch.locator('.processing a', { hasText: slow }).waitFor();
+  await cancel.click();
+  await confirm.click();
   await fetch.getByText('Canceled — no book was created.').waitFor({ timeout: 5_000 });
+  assert.ok(await show.isHidden());
+  assert.equal(await fetch.locator('details').count(), 0);
+  assert.equal(await fetch.locator('.page-link').count(), 0);
   slower.clear();
   await book.reload();
   await book.locator('#sidebar .book-row').first().waitFor();
@@ -718,8 +812,25 @@ test('new book appears progressively in the library with unread chapters marked 
   await scanned(popup);
   await keepOnly(popup, ['4.2. Counting and Borrowing', '4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   slower.set('/book/ch08-02-labels.html', 15_000);
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 4 Pages' }));
-  await fetch.getByText('You can start reading stored chapters while the rest download.').waitFor({ timeout: 30_000 });
+  const fetch = await started(popup, applyTo(popup, 4));
+  await showInLibrary(fetch).waitFor({ timeout: 30_000 });
+  const controls = await popup.locator('.fetch-row').boundingBox();
+  const card = await fetch.boundingBox();
+  assert.ok(card.y >= controls.y + controls.height);
+  assert.ok(card.height < 110, 'collapsed download stays compact');
+  assert.equal(await fetch.locator('.page-links').evaluate(el => el.open), false);
+  await fetch.getByText('Progress details', { exact: true }).click();
+  await fetch.locator('.processing a', { hasText: '/book/ch08-02-labels.html' }).waitFor();
+  await fetch.locator('.processed a').nth(2).waitFor();
+  assert.equal(await fetch.locator('.processed a').count(), 3);
+  const summary = await fetch.locator('summary').boundingBox();
+  const log = await fetch.locator('.fetch-log').boundingBox();
+  assert.equal(log.x, summary.x);
+  const footer = await fetch.locator('.fetch-actions').boundingBox();
+  assert.ok(footer.y >= log.y + log.height && footer.width >= card.width - 2);
+  const buttons = await fetch.locator('.fetch-actions button:visible').evaluateAll(items => items.map(b => [b.offsetTop, b.offsetWidth]));
+  assert.equal(buttons.length, 2);
+  assert.deepEqual(buttons[0], buttons[1]);
   const bookId = await popup.evaluate(async () => {
     const { refetches } = (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value;
     return Number(Object.entries(refetches).find(([, fetch]) => fetch.first && fetch.isWorking)[0]);
@@ -734,7 +845,30 @@ test('new book appears progressively in the library with unread chapters marked 
   await book.frameLocator('iframe.preview').getByText('Borrowing').first().waitFor({ timeout: 30_000 });
   assert.equal(await fetch.locator('progress').count(), 1, 'the fetch is still under way');
 
+  // Reopening over the reader should restore this job's history, collapsed by default.
+  const readerTab = await book.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+  await popup.evaluate(() => localStorage.setItem('readingTools', JSON.stringify({ theme: 'dusk' })));
+  await popup.goto(`chrome-extension://${id}/popup.html?tab=${readerTab}`);
+  await popup.getByText('Continue reading').waitFor();
+  assert.equal(await fetch.locator('.page-links').evaluate(el => el.open), false);
+  const context = await popup.locator('.tab-context').boundingBox();
+  assert.ok((await fetch.boundingBox()).y >= context.y + context.height);
+  await fetch.locator('summary').click();
+  await fetch.locator('.processed a').nth(2).waitFor();
+  await fetch.locator('.processing a[href$="ch08-02-labels.html"]').waitFor();
+  if (process.env.READKNIT_SCREENSHOTS) {
+    await popup.locator('body').screenshot({ path: join(process.env.READKNIT_SCREENSHOTS, 'progress-details.png') });
+  }
+  await fetch.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await fetch.getByRole('button', { name: 'Keep downloading' }).waitFor();
+  if (process.env.READKNIT_SCREENSHOTS) {
+    await fetch.screenshot({ animations: 'disabled', path: join(process.env.READKNIT_SCREENSHOTS, 'confirm-cancel.png') });
+  }
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+  await fetch.getByRole('button', { name: 'Dismiss' }).waitFor();
+  await fetch.getByRole('button', { name: 'Confirm cancellation' }).waitFor({ state: 'hidden' });
+  assert.equal(await fetch.locator('details').count(), 0);
+  assert.ok((await fetch.boundingBox()).height < 90);
   slower.clear();
   await book.locator('nav.contents button.chapter.pending').waitFor({ state: 'detached', timeout: 30_000 });
   assert.equal(await chaptersOf(book).count(), 4);
@@ -752,9 +886,13 @@ test('unreachable selected link appears as a failed chapter showing the HTTP err
   await scanned(popup);
   await keepOnly(popup, ['4.1. What Is a Tally?', '1.1. Installation']);
   await putFirst(popup, '1.1. Installation');
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
+  slower.set('/book/ch04-01-what-is-a-tally.html', 3000);
+  const fetch = await started(popup, applyTo(popup, 3));
+  await fetch.locator('summary').click();
+  await fetch.locator('.page-link', { hasText: 'Failed' }).locator('a[href$="ch01-01-installation.html"]').waitFor();
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   await fetch.getByText('1 item couldn\'t be downloaded').waitFor();
+  assert.equal(await fetch.locator('details').count(), 0);
   const book = await openFetchedBook(fetch);
   const failed = book.locator('nav.contents button.chapter.failed');
   await failed.waitFor({ state: 'attached' });
@@ -790,7 +928,7 @@ test('page with no readable content appears as a failed chapter explaining why',
   await adding.getByLabel('Page URLs to add').fill(`${base}/book/shell.html`);
   await adding.getByLabel('Page URLs to add').press('Enter');
   await rowOf(popup, `${base}/book/shell.html`).locator('input:checked').waitFor();
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 2));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   const failed = book.locator('nav.contents button.chapter.failed');
@@ -884,6 +1022,106 @@ test('chapter anchor and cross-chapter links navigate within the preview and int
   assert.ok(await back.isEnabled());
 });
 
+test('each book reopens at its own chapter and scroll, with explicit links taking priority', async () => {
+  const handbook = await seedHandbook();
+  const other = await seedPage(base + '/book/ch04-03-windows.html');
+  const page = await openBookWithId(handbook);
+  const frame = page.locator('iframe.preview[data-ready=true]');
+  const orders = await chaptersOf(page).evaluateAll(rows => rows.map(row => row.dataset.order));
+  await frame.waitFor();
+  await openChapters(page);
+  await chaptersOf(page).nth(2).click();
+  await page.locator(`iframe[data-ready=true][data-chapter="${orders[2]}"]`).waitFor();
+  await frame.evaluate(el => el.contentWindow.scrollTo(0, 525));
+  assert.equal(await frame.evaluate(el => el.contentWindow.scrollY), 525);
+  const row = id => page.locator(`.book-row[data-book="${id}"]`);
+  await row(other).click();
+  await page.waitForFunction(() => document.querySelectorAll('.chapter-rows > .chapter').length === 1);
+  await frame.evaluate(el => el.contentWindow.scrollTo(0, 302));
+  assert.equal(await frame.evaluate(el => el.contentWindow.scrollY), 302);
+  await row(handbook).click();
+  const at = async (page, chapter, y) => {
+    const frame = page.locator(`iframe.preview[data-ready=true][data-chapter="${chapter}"]`);
+    const actual = await frame.evaluate(el => el.contentWindow.scrollY, undefined, { timeout: 5000 });
+    assert.ok(Math.abs(actual - y) <= 2, `Expected scroll near ${y}, got ${actual}`);
+  };
+  await at(page, orders[2], 525);
+  await page.mouse.move(620, 410);
+  const ring = row(handbook).getByRole('progressbar', { name: 'Reading position' });
+  const percent = await ring.getAttribute('aria-valuenow');
+  assert.ok(Number(percent) >= 40 && Number(percent) < 60);
+  assert.match(await row(handbook).locator('.book-title').getAttribute('title'), new RegExp(percent + '%'));
+  await row(handbook).evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  await screenshot(page, 'reading-position');
+  await page.close();
+  const reopened = await openBookWithId(handbook);
+  await at(reopened, orders[2], 525);
+  assert.equal(await reopened.locator('.book-row.selected .reading-ring').getAttribute('aria-valuenow'), percent);
+  await reopened.locator(`.book-row[data-book="${other}"]`).click();
+  await at(reopened, orders[0], 302);
+  await reopened.goto(`chrome-extension://${id}/library.html?book=${handbook}&chapter=${orders[0]}`);
+  await at(reopened, orders[0], 0);
+});
+
+test('quick access opens in the chapter, filters library text and revisits recent pages by keyboard', async () => {
+  const book = await openHandbook();
+  const frame = book.locator('iframe.preview[data-ready=true]');
+  await frame.evaluate(el => {
+    el.contentWindow.focus();
+    el.contentWindow.scrollTo(0, 420);
+  });
+  await book.keyboard.press('Meta+k');
+  const dialog = book.getByRole('dialog', { name: 'Quick access' });
+  const input = dialog.getByRole('combobox');
+  const options = dialog.getByRole('option');
+  await input.waitFor({ timeout: 3000 });
+  assert.ok(await input.evaluate(el => el === document.activeElement));
+  assert.equal(await options.count(), 1);
+  const original = await options.first().locator('strong').textContent();
+  await input.fill('borrow RULES');
+  await options.filter({ hasText: 'Counting and Borrowing' }).first().waitFor({ timeout: 5000 });
+  await screenshot(book, 'quick-search');
+  await input.press('Enter');
+  await book.frameLocator('iframe.preview').locator('mark.readknit-found').first().waitFor();
+  await frame.evaluate(el => el.contentWindow.focus());
+  await book.keyboard.press('Control+k');
+  await input.waitFor();
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await options.count(), 2);
+  await screenshot(book, 'quick-recent');
+  const selected = dialog.getByRole('option', { selected: true });
+  await input.press('ArrowDown');
+  assert.equal(await selected.locator('strong').textContent(), original);
+  assert.equal(await input.getAttribute('aria-activedescendant'), await selected.getAttribute('id'));
+  await input.press('ArrowUp');
+  assert.match(await selected.locator('strong').textContent(), /Counting and Borrowing/);
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await book.waitForFunction(() => document.querySelector('iframe.preview')?.contentWindow.scrollY === 420);
+  await book.getByRole('button', { name: 'Quick access' }).click();
+  assert.equal(await options.count(), 2);
+  await input.fill('borrow');
+  await input.fill('impossiblezzzz');
+  await dialog.getByText('No matching books or pages.').waitFor();
+  await input.press('Enter');
+  assert.ok(await dialog.isVisible());
+  await input.fill('');
+  assert.equal(await options.count(), 2);
+  await input.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await book.locator('#sidebar input.search-field').inputValue(), '');
+  await book.setViewportSize({ width: 380, height: 580 });
+  await book.emulateMedia({ colorScheme: 'dark' });
+  await book.keyboard.press('Meta+k');
+  await input.fill('handbook');
+  await options.first().locator('.book-icon').waitFor();
+  await dialog.getByText('Searching pages…').waitFor({ state: 'hidden' });
+  assert.ok(await dialog.evaluate(el => el.scrollWidth === el.clientWidth));
+  await screenshot(book, 'quick-narrow');
+  await options.first().click();
+  await dialog.waitFor({ state: 'hidden' });
+});
+
 test('library search finds matching chapters and highlights matches when opened', async () => {
   const book = await openHandbook();
   const search = book.locator('#sidebar input.search-field');
@@ -975,7 +1213,7 @@ test('Pick in Page avoids duplicates and reports progress against the current pa
   });
   pace.ms = 250;
   slower.set('/book/ch04-02-counting-and-borrowing.html', 1500);
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 3));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   pace.ms = 40;
   slower.clear();
@@ -986,6 +1224,10 @@ test('Pick in Page avoids duplicates and reports progress against the current pa
   for (const { text, fraction } of shown) {
     if (text === 'Starting…') {
       assert.equal(fraction, 0);
+      continue;
+    }
+    if (fraction === 1 && text.startsWith('3 pages')) {
+      assert.match(text, /^3 pages(?: · \d+ images?)?$/);
       continue;
     }
     const match = /^(\d+) of 3 pages(?: · (\d+) of (\d+) images)?$/.exec(text);
@@ -1008,7 +1250,7 @@ test('in-progress fetch shows its first-page title across tabs and updates to th
   await putFirst(popup, '4.2. Counting and Borrowing');
   pace.ms = 600;
   slower.set('/book/ch04-02-counting-and-borrowing.html', 4000);
-  await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
+  await started(popup, applyTo(popup, 2));
   await popup.close();
 
   const other = await tabShowing(`${base}/book/news.html?under-way`);
@@ -1018,13 +1260,29 @@ test('in-progress fetch shows its first-page title across tabs and updates to th
   assert.equal(await item.locator('progress').count(), 1);
   await scanned(popup);
   assert.match(await popup.locator('.page-line').textContent(), /news\.html/);
-  assert.ok(await popup.getByRole('button', { name: /^Fetch \d+ Pages?$/ }).isEnabled());
+  assert.ok(await popup.getByRole('button', { name: /^Apply to \d+ Pages?$/ }).isEnabled());
   await screenshot(popup, 'fetches');
   pace.ms = 40;
   slower.clear();
   await item.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   assert.equal(await item.locator('.fetch-title').textContent(), 'Counting and Borrowing - The Tally Handbook');
-  await popup.close();
+  const saved = await popup.evaluate(async () => {
+    const { books } = (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value;
+    localStorage.setItem('libraryFolded', 'true');
+    await chrome.storage.local.set({
+      bookPreferences: { [books[0].id]: { collection: 'Reading' } },
+      collectionPreferences: { Reading: { collapsed: true } },
+    });
+    return books[0].id;
+  });
+  const page = await openFetchedBook(item);
+  const selected = page.locator(`.book-row.selected[data-book="${saved}"]`);
+  await selected.waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('libraryFolded')), 'true');
+  await page.getByRole('button', { name: 'Reading', exact: true }).press('Enter');
+  await selected.waitFor({ state: 'detached' });
+  assert.ok(await page.evaluate(async () => (await chrome.storage.local.get('collectionPreferences')).collectionPreferences.Reading.collapsed));
+  await page.close();
   await contents.close();
   await other.close();
 });
@@ -1087,7 +1345,7 @@ test('temporarily unavailable image is recorded as missing and recovered via Ret
 
 async function refetchBook(book) {
   await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Refetch from Source' }).click();
+  await book.getByRole('menuitem', { name: 'Download Again' }).click();
 }
 
 test('Refetch re-crawls a TOC book in place while keeping excluded pages out', async () => {
@@ -1097,9 +1355,9 @@ test('Refetch re-crawls a TOC book in place while keeping excluded pages out', a
   const books = await book.locator('#sidebar .book-row').count();
   requests.clear();
   await refetchBook(book);
-  await book.getByText(`Refetching: scanning ${base}/book/toc.html?crawl for pages…`).waitFor();
-  await book.getByText(/Refetching: \d of 5 pages/).waitFor({ timeout: 30_000 });
-  await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
+  await book.getByText(`Downloading: scanning ${base}/book/toc.html?crawl for pages…`).waitFor();
+  await book.getByText(/Downloading: \d of 5 pages/).waitFor({ timeout: 30_000 });
+  await book.getByText('Downloaded from source.').waitFor({ timeout: 60_000 });
   assert.deepEqual(chaptersAsked(), CRAWLED_PAGES);
   assert.deepEqual(await chaptersOf(book).allTextContents(), chapters);
   assert.equal(await book.locator('#sidebar .book-row').count(), books);
@@ -1118,7 +1376,7 @@ test('Refetch updates an explicit link-list book in place', async () => {
   const books = await book.locator('#sidebar .book-row').count();
   requests.clear();
   await refetchBook(book);
-  await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
+  await book.getByText('Downloaded from source.').waitFor({ timeout: 60_000 });
   assert.deepEqual(chaptersAsked(), CRAWLED_PAGES.slice(0, 2));
   assert.equal(await chaptersOf(book).count(), 3);
   assert.equal(await book.locator('#sidebar .book-row').count(), books);
@@ -1129,7 +1387,7 @@ test('failed Refetch reports the HTTP error and leaves the existing book intact'
   await chaptersOf(book).nth(4).waitFor({ state: 'attached' });
   unavailable.set('/book/toc.html', 503);
   await refetchBook(book);
-  await book.getByText(/Couldn't refetch book: .* 503 .*toc\.html/).waitFor({ timeout: 30_000 });
+  await book.getByText(/Couldn't download book: .* 503 .*toc\.html/).waitFor({ timeout: 30_000 });
   unavailable.clear();
   assert.equal(await chaptersOf(book).count(), 5);
 });
@@ -1165,7 +1423,7 @@ async function revealTitleBar(page) {
   await page.waitForFunction(() => document.querySelector('.book-toolbar')?.getBoundingClientRect().top === 0, null, { timeout: 4000 });
 }
 
-test('title bar slides over the reader, waits to hide, and remembers the Reading setting', async () => {
+test('title bar slides over the reader and auto-hides even when the retired setting was off', async () => {
   const crawled = await seedHandbook();
   const page = await context.newPage();
   await page.goto(`chrome-extension://${id}/library.html?book=${crawled}`);
@@ -1191,24 +1449,12 @@ test('title bar slides over the reader, waits to hide, and remembers the Reading
   await page.waitForTimeout(1100);
   assert.equal((await toolbar.boundingBox()).y, 0);
   await page.keyboard.press('Escape');
-  const setAutoHide = async (enabled) => {
-    await revealTitleBar(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const settings = page.locator('dialog.settings-sheet');
-    await settings.getByRole('tab', { name: 'Reading', exact: true }).click();
-    const toggle = settings.getByRole('checkbox', { name: 'Automatically hide the title bar' });
-    assert.equal(await toggle.isChecked(), !enabled);
-    await toggle.setChecked(enabled);
-    await settings.getByRole('button', { name: 'Save', exact: true }).click();
-    await settings.waitFor({ state: 'detached' });
-  };
-  await setAutoHide(false);
+  await page.evaluate(() => chrome.storage.local.set({ autoHideTitleBar: false }));
   await page.reload();
-  await frame.waitFor();
+  await page.locator('iframe.preview[data-ready=true]').waitFor();
   assert.equal((await toolbar.boundingBox()).y, 0);
-  assert.ok((await frame.boundingBox()).y > before.y);
+  assert.deepEqual(await frame.boundingBox(), before);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await setAutoHide(true);
   await page.mouse.move(650, 330);
   await page.mouse.wheel(0, 150);
   await hidden();
@@ -1216,6 +1462,21 @@ test('title bar slides over the reader, waits to hide, and remembers the Reading
   await page.getByRole('button', { name: 'Reading Tools' }).focus();
   assert.equal((await toolbar.boundingBox()).y, 0);
   assert.equal(await page.locator('.book-header').evaluate((el) => getComputedStyle(el).transitionDuration), '0s');
+  await page.close();
+});
+
+test('title bar responds to wheel gestures even when a single chapter fits on screen', async () => {
+  const page = await libraryPage();
+  await page.getByRole('button', { name: 'Download sample book' }).click();
+  const frame = page.locator('iframe.preview[data-ready=true]');
+  await frame.waitFor();
+  assert.ok(await frame.evaluate(el => el.contentDocument.documentElement.scrollHeight <= el.contentWindow.innerHeight));
+  await frame.hover();
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction(() => document.querySelector('.book-toolbar').getBoundingClientRect().bottom <= 0, null, { timeout: 2500 });
+  await page.mouse.wheel(0, -100);
+  await page.waitForFunction(() => document.querySelector('.book-toolbar').getBoundingClientRect().top === 0, null, { timeout: 2500 });
+  assert.equal(await page.frameLocator('iframe.preview').locator('.rk-chapter').count(), 1);
   await page.close();
 });
 
@@ -1238,7 +1499,7 @@ test('reader scroll direction reveals and hides the title bar without reacting t
   await page.mouse.move(650, 350);
   await page.mouse.wheel(0, -60);
   await waitForBar(true);
-  assert.ok((await frame.locator('h1.title_head').first().boundingBox()).y >= (await toolbar.boundingBox()).height);
+  assert.ok((await frame.locator('.rk-chapter[aria-current] > h1.title_head').first().boundingBox()).y >= (await toolbar.boundingBox()).height);
   await scroll(400);
   await waitForBar(false);
   await scroll(-4);
@@ -1386,7 +1647,7 @@ test('Reading Tools float below Aa, persist settings across reloads, and dismiss
   await book.reload();
   await openChapters(book);
   await chaptersOf(book).nth(1).click();
-  await preview.locator('h1.title_head').waitFor();
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head').waitFor();
   const kept = await read();
   assert.equal(await checkReaderBackground(book), shown.page);
   assert.deepEqual({ page: kept.page, width: kept.width, zoom: kept.zoom }, shown);
@@ -1412,7 +1673,7 @@ test('retired font choices keep their serif or sans style on reopening', async (
   for (const [old, current] of [['round', 'Inter'], ['sans', 'Inter'], ['mono', 'Inter'], ['lindsay', 'Literata']]) {
     await book.evaluate(font => localStorage.setItem('readingTools', JSON.stringify({ font })), old);
     await book.reload();
-    await book.frameLocator('iframe.preview').locator('h1.title_head').waitFor();
+    await book.frameLocator('iframe.preview').locator('.rk-chapter[aria-current] > h1.title_head').waitFor();
     const selected = book.locator('.reading-tools [aria-pressed=true] .sample');
     assert.equal(await selected.textContent(), current);
     const face = await book.frameLocator('iframe.preview').locator('body').evaluate(el => getComputedStyle(el).fontFamily);
@@ -1676,8 +1937,8 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   const labels = (groups) => groups.evaluateAll((all) => all.map((group) => [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))));
   assert.equal(await bar.locator('.book-name').textContent(), await book.locator('#sidebar .book-row.selected').getAttribute('title'));
   assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Back', 'Forward']]);
-  assert.deepEqual(await labels(bar.locator('.toolbar-end > .tool-group')), [['Speak', 'Reading Tools'], ['Settings']]);
-  for (const name of ['Speak', 'Reading Tools', 'Settings']) {
+  assert.deepEqual(await labels(bar.locator('.toolbar-end > .tool-group')), [['Continuous', 'Single page'], ['Speak', 'Reading Tools'], ['Settings']]);
+  for (const name of ['Continuous', 'Single page', 'Speak', 'Reading Tools', 'Settings']) {
     const button = bar.getByRole('button', { name, exact: true });
     assert.doesNotMatch(await button.textContent(), /\S/, `${name} shows an icon alone`);
     assert.ok((await button.getAttribute('title')).startsWith(name), `${name} is named on hover`);
@@ -1691,6 +1952,11 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
   await sidebar.waitFor({ state: 'hidden' });
   assert.deepEqual(await labels(bar.locator('.toolbar-start .tool-group')), [['Show sidebar'], ['Back', 'Forward']]);
   await screenshot(book, 'library-folded');
+  const viewport = book.viewportSize();
+  await book.setViewportSize({ width: 320, height: 600 });
+  assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await bar.getByRole('group', { name: 'Reading mode' }).waitFor();
+  await book.setViewportSize(viewport);
   await book.reload();
   await chaptersOf(book).first().waitFor({ state: 'attached' });
   assert.ok(await sidebar.isHidden());
@@ -1759,7 +2025,7 @@ test('chapter rail holds the clicked row, scrolls independently and recenters af
   const target = rows.nth(2);
   const before = await target.boundingBox();
   await target.click();
-  await book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: await target.textContent() }).waitFor();
+  await book.frameLocator('iframe.preview').locator('.rk-chapter[aria-current] > h1.title_head', { hasText: await target.textContent() }).waitFor();
   assert.equal(await target.getAttribute('aria-current'), 'page');
   assert.equal((await target.boundingBox()).y, before.y);
   await book.mouse.wheel(0, 24);
@@ -1798,37 +2064,262 @@ test('chapter rail holds the clicked row, scrolls independently and recenters af
   await book.setViewportSize(viewport);
 });
 
-test('rail arrows refresh their title without moving the pointer and stop at book boundaries', async () => {
+async function setReadingMode(book, name) {
+  await revealTitleBar(book);
+  const group = book.getByRole('toolbar', { name: 'Book' }).getByRole('group', { name: 'Reading mode' });
+  await group.getByRole('button', { name, exact: true }).click();
+  assert.equal(await group.locator('[aria-pressed=true]').getAttribute('aria-label'), name);
+}
+
+test('single page is the default and stops at both boundaries until the reader navigates', async () => {
   const book = await openHandbook();
-  const viewport = book.viewportSize();
-  await book.setViewportSize({ width: 1080, height: 196 });
   const titles = await chaptersOf(book).allTextContents();
-  const rail = book.locator('nav.contents');
-  const previous = rail.getByRole('button', { name: 'Previous chapter' });
-  const next = rail.getByRole('button', { name: 'Next chapter' });
-  const hint = rail.locator('.chapter-hint');
-  const title = book.frameLocator('iframe.preview').locator('h1.title_head');
-  await title.waitFor();
-  assert.ok(await previous.isDisabled());
-  for (const [arrow, step] of [[next, 1], [previous, -1]]) {
-    await arrow.hover();
-    await hint.waitFor();
-    for (let i = step > 0 ? 1 : titles.length - 2; titles[i]; i += step) {
-      assert.equal(await hint.textContent(), titles[i]);
-      await book.mouse.down();
-      await book.mouse.up();
-      await title.filter({ hasText: titles[i] }).waitFor();
-      assert.ok(await rail.locator('.chapter.selected').evaluate((row) => {
-        const list = row.parentElement;
-        const top = row.offsetTop - list.scrollTop;
-        return top >= 0 && top + row.offsetHeight <= list.clientHeight;
-      }));
-      if (titles[i + step]) assert.equal(await hint.textContent(), titles[i + step]);
-    }
-    assert.ok(await arrow.isDisabled());
-    assert.ok(await hint.isHidden());
+  const mode = book.getByRole('group', { name: 'Reading mode' });
+  assert.equal(await mode.locator('[aria-pressed=true]').getAttribute('aria-label'), 'Single page');
+  const frame = book.locator('iframe.preview[data-ready=true]');
+  const roots = book.frameLocator('iframe.preview').locator('.rk-chapter');
+  const title = roots.locator('> h1.title_head');
+  await title.filter({ hasText: titles[0] }).waitFor();
+  await book.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.chapterRequests = [];
+    chrome.runtime.sendMessage = (message, ...args) => {
+      if (message.command === 'chapter') window.chapterRequests.push(message.order);
+      return send(message, ...args);
+    };
+  });
+  await frame.evaluate(el => el.contentWindow.scrollTo(0, el.contentDocument.body.scrollHeight));
+  await frame.hover();
+  await book.mouse.wheel(0, 350);
+  await book.waitForFunction(() => document.querySelector('.read-track').ariaValueNow === '20');
+  await book.locator('.book-row.selected .reading-ring[aria-valuenow="20"]').waitFor({ state: 'attached' });
+  assert.equal(await book.locator('.pager-percent').textContent(), '20%');
+  assert.deepEqual(await book.evaluate(() => window.chapterRequests), []);
+  await book.getByRole('button', { name: 'Next chapter', exact: true }).click();
+  await title.filter({ hasText: titles[1] }).waitFor();
+  await frame.hover();
+  await book.mouse.wheel(0, -300);
+  await book.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await roots.count(), 1);
+  assert.equal(await title.textContent(), titles[1]);
+  assert.equal(await book.evaluate(() => window.chapterRequests.length), 1);
+  await frame.evaluate(el => el.contentWindow.focus());
+  await book.keyboard.press('Meta+ArrowLeft');
+  await title.filter({ hasText: titles[0] }).waitFor();
+  assert.equal(await roots.count(), 1);
+});
+
+test('switching reading modes preserves the active chapter and position and survives reload', async () => {
+  const book = await openHandbook();
+  const frame = book.locator('iframe.preview[data-ready=true]');
+  const roots = book.frameLocator('iframe.preview').locator('.rk-chapter');
+  const mode = book.getByRole('group', { name: 'Reading mode' });
+  await setReadingMode(book, 'Continuous');
+  await book.reload();
+  await frame.waitFor();
+  assert.equal(await mode.locator('[aria-pressed=true]').getAttribute('aria-label'), 'Continuous');
+  await frame.evaluate(el => el.contentWindow.scrollTo(0, el.contentDocument.body.scrollHeight));
+  await roots.nth(1).evaluate(root => {
+    const view = root.ownerDocument.defaultView;
+    view.scrollBy(0, root.getBoundingClientRect().top + 120);
+  });
+  await book.locator('.pager-position strong', { hasText: '2' }).waitFor();
+  const active = await roots.nth(1).elementHandle();
+  const top = () => active.evaluate(root => root.getBoundingClientRect().top);
+  const before = await top();
+  await setReadingMode(book, 'Single page');
+  assert.equal(await roots.count(), 1);
+  assert.ok(await active.evaluate(root => root.isConnected));
+  assert.ok(Math.abs(await top() - before) < 2);
+  await setReadingMode(book, 'Continuous');
+  await roots.nth(1).waitFor();
+  assert.ok(Math.abs(await top() - before) < 2);
+  await setReadingMode(book, 'Single page');
+  await book.reload();
+  await frame.waitFor();
+  assert.equal(await mode.locator('[aria-pressed=true]').getAttribute('aria-label'), 'Single page');
+  assert.equal(await roots.count(), 1);
+});
+
+test('reading mode is shared across books, including open tabs', async () => {
+  const handbook = await openHandbook();
+  await setReadingMode(handbook, 'Continuous');
+  const sampleId = await handbook.evaluate(async () => (await import('./messages.js')).engine('sample'));
+  const sample = await openBookWithId(sampleId);
+  const selected = page => page.getByRole('group', { name: 'Reading mode' }).locator('[aria-pressed=true]');
+  assert.equal(await selected(sample).getAttribute('aria-label'), 'Continuous');
+  await setReadingMode(sample, 'Single page');
+  await handbook.getByRole('button', { name: 'Single page', pressed: true }).waitFor({ state: 'attached' });
+});
+
+test('Command shows shortcuts in the reader and sidebar and navigates library history', async () => {
+  const book = await openHandbook();
+  const page = book.locator('iframe.preview');
+  const labels = () => book.locator('[data-shortcut]').evaluateAll(buttons =>
+    buttons.map(el => getComputedStyle(el, '::after').content).sort());
+  for (const theme of ['light', 'dusk']) {
+    await book.evaluate(theme => localStorage.setItem('readingTools', JSON.stringify({ theme })), theme);
+    await book.reload();
+    await book.locator('iframe.preview[data-ready=true]').waitFor();
+    await book.waitForFunction(theme => document.documentElement.dataset.readingTheme === theme, theme);
+    await page.evaluate(el => el.contentWindow.focus());
+    await book.keyboard.down('Meta');
+    assert.deepEqual(await labels(), ['"⌘["', '"⌘]"', '"⌘←"', '"⌘→"']);
+    assert.ok((await book.locator('.book-header').boundingBox()).y >= 0);
+    await screenshot(book, 'library-shortcuts-' + theme);
+    assert.equal(await book.locator('.quick-key').evaluate(el => getComputedStyle(el).backgroundColor),
+      await book.locator('[data-shortcut]:enabled').first().evaluate(el => getComputedStyle(el, '::after').backgroundColor));
+    assert.ok(await book.locator('[data-shortcut]').evaluateAll(buttons => buttons.every(button => {
+      const label = getComputedStyle(button, '::after');
+      return parseFloat(label.fontSize) >= 14 && label.position === 'static' &&
+        button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight &&
+        !button.querySelector('svg').getClientRects().length;
+    })));
+    await book.keyboard.up('Meta');
+    assert.deepEqual(await labels(), Array(4).fill('none'));
   }
-  await book.setViewportSize(viewport);
+  await book.locator('.book-row.selected').focus();
+  const start = book.url();
+  await book.keyboard.press('Meta+ArrowRight');
+  await book.waitForURL(url => url.href !== start);
+  const next = book.url();
+  await book.keyboard.press('Meta+[');
+  await book.waitForURL(start);
+  await book.keyboard.press('Meta+]');
+  await book.waitForURL(next);
+});
+
+test('floating chapter controls show title-only tooltips, fade and support keyboard navigation', async () => {
+  const book = await openHandbook();
+  await setReadingMode(book, 'Continuous');
+  const titles = await chaptersOf(book).allTextContents();
+  const pager = book.locator('.chapter-pager');
+  const prev = pager.getByRole('button', { name: 'Previous chapter' });
+  const next = pager.getByRole('button', { name: 'Next chapter' });
+  const checkHint = async (button, text) => {
+    const hint = button.locator('.pager-hint');
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), text);
+    const controls = await pager.boundingBox();
+    const arrow = await button.boundingBox();
+    const box = await hint.boundingBox();
+    const center = rect => rect.x + rect.width / 2;
+    assert.ok(Math.abs(center(box) - center(arrow)) < 1);
+    assert.ok(Math.abs(controls.y - (box.y + box.height) - 12) < 1);
+    const reader = await book.locator('.reader-stage').boundingBox();
+    assert.ok(box.x >= reader.x && box.x + box.width <= reader.x + reader.width);
+    assert.ok(box.y + box.height <= reader.y + reader.height);
+    assert.ok(await hint.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.equal(await hint.locator('kbd').count(), 0);
+    assert.equal(await button.getAttribute('aria-keyshortcuts'), button === prev ? 'Meta+ArrowLeft' : 'Meta+ArrowRight');
+  };
+  const title = book.frameLocator('iframe.preview').locator('.rk-chapter[aria-current] > h1.title_head');
+  const opacity = value => book.waitForFunction(expected =>
+    Number(getComputedStyle(document.querySelector('.pager-controls')).opacity) === expected, value);
+  await title.filter({ hasText: titles[0] }).waitFor();
+  assert.ok(await prev.isDisabled());
+  await book.mouse.move(670, 350);
+  await opacity(.42);
+  await book.waitForFunction(() => {
+    const controls = document.querySelector('.pager-controls');
+    const alpha = Number(getComputedStyle(controls).opacity);
+    return !controls.parentElement.classList.contains('visible') && alpha > .05 && alpha < .38;
+  });
+  await opacity(0);
+  const frame = book.locator('iframe.preview');
+  await frame.evaluate(el => el.contentWindow.scrollBy(0, 120));
+  await opacity(.42);
+  await next.hover();
+  await opacity(1);
+  await checkHint(next, titles[1]);
+  await frame.evaluate(el => {
+    el.original = el.contentDocument;
+    el.positions = new Set();
+    el.contentWindow.addEventListener('scroll', () => el.positions.add(el.contentWindow.scrollY));
+  });
+  await next.click();
+  await title.filter({ hasText: titles[1] }).waitFor();
+  assert.equal(await next.locator('.destination').textContent(), titles[2]);
+  await book.waitForFunction(() => Math.abs(document.querySelector('iframe.preview').contentDocument
+    .querySelector('.rk-chapter[aria-current]').getBoundingClientRect().top) < 2);
+  assert.ok(await frame.evaluate(el => el.original === el.contentDocument && el.positions.size > 1));
+  await book.mouse.move(670, 350);
+  await prev.focus();
+  await book.keyboard.press('Tab');
+  await book.keyboard.press('Shift+Tab');
+  await checkHint(prev, titles[0]);
+  await book.setViewportSize({ width: 400, height: 700 });
+  const longTitle = titles[0].repeat(12);
+  await prev.locator('.destination').evaluate((el, text) => { el.textContent = text; }, longTitle);
+  await checkHint(prev, longTitle);
+  await book.setViewportSize({ width: 320, height: 700 });
+  await checkHint(prev, longTitle);
+  await book.keyboard.press('Tab');
+  await checkHint(next, titles[2]);
+  await book.setViewportSize({ width: 400, height: 700 });
+  await book.keyboard.press('Meta+ArrowLeft');
+  await title.filter({ hasText: titles[0] }).waitFor();
+  await book.waitForFunction(() => document.querySelector('iframe.preview').contentWindow.scrollY === 0);
+  await book.emulateMedia({ reducedMotion: 'reduce' });
+  for (let i = 1; i < titles.length; i++) {
+    await frame.evaluate(el => el.contentWindow.focus());
+    await book.keyboard.press('Meta+ArrowRight');
+    await title.filter({ hasText: titles[i] }).waitFor();
+  }
+  assert.ok(await next.isDisabled());
+  assert.equal(await pager.locator('.pager-position').textContent(), titles.length + '/' + titles.length);
+  assert.equal(await pager.locator('.pager-controls').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+});
+
+test('scrolling across a chapter break keeps both chapters in the same document', async () => {
+  const book = await openHandbook();
+  await setReadingMode(book, 'Continuous');
+  const frame = book.locator('iframe.preview[data-ready="true"]');
+  const first = await frame.getAttribute('data-chapter');
+  const doc = book.frameLocator('iframe.preview');
+  const headings = doc.locator('.rk-chapter > .title_head');
+  const titles = await chaptersOf(book).allTextContents();
+  await frame.evaluate(el => {
+    el.original = el.contentDocument;
+    el.contentWindow.scrollTo(0, el.contentDocument.body.scrollHeight);
+  });
+  await headings.nth(1).waitFor();
+  assert.equal(await headings.nth(1).textContent(), titles[1]);
+  await headings.nth(1).evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const previous = doc.locator('.rk-chapter').first().locator('p').last();
+  const bounds = await frame.boundingBox();
+  assert.ok((await previous.boundingBox()).y >= bounds.y);
+  assert.ok((await headings.nth(1).boundingBox()).y < bounds.y + bounds.height);
+  assert.equal(await frame.getAttribute('data-chapter'), first);
+  await frame.hover();
+  await book.mouse.wheel(0, 310);
+  await chaptersOf(book).nth(1).and(book.locator('[aria-current="page"]')).waitFor();
+  assert.equal(await book.locator('.pager-position strong').textContent(), '2');
+  assert.ok(await frame.evaluate(el => el.original === el.contentDocument));
+  await book.mouse.wheel(0, -310);
+  await chaptersOf(book).first().and(book.locator('[aria-current="page"]')).waitFor();
+  assert.equal(await book.locator('.pager-position strong').textContent(), '1');
+  assert.ok(await frame.evaluate(el => el.original === el.contentDocument));
+});
+
+test('scrolling up from a directly opened chapter reveals its predecessor without moving the text twice', async () => {
+  const book = await openHandbook();
+  await setReadingMode(book, 'Continuous');
+  const chapters = chaptersOf(book);
+  const titles = await chapters.allTextContents();
+  await openChapters(book);
+  await chapters.nth(2).click();
+  const frame = book.locator('iframe.preview');
+  const heading = book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: titles[2] });
+  await heading.waitFor();
+  await frame.hover();
+  const before = (await heading.boundingBox()).y;
+  await book.mouse.wheel(0, -280);
+  await chapters.nth(1).and(book.locator('[aria-current="page"]')).waitFor();
+  assert.ok(Math.abs((await heading.boundingBox()).y - before - 280) < 2);
+  await book.mouse.wheel(0, 280);
+  await chapters.nth(2).and(book.locator('[aria-current="page"]')).waitFor();
+  assert.ok(Math.abs((await heading.boundingBox()).y - before) < 2);
 });
 
 test('nested headings preview offline, collapse independently and restore the previous reading position', async () => {
@@ -1873,17 +2364,17 @@ test('nested headings preview offline, collapse independently and restore the pr
   const destination = hint.getByRole('button', { name: 'Two Writers at Once', exact: true });
   await destination.waitFor({ timeout: 3000 });
   assert.equal(await position(), before);
-  assert.match(await preview.locator('h1.title_head').textContent(), /What Is a Tally/);
+  assert.match(await preview.locator('.rk-chapter[aria-current] > h1.title_head').textContent(), /What Is a Tally/);
   await screenshot(book, 'headings');
   await hint.getByRole('button', { name: 'Collapse The Borrow Rules' }).click();
   assert.ok(await destination.isHidden());
   await hint.getByRole('button', { name: 'Expand The Borrow Rules' }).click();
   await destination.click();
-  await preview.locator('h1.title_head', { hasText: 'Counting and Borrowing' }).waitFor();
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head', { hasText: 'Counting and Borrowing' }).waitFor();
   await rail.locator('.rail-heading[aria-current="location"]', { hasText: 'Two Writers at Once' }).waitFor({ timeout: 3000 });
   assert.ok(await position() > 0);
   await book.goBack();
-  await preview.locator('h1.title_head', { hasText: 'What Is a Tally' }).waitFor();
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head', { hasText: 'What Is a Tally' }).waitFor();
   assert.equal(await position(), before);
   await openChapters(book);
   await rail.getByRole('button', { name: 'Collapse The Counting Rules' }).click({ timeout: 3000 });
@@ -1908,10 +2399,6 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.equal(await book.locator('.chapter-foot').count(), 0);
   const hint = contents.locator('.chapter-hint');
   await book.mouse.move(0, 0);
-  const arrows = contents.locator('.chapter-arrow');
-  const opacity = () => arrows.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).opacity));
-  await book.waitForFunction(() => [...document.querySelectorAll('.chapter-arrow')].every((button) => getComputedStyle(button).opacity === '0'));
-  assert.deepEqual(await opacity(), ['0', '0']);
   await rows.nth(2).hover();
   await hint.waitFor();
   assert.equal(await hint.textContent(), titles[2]);
@@ -1921,8 +2408,6 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
     return { width: parseFloat(style.width), opacity: style.opacity };
   }));
   assert.equal(marks[0].opacity, '1');
-  await arrows.last().evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
-  assert.deepEqual(await opacity(), ['0.45', '1']);
   assert.ok(marks[0].width < marks[1].width && marks[1].width < marks[2].width);
   const before = await contents.locator('.chapter-rows').boundingBox();
   const compactWidth = (await rows.nth(2).boundingBox()).width;
@@ -1944,9 +2429,9 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.ok(await rows.last().evaluate((row) => row.matches(':focus')));
   assert.ok(await rows.evaluateAll((all) => all.every((row) => row.scrollHeight <= row.clientHeight)));
   await book.setViewportSize({ width: 1280, height: 800 });
-  assert.equal(await book.getByRole('progressbar', { name: 'Chapter reading progress' }).getAttribute('aria-valuenow'), '0');
+  assert.equal(await book.getByRole('progressbar', { name: 'Book reading progress' }).getAttribute('aria-valuenow'), '0');
   await preview.locator('body').evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  await book.waitForFunction(() => document.querySelector('.read-track').getAttribute('aria-valuenow') === '100');
+  await book.waitForFunction(() => document.querySelector('.read-track').getAttribute('aria-valuenow') === '20');
   await preview.locator('body').evaluate(() => scrollTo(0, 0));
   await rows.nth(2).evaluate(row => {
     row.click();
@@ -1955,7 +2440,7 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
     if (!exit) throw new Error('Expected the chapter list to fade out');
     exit.pause();
   });
-  await preview.locator('h1.title_head', { hasText: titles[2] }).waitFor();
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head', { hasText: titles[2] }).waitFor();
   assert.equal(await button.getAttribute('aria-expanded'), 'true');
   await contents.evaluate(rail => rail.getAnimations().forEach(animation => animation.finish()));
   await contents.locator('.chapters-button[aria-expanded=false]').waitFor();
@@ -1965,26 +2450,6 @@ test('chapter rail previews and unfolds titles, navigates and closes while the r
   assert.ok(await contents.locator('.chapter.selected + .rail-toggle + .rail-heading').evaluate(row => row.matches(':focus')));
   await book.keyboard.press('Escape');
   assert.equal(await button.getAttribute('aria-expanded'), 'false');
-  const appearance = (button) => button.evaluate((element) => {
-    const { backgroundColor, borderWidth, color, opacity } = getComputedStyle(element);
-    return { backgroundColor, borderWidth, color, opacity };
-  });
-  for (const link of await contents.locator('.chapter-arrow').all()) {
-    const idle = await appearance(link);
-    await link.hover();
-    await link.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
-    const hover = await appearance(link);
-    assert.notEqual(hover.color, idle.color);
-    assert.equal(hover.backgroundColor, 'rgba(0, 0, 0, 0)');
-    assert.equal(hover.borderWidth, '0px');
-    await book.mouse.down();
-    const pressed = await appearance(link);
-    await book.mouse.move(0, 0);
-    await book.mouse.up();
-    assert.equal(pressed.backgroundColor, hover.backgroundColor);
-    assert.equal(pressed.borderWidth, hover.borderWidth);
-    assert.ok(Number(pressed.opacity) < Number(hover.opacity));
-  }
   await button.click();
   await preview.locator('p').first().click();
   assert.equal(await button.getAttribute('aria-expanded'), 'false');
@@ -2029,8 +2494,8 @@ async function exported(book, named) {
 
 async function exportOptions(book) {
   await book.locator('#sidebar .book-row.selected').hover();
-  await book.locator('#sidebar .book-row.selected button.book-more').click();
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Export Selection' }).click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).waitFor();
   return sheet;
@@ -2044,15 +2509,14 @@ async function exportedFrom(sheet, named) {
 
 test('Export modal centers over the library, closes on backdrop click, exports a valid EPUB, and bundles all formats into one .zip', async () => {
   const book = await openHandbook();
-  const moreButton = book.locator('#sidebar .book-row.selected button.book-more');
-  assert.equal(await moreButton.getAttribute('aria-label'), `More actions for ${await book.locator('#sidebar .book-row.selected').getAttribute('title')}`);
+  const selected = book.locator('#sidebar .book-row.selected');
   assert.equal(await book.locator('.book-toolbar').getByRole('button', { name: /^Export/ }).count(), 0);
 
   await book.setViewportSize({ width: 1280, height: 560 });
   const startedEpub = new Date().toISOString();
   await book.locator('#sidebar .book-row.selected').hover();
-  await moreButton.click();
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await selected.click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Export Selection' }).click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.waitFor();
   const box = await sheet.boundingBox();
@@ -2068,8 +2532,8 @@ test('Export modal centers over the library, closes on backdrop click, exports a
   await book.mouse.click(10, 400);
   await sheet.waitFor({ state: 'detached' });
   await book.locator('#sidebar .book-row.selected').hover();
-  await moreButton.click();
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await selected.click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Export Selection' }).click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).click();
   const epub = await downloadsSince(book, startedEpub, /Saved to Downloads: .*\.epub/);
   assert.equal(epub.items.length, 1);
@@ -2085,8 +2549,8 @@ test('Export modal centers over the library, closes on backdrop click, exports a
       .observe(lines, { childList: true, subtree: true });
   });
   await book.locator('#sidebar .book-row.selected').hover();
-  await moreButton.click();
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await selected.click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Export Selection' }).click();
   assert.ok(await sheet.getByRole('checkbox', { name: 'EPUB (.epub)', exact: true }).isChecked());
   await sheet.getByRole('checkbox', { name: 'Select All', exact: true }).check();
   await screenshot(book, 'export-all-formats');
@@ -2257,7 +2721,7 @@ test('renaming and deleting a book updates the library persistently across reloa
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   await book.getByRole('menuitem', { name: 'Custom CSS…' }).waitFor();
   await screenshot(book, 'preview-menu');
-  await book.getByRole('menuitem', { name: 'Delete…' }).click();
+  await book.getByRole('menuitem', { name: 'Delete Selection' }).click();
   await book.waitForFunction((count) => document.querySelectorAll('#sidebar .book-row').length === count, books - 1);
   const titles = await book.locator('#sidebar .book-row').allTextContents();
   await book.reload();
@@ -2267,12 +2731,12 @@ test('renaming and deleting a book updates the library persistently across reloa
 
 const iconColor = (row) => row.locator('.book-icon').evaluate((icon) => getComputedStyle(icon).color);
 
-test('compact library rows reveal long titles behind hover actions without resizing', async () => {
+test('compact library rows reveal long titles on hover without resizing', async () => {
   const book = await openHandbook();
   const row = book.locator('#sidebar .book-row.selected');
   const title = row.locator('.book-title');
   const text = title.locator('span');
-  const actions = row.locator('.book-actions');
+  assert.equal(await row.locator('input, .book-actions, .book-more').count(), 0);
   await book.mouse.move(0, 0);
   await title.waitFor();
   await text.evaluate((label) => { label.textContent = 'A very long title '.repeat(5); });
@@ -2284,19 +2748,15 @@ test('compact library rows reveal long titles behind hover actions without resiz
   assert.ok((await text.boundingBox()).width > bounds.width);
   const settled = () => row.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
   await settled();
-  assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '0');
   await row.hover();
   const delay = await text.evaluate((el) => el.getAnimations()[0].effect.getTiming().delay);
   assert.ok(delay >= 1000 && delay <= 2000);
   await settled();
   assert.deepEqual(await title.boundingBox(), bounds);
-  assert.equal(await actions.evaluate((el) => getComputedStyle(el).opacity), '1');
   await screenshot(book, 'library-row-hover');
   const end = await text.boundingBox();
-  const button = await actions.getByRole('button', { name: /^More actions/ }).boundingBox();
-  assert.equal(await actions.getByRole('button').count(), 1);
-  assert.ok(end.x + end.width <= button.x && end.x + end.width > button.x - 24);
-  assert.ok(button.x < (await actions.getByRole('checkbox').boundingBox()).x);
+  const ring = await row.locator('.reading-ring').boundingBox();
+  assert.ok(end.x + end.width <= ring.x && end.x + end.width > ring.x - 24);
   await book.mouse.move(0, 0);
   assert.equal((await text.boundingBox()).x, bounds.x);
   await text.evaluate((label) => { label.textContent = 'Short'; });
@@ -2358,21 +2818,24 @@ test('library sorts books across sites and persists footer sort order', async ()
   const byTitle = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
   const date = sidebar.getByRole('button', { name: /Sort by date added/ });
   const title = sidebar.getByRole('button', { name: /Sort by title/ });
-  const selectAll = sidebar.getByRole('checkbox', { name: 'Select all books', exact: true });
+  const rearrange = sidebar.getByRole('button', { name: 'Rearrange', exact: true });
   assert.ok((await date.boundingBox()).x < (await title.boundingBox()).x);
-  assert.ok((await title.boundingBox()).x < (await selectAll.boundingBox()).x);
+  assert.ok((await title.boundingBox()).x < (await rearrange.boundingBox()).x);
   for (const button of [date, title]) {
     assert.equal(await button.textContent(), '');
     assert.ok(await button.locator('svg').first().isVisible());
   }
   const titles = () => rows.locator('.book-title').allTextContents();
   const newest = await titles();
-  await title.click();
   const background = (button) => button.evaluate((el) => getComputedStyle(el).backgroundColor);
-  assert.notEqual(await background(title), 'rgba(0, 0, 0, 0)');
+  await book.mouse.move(0, 0);
+  const inactive = await background(title);
+  const active = await background(date);
+  assert.notEqual(active, inactive);
+  await title.click();
   await book.mouse.move(0, 0);
   for (const button of [date, title]) {
-    assert.equal(await background(button), 'rgba(0, 0, 0, 0)');
+    assert.equal(await background(button), active);
   }
   assert.deepEqual(await titles(), [...newest].sort(byTitle));
   await title.click();
@@ -2398,6 +2861,8 @@ test('library sorts books across sites and persists footer sort order', async ()
   assert.equal(await title.getAttribute('aria-label'), 'Sort by title, Z–A');
   assert.deepEqual(await titles(), descending);
   await date.click();
+  await book.mouse.move(0, 0);
+  assert.equal(await background(date), inactive);
   assert.deepEqual(await titles(), descending);
   await date.click();
   assert.match(await date.getAttribute('title'), /Primary sort/);
@@ -2419,11 +2884,38 @@ test('opening and selecting books keeps existing rows and favicon images in plac
   const nodes = await book.evaluateHandle(() => [...document.querySelectorAll('#sidebar .book-row, #sidebar .book-icon > *')]);
   await other.click();
   assert.equal(await other.getAttribute('aria-current'), 'page');
-  await other.getByRole('checkbox').click();
+  await other.click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await other.getAttribute('aria-selected'), 'true');
   await book.keyboard.press('Escape');
   assert.equal(await other.getAttribute('aria-selected'), null);
   assert.ok(await nodes.evaluate((items) => items.every((item) => item.isConnected)));
+  await nodes.dispose();
+});
+
+test('dragging and sorting books keep sidebar rows and their icons mounted', async () => {
+  const saved = await seedPage(`http://other.test:${server.address().port}/book/ch05-03-method-syntax.html`);
+  await seedPage(base + '/book/reader.html');
+  await seedPage(base + '/book/news.html');
+  const page = await openBookWithId(saved);
+  const rows = page.locator('#sidebar .book-row');
+  await rows.locator('.book-icon img').waitFor();
+  await page.getByRole('button', { name: 'Rearrange' }).click();
+  const order = () => rows.evaluateAll(items => items.map(row => row.dataset.book));
+  const [first, second, third] = await order();
+  const nodes = await page.evaluateHandle(() =>
+    [...document.querySelectorAll('#sidebar .book-row, #sidebar .book-icon > *, #sidebar .reading-ring')]);
+  const wiggle = await rows.last().locator('.book-icon').evaluateHandle(icon => icon.getAnimations()[0]);
+  await rows.nth(1).dragTo(rows.first(), { targetPosition: { x: 100, y: 4 } });
+  const date = page.getByRole('button', { name: 'Sort by date added, off' });
+  await date.waitFor();
+  assert.deepEqual(await order(), [second, first, third]);
+  assert.ok(await nodes.evaluate(items => items.every(item => item.isConnected)));
+  assert.ok(await rows.last().locator('.book-icon').evaluate((icon, animation) =>
+    icon.getAnimations().includes(animation), wiggle), 'the stationary icon keeps animating without restarting');
+  await date.click();
+  assert.deepEqual(await order(), [third, second, first]);
+  assert.ok(await nodes.evaluate(items => items.every(item => item.isConnected)));
+  await wiggle.dispose();
   await nodes.dispose();
 });
 
@@ -2456,27 +2948,36 @@ test('double-clicking a book title in the sidebar or toolbar renames inline (Ent
   assert.equal(await iconColor(row), originalColor);
 });
 
-test('clearing the last checkbox releases hover while keyboard focus still reveals actions', async () => {
-  const crawled = await seedHandbook();
-  await seedPage(base + '/book/reader.html');
-  const book = await openBookWithId(crawled);
-  const rows = book.locator('#sidebar .book-row');
-  const first = rows.first();
-  await first.hover();
-  for (const index of [0, 1, 1, 0]) {
-    await rows.nth(index).getByRole('checkbox').click();
-  }
-  await book.mouse.move(0, 0);
-  assert.equal(await book.locator('#sidebar .book-row.picked').count(), 0);
-  const actions = first.locator('.book-actions');
-  assert.equal(await actions.evaluate((el) => getComputedStyle(el).pointerEvents), 'none');
-  assert.equal(await first.locator('.book-title span').evaluate((el) => getComputedStyle(el).transform), 'none');
-  await book.keyboard.press('Tab');
-  assert.ok(await first.locator('button.book-more').evaluate((el) => el.matches(':focus-visible')));
-  assert.equal(await actions.evaluate((el) => getComputedStyle(el).pointerEvents), 'auto');
+test('rearranging shows grips, respects reduced motion and selects without opening books', async () => {
+  const book = await openHandbook();
+  const row = book.locator('#sidebar .book-row').first();
+  const button = book.getByRole('button', { name: 'Rearrange' });
+  const iconMotion = () => row.locator('.book-icon').evaluate(el => getComputedStyle(el).animationName);
+  const grip = () => row.evaluate(el => getComputedStyle(el, '::after').content);
+  const create = book.locator('.library-foot [aria-label^="New Collection"]');
+  assert.ok(await create.isHidden());
+  assert.equal(await button.textContent(), '');
+  assert.ok(await button.locator('svg').isVisible());
+  assert.equal(await grip(), 'none');
+  await button.click();
+  assert.ok(await create.isVisible());
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  assert.notEqual(await grip(), 'none');
+  assert.equal(await iconMotion(), 'wiggle');
+  const url = book.url();
+  await row.click();
+  assert.equal(book.url(), url);
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+  await screenshot(book.locator('#sidebar'), 'rearrange');
+  await book.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await iconMotion(), 'none');
+  await button.click();
+  assert.ok(await create.isHidden());
+  assert.equal(await grip(), 'none');
+  assert.equal(await row.getAttribute('aria-selected'), null);
 });
 
-test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports them together into one .zip', async () => {
+test('batch-selecting books via Cmd/Shift-click, arrows or Select All exports them together into one .zip', async () => {
   const crawled = await seedHandbook();
   await seedPage(base + '/book/reader.html');
   await seedPage(base + '/book/news.html');
@@ -2486,71 +2987,56 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   const several = await rows.count();
   assert.ok(several >= 2, 'the library has books to select');
   const foot = sidebar.locator('.library-foot');
-  const toggle = foot.getByRole('checkbox', { name: 'Select all books' });
-  const exportBooks = foot.getByRole('button', { name: /^Export/ });
+  assert.equal(await foot.getByRole('group', { name: 'Sort books' }).getByRole('button').count(), 2);
+  const selection = foot.locator('.selected-count');
+  const exportBooks = book.getByRole('menuitem', { name: 'Export Selection' });
   const picked = sidebar.locator('.book-row.picked');
   const list = sidebar.locator('.book-list');
   const before = await list.boundingBox();
   await book.emulateMedia({ colorScheme: 'dark' });
-  assert.ok(await exportBooks.isHidden());
-  const trash = foot.getByRole('button', { name: 'Delete selected books' });
-  assert.ok(await trash.isHidden());
+  assert.ok(await selection.isHidden());
   await screenshot(foot, 'footer-empty');
-  assert.ok(!(await toggle.isChecked()));
-  await rows.first().hover();
-  const rowCheck = rows.first().getByRole('checkbox');
-  assert.equal((await toggle.boundingBox()).x, (await rowCheck.boundingBox()).x);
-  await rowCheck.click();
+  await rows.first().click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await picked.count(), 1);
-  assert.ok(await toggle.evaluate((input) => input.indeterminate));
-  assert.ok(await exportBooks.isEnabled());
-  assert.ok(await trash.isEnabled());
-  const trashBounds = await trash.boundingBox();
-  assert.equal(await foot.textContent(), '');
-  assert.equal(await exportBooks.getAttribute('title'), 'Export 1 selected book…');
-  assert.ok((await exportBooks.boundingBox()).x < trashBounds.x && trashBounds.x < (await toggle.boundingBox()).x);
+  assert.equal(await selection.textContent(), '1 selected');
   await screenshot(foot, 'footer-partial');
   assert.deepEqual(await list.boundingBox(), before);
-  assert.equal((await toggle.boundingBox()).x, (await rowCheck.boundingBox()).x);
+  await book.keyboard.press('Shift+ArrowDown');
+  assert.equal(await picked.count(), 2);
+  await book.keyboard.press('Shift+ArrowUp');
+  assert.equal(await picked.count(), 1);
+  await book.keyboard.press('ArrowDown');
+  assert.equal(await rows.nth(1).getAttribute('aria-selected'), 'true');
+  await book.keyboard.press('ArrowUp');
   await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await picked.count(), 2);
-  const rowMore = rows.nth(1).locator('button.book-more');
-  await rows.nth(1).hover();
-  assert.ok(await rowMore.isDisabled());
   await rows.nth(1).click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await exportBooks.click();
   const selectionSheet = book.locator('dialog.export-sheet');
   await selectionSheet.getByRole('heading', { name: 'Export 2 Books' }).waitFor();
   await selectionSheet.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(await picked.count(), 2);
   await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await picked.count(), 1);
-  await toggle.click();
-  assert.equal(await picked.count(), several);
-  assert.ok(await toggle.isChecked());
-  assert.equal(await trash.getAttribute('title'), `Delete ${several} selected books…`);
-  assert.deepEqual(await trash.boundingBox(), trashBounds);
-  await screenshot(foot, 'footer-all');
-  await book.emulateMedia({ colorScheme: null });
-  assert.ok(!(await toggle.evaluate((input) => input.indeterminate)));
-  await toggle.click();
-  assert.equal(await picked.count(), 0);
-  assert.ok(await exportBooks.isHidden());
   await book.keyboard.press('ControlOrMeta+a');
   assert.equal(await picked.count(), several);
+  assert.equal(await selection.textContent(), `${several} selected`);
+  await screenshot(foot, 'footer-all');
+  await book.emulateMedia({ colorScheme: null });
+  await screenshot(book, 'selection');
   await book.keyboard.press('Escape');
   assert.equal(await picked.count(), 0);
-  await toggle.check();
-  assert.equal(await picked.count(), several);
-  await screenshot(book, 'selection');
-  await toggle.uncheck();
-  assert.equal(await picked.count(), 0);
+  await rows.first().click();
+  await rows.nth(1).click({ modifiers: ['ControlOrMeta'] });
+  assert.equal(await picked.count(), 2);
+  await book.keyboard.press('Escape');
   const shown = await rows.evaluateAll((all) => all.findIndex((row) => row.matches('.selected')));
   const other = shown === 0 ? 1 : shown - 1;
   await rows.nth(other).click({ modifiers: ['Shift'] });
   assert.equal(await picked.count(), 2);
   const titles = await sidebar.locator('.book-row.picked').evaluateAll((all) => all.map((row) => row.title));
 
+  await selection.click();
   await exportBooks.click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.getByText('Export 2 Books').waitFor();
@@ -2564,12 +3050,13 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   assert.equal(files.size, titles.length);
   assert.ok([...files.keys()].every((name) => name.endsWith('.epub')), [...files.keys()].join(', '));
   assert.equal(await sidebar.locator('.book-row.picked').count(), 0);
-  assert.ok(await exportBooks.isHidden());
+  assert.ok(await selection.isHidden());
   await told.getByRole('button', { name: 'Dismiss' }).click();
   await told.waitFor({ state: 'detached' });
 
   await rows.nth(shown).hover();
-  await rows.nth(shown).getByRole('checkbox').click();
+  await rows.nth(shown).click({ modifiers: ['ControlOrMeta'] });
+  await selection.click();
   await exportBooks.click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).waitFor();
   const single = await exportedFrom(sheet, /Saved to Downloads: .*\.epub/);
@@ -2578,7 +3065,7 @@ test('batch-selecting books via checkbox, Cmd/Shift-click, or Select All exports
   await book.keyboard.press('Escape');
 });
 
-test('row and footer deletion confirm the target and preserve unselected books', async () => {
+test('row and keyboard deletion confirm the target and preserve unselected books', async () => {
   await seedPage(base + '/book/reader.html');
   const book = await libraryPage();
   await book.reload();
@@ -2601,41 +3088,34 @@ test('row and footer deletion confirm the target and preserve unselected books',
       question = dialog.message();
       return accept ? dialog.accept() : dialog.dismiss();
     });
-    await button.click();
+    if (typeof button === 'string') await book.keyboard.press(button);
+    else await button.click();
     return question;
   };
   const [first, second, third] = added;
   const colors = await Promise.all(added.map(iconColor));
   assert.equal(new Set(colors).size, 1);
-  await second.hover();
-  await second.getByRole('checkbox').click();
-  assert.ok(await first.locator('.book-more').isDisabled());
-  await first.click({ button: 'right' });
-  const remove = book.getByRole('menuitem', { name: 'Delete…' });
-  assert.ok((await confirmDelete(remove, false)).includes(await second.getAttribute('title')));
-  await third.getByRole('checkbox').click();
-  await first.click({ button: 'right' });
+  await second.click({ modifiers: ['ControlOrMeta'] });
+  await third.click({ modifiers: ['ControlOrMeta'] });
+  const remove = book.getByRole('menuitem', { name: 'Delete Selection' });
+  await second.click({ button: 'right' });
   assert.match(await confirmDelete(remove, false), /Delete 2 selected books/);
-  await book.keyboard.press('Escape');
-  await first.hover();
-  await first.locator('.book-more').click();
+  // A context click outside the selection targets only that row.
+  await first.click({ button: 'right' });
   const title = await first.getAttribute('title');
   assert.ok((await confirmDelete(remove, false)).includes(title));
   assert.equal(await rows.count(), original.length + 3);
-  await first.hover();
-  await first.locator('.book-more').click();
+  await first.click({ button: 'right' });
   await confirmDelete(remove, true);
   await first.waitFor({ state: 'detached' });
-  await second.hover();
-  await second.getByRole('checkbox').click();
-  await third.getByRole('checkbox').click();
-  const trash = book.getByRole('button', { name: 'Delete selected books' });
-  assert.match(await confirmDelete(trash, false), /Delete 2 selected books/);
+  await second.click({ modifiers: ['ControlOrMeta'] });
+  await third.click({ modifiers: ['ControlOrMeta'] });
+  assert.match(await confirmDelete('Meta+Backspace', false), /Delete 2 selected books/);
   assert.equal(await book.locator('#sidebar .book-row.picked').count(), 2);
-  await confirmDelete(trash, true);
+  await confirmDelete('Meta+Delete', true);
   await second.waitFor({ state: 'detached' });
   await third.waitFor({ state: 'detached' });
-  assert.ok(await trash.isHidden());
+  assert.ok(await book.locator('.selected-count').isHidden());
   await book.reload();
   await rows.nth(original.length - 1).waitFor();
   assert.deepEqual(await ids(), original);
@@ -2648,13 +3128,15 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
   const methodTitle = await row.getAttribute('title');
   const menu = book.getByRole('menu', { name: 'Book' });
-  const items = ['Go to Source', 'Refetch from Source', 'Export…', 'Move to…', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete…'];
+  const items = ['Export Selection', 'New Collection with Selection', 'Go to Source', 'Download Again', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete Selection'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
   await book.keyboard.press('Escape');
   await menu.waitFor({ state: 'hidden' });
   await row.click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
+  assert.equal(await menu.locator('[role="menuitem"] svg[aria-hidden="true"]').count(), items.length);
+  await screenshot(menu, 'book-actions');
   await screenshot(book, 'book-menu');
   const opened = context.waitForEvent('page');
   await menu.getByRole('menuitem', { name: 'Go to Source' }).click();
@@ -2665,7 +3147,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const shown = await book.locator('.book-toolbar .book-name').textContent();
   const startedAt = new Date().toISOString();
   await row.click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Export…' }).click();
+  await menu.getByRole('menuitem', { name: 'Export Selection' }).click();
   await book.locator('dialog.export-sheet').locator('.sheet-actions button.primary').click();
   const saved = await downloadsSince(book, startedAt, /Saved to Downloads: .*\.epub/);
   assert.equal(saved.items.length, 1);
@@ -2677,7 +3159,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const books = await book.locator('#sidebar .book-row').count();
   book.once('dialog', (dialog) => dialog.accept());
   await row.click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Delete…' }).click();
+  await menu.getByRole('menuitem', { name: 'Delete Selection' }).click();
   await book.waitForFunction((count) => document.querySelectorAll('#sidebar .book-row').length === count, books - 1);
   assert.equal(await row.count(), 0);
 });
@@ -2719,7 +3201,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   const tab = await tabShowing(`${base}/book/news.html?watched`);
   const popup = await popupOver(tab);
   await scanned(popup);
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 9 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 9));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   await popup.close();
@@ -2774,7 +3256,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await checkNow.click();
   await sheet.getByText(/^Last checked .*: 1 new page\.$/).waitFor({ timeout: 30_000 });
   await sheet.getByRole('button', { name: 'Cancel' }).click();
-  const fresh = row.getByRole('button', { name: 'Fetch 1 new page' });
+  const fresh = row.getByRole('button', { name: 'Download 1 new page' });
   await fresh.waitFor();
   await screenshot(book, 'new-pages');
   await revealTitleBar(book);
@@ -2806,8 +3288,8 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await settings.getByRole('tab', { name: 'Content Updates' }).click();
   await fresh.waitFor();
   await page.waitFor();
-  await notices.getByRole('button', { name: /^Refetch / }).click();
-  await notices.getByText('Refetched').waitFor();
+  await notices.getByRole('button', { name: /^Download / }).click();
+  await notices.getByText('Downloaded').waitFor();
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await book.locator('#sidebar .book-row.selected[aria-description="10 pages"]').waitFor({ timeout: 60_000 });
   await fresh.waitFor({ state: 'detached' });
@@ -3355,7 +3837,7 @@ test('persists AI/TDM reservation signals from robots.txt and displays them unde
   const asked = timesAsked('/robots.txt');
   let sheet = await exportOptions(book);
   const embedding = sheet.locator('section.export-group:has(.export-group-title:text-is("Embedding / LLM-Friendly"))');
-  await embedding.getByText(`${new URL(base).hostname} declared a reservation against AI training or data mining (in robots.txt) when these pages were fetched.`).waitFor();
+  await embedding.getByText(`${new URL(base).hostname} declared a reservation against AI training or data mining (in robots.txt) when these pages were downloaded.`).waitFor();
   assert.equal(await sheet.locator('.reservation').count(), 1);
   assert.equal(timesAsked('/robots.txt'), asked);
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -3465,19 +3947,21 @@ test('stops requesting pages from a site after repeated consecutive refusals', a
   const tab = await tabShowing(`${base}/book/toc.html?refused`);
   const popup = await popupOver(tab);
   await scanned(popup);
-  const pages = Number((await popup.getByRole('button', { name: /^Fetch \d+ Pages$/ }).textContent()).match(/\d+/)[0]);
+  const pages = Number((await popup.getByRole('button', { name: /^Apply to \d+ Pages$/ }).textContent()).match(/\d+/)[0]);
   assert.ok(pages > 8, `${pages} pages`);
+  await popup.getByRole('button', { name: 'Settings', exact: true }).click();
   await popup.getByLabel('Concurrent downloads').fill('1');
-  await popup.getByLabel('Concurrent downloads').blur();
+  await popup.getByRole('button', { name: 'Done' }).click();
   refusing(/^\/book\/ch\d/);
   try {
-    const fetch = await started(popup, popup.getByRole('button', { name: `Fetch ${pages} Pages` }));
+    const fetch = await started(popup, applyTo(popup, pages));
     await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
     await fetch.getByText(`${pages - 1} items couldn't be downloaded`).waitFor();
     assert.ok(refusal.at.length >= 5 && refusal.at.length <= 6, `${refusal.at.length} of ${pages} pages asked for`);
   } finally {
+    await popup.getByRole('button', { name: 'Settings', exact: true }).click();
     await popup.getByLabel('Concurrent downloads').fill('6');
-    await popup.getByLabel('Concurrent downloads').blur();
+    await popup.getByRole('button', { name: 'Done' }).click();
     await popup.close();
     await tab.close();
   }
@@ -3591,7 +4075,7 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
     const jsonl = settings.locator('li.plugin', { hasText: 'Sections JSONL' });
     const update = jsonl.getByRole('button', { name: /^Update Sections JSONL/ });
     const height = (await jsonl.boundingBox()).height;
-    await settings.getByRole('tab', { name: 'Reading' }).click();
+    await settings.getByRole('tab', { name: 'Content Updates' }).click();
     await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
     await tab.getByText('1', { exact: true }).waitFor();
     assert.match(await settingsButton.getAttribute('title'), /1 plugin update/);
@@ -3613,7 +4097,7 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
     await link.hover({ timeout: 3000 });
     assert.equal(await link.getAttribute('href'), `https://github.com/ReadKnit/js-plugins/blob/${pluginsRepository.revision}/index.json`);
     await screenshot(book, 'plugin-notes');
-    await settings.getByRole('tab', { name: 'Reading' }).click();
+    await settings.getByRole('tab', { name: 'Content Updates' }).click();
     await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
     assert.ok(await tab.locator('.notice-count').isHidden());
     await tab.click();
@@ -3668,7 +4152,7 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
     const broken = versioned(brokenVersion, [{ version: brokenVersion, changes: ['Broken'] }, { version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
       () => 'module.exports = {};');
     pluginsRepository.changed = (file, text) => broken(file, multiple(file, text));
-    await settings.getByRole('tab', { name: 'Reading' }).click();
+    await settings.getByRole('tab', { name: 'Content Updates' }).click();
     await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
     await tab.getByText('1', { exact: true }).waitFor();
     await tab.click();
@@ -3740,8 +4224,8 @@ test('disabling built-in plugins hides them from Export while keeping the reader
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   await settings.waitFor({ state: 'detached' });
   await book.locator('#sidebar .book-row.selected').hover();
-  await book.locator('#sidebar .book-row.selected button.book-more').click();
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Export Selection' }).click();
   const none = book.locator('.task-lines p.error', { hasText: 'No export plugins are enabled.' });
   await none.getByRole('button', { name: 'Open Plugins' }).click();
   await none.waitFor({ state: 'detached' });
@@ -3785,11 +4269,11 @@ test('chapter preview follows the saved order even with a custom exporter that r
   book = await openBookWithId(crawled);
   const titles = (await chaptersOf(book).allTextContents()).map((title) => title.trim());
   const preview = book.frameLocator('iframe.preview');
-  await preview.locator('h1.title_head', { hasText: titles[0] }).waitFor();
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head', { hasText: titles[0] }).waitFor();
   assert.equal(await preview.locator('h2.mine').count(), 0);
   await openChapters(book);
   await chaptersOf(book).last().click();
-  await preview.locator('h1.title_head', { hasText: titles.at(-1) }).waitFor();
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head', { hasText: titles.at(-1) }).waitFor();
 
   settings = await pluginSettings(book);
   await settings.getByRole('button', { name: 'Remove My EPUB' }).click();
@@ -3876,7 +4360,7 @@ async function mcpSettings(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.locator('dialog.settings-sheet');
   await settings.getByRole('tab').first().waitFor();
-  assert.deepEqual(await settings.getByRole('tab').allTextContents(), ['Content Updates', 'Reading', 'MCP', 'Plugins', 'Debugging']);
+  assert.deepEqual(await settings.getByRole('tab').allTextContents(), ['Content Updates', 'MCP', 'Plugins', 'Debugging']);
   await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
   await settings.locator('.settings-pane').waitFor();
   return {
@@ -3929,7 +4413,7 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   assert.equal(await commands.count(), 0);
   assert.equal(await picker.count(), 0);
   assert.deepEqual(await page.evaluate(() => chrome.storage.local.get(['mcpEnabled', 'mcpProfile'])), {});
-  await settings.getByRole('tab', { name: 'Reading' }).click();
+  await settings.getByRole('tab', { name: 'Content Updates' }).click();
   await settings.getByRole('tab', { name: 'MCP' }).click();
   await settings.getByText('Disabled', { exact: true }).waitFor();
   assert.equal(await commands.count(), 0);
@@ -4105,7 +4589,7 @@ test('reordering chapters via drag/keyboard and inserting links persists custom 
   }, order);
   await screenshot(popup, 'popup-arranged');
 
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 5 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 5));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   watched(book, 'the arranged book');
@@ -4125,7 +4609,7 @@ test('reordering chapters via drag/keyboard and inserting links persists custom 
   assert.deepEqual(kept.fresh, []);
 
   await refetchBook(book);
-  await book.getByText('Refetched from source.').waitFor({ timeout: 60_000 });
+  await book.getByText('Downloaded from source.').waitFor({ timeout: 60_000 });
   const again = await book.evaluate(async () => {
     const id = Number(new URLSearchParams(location.search).get('book'));
     return (await chrome.runtime.sendMessage({ to: 'engine', command: 'outline', id })).value.sections.map((section) => section.source_url);
@@ -4218,19 +4702,113 @@ test('Settings → Advanced confirms each destructive action before resetting se
   await tab.close();
 });
 
+test('toolbar popup sizes to the page picker and keeps Apply visible without scrolling', async () => {
+  const library = await libraryPage();
+  await tabShowing(`${base}/book/toc.html?toolbar`);
+  await library.evaluate(() => chrome.action.openPopup());
+  // A tab loading popup.html has a fixed viewport and cannot catch Chrome autosizing regressions.
+  await library.waitForFunction(() => {
+    const popup = chrome.extension.getViews({ type: 'popup' })[0];
+    const list = popup?.document.querySelector('.popup-outline');
+    const controls = popup?.document.querySelector('.fetch-row')?.getBoundingClientRect();
+    return list?.scrollHeight > list?.clientHeight && popup.innerWidth === 540 && popup.scrollY === 0 &&
+      controls?.bottom <= popup.innerHeight && controls.right <= popup.innerWidth;
+  }, null, { timeout: 10000 });
+  await library.evaluate(() => chrome.extension.getViews({ type: 'popup' })[0].document.querySelector('.destinations button:last-child').click());
+  await library.waitForFunction(() => {
+    const popup = chrome.extension.getViews({ type: 'popup' })[0];
+    const grid = popup.document.querySelector('.format-grid');
+    const controls = popup.document.querySelector('.fetch-row').getBoundingClientRect();
+    return grid?.childElementCount === 10 && grid.clientHeight >= 30 &&
+      controls.bottom <= popup.innerHeight && controls.right <= popup.innerWidth && popup.scrollY === 0;
+  }, null, { timeout: 10000 });
+});
+
+test('popup keeps destination controls visible, exports multiple formats without storing and can do both', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?destinations');
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  const mode = name => popup.getByRole('button', { name, exact: true }).click();
+  await mode('Download As');
+  const formats = popup.locator('.popup-formats');
+  await formats.getByLabel(/^EPUB/).waitFor();
+  await formats.getByText('Select all').click();
+  assert.equal(await formats.locator('input:checked').count(), 10);
+  for (const [width, height] of [[540, 600], [540, 498], [400, 380], [360, 350]]) {
+    await popup.setViewportSize({ width, height });
+    await screenshot(popup, 'export-popup-' + height);
+    assert.ok(await popup.locator('.destinations').evaluate(row => row.scrollWidth <= row.clientWidth));
+    const bounds = await popup.locator('.fetch-row').boundingBox();
+    assert.ok(bounds.y + bounds.height <= height && bounds.x + bounds.width <= width, JSON.stringify(bounds));
+    assert.ok(await formats.locator('.format-grid').evaluate(grid => grid.clientHeight >= 30 &&
+      (innerHeight < 498 || grid.scrollHeight <= grid.clientHeight + 1)));
+    assert.ok(await popup.locator('.popup-outline').evaluate(list => list.clientHeight >= 30));
+  }
+  await popup.setViewportSize({ width: 540, height: 600 });
+  await mode('Embedding Chunks settings');
+  await popup.locator('dialog select.candidates').waitFor();
+  await mode('Done');
+  await formats.getByText('Clear').click();
+  assert.ok(await popup.locator('.fetch-row .primary').isDisabled());
+  await formats.getByLabel(/^EPUB/).check();
+  await formats.getByLabel(/^Sections JSONL/).check();
+  await mode('Add to Library');
+  assert.ok(await formats.isHidden());
+  await mode('Download As');
+  await popup.getByText('2 formats · 1 ZIP').waitFor();
+  const button = await thisPageAlone(popup);
+  const job = await started(popup, button);
+  await job.getByText(/Saved to Downloads|Couldn't export/).waitFor({ timeout: 15000 });
+  assert.match(await job.innerText(), /Saved to Downloads: .*\.zip/);
+  assert.equal(await job.getByRole('button', { name: 'Show in library' }).count(), 0);
+  const books = page => page.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books);
+  assert.equal((await books(popup)).length, 0);
+  const [zip] = await popup.evaluate(() => chrome.downloads.search({ state: 'complete' }));
+  const files = [...unzipped(readFileSync(zip.filename)).keys()];
+  assert.ok(files.some(name => name.endsWith('.epub')) && files.some(name => name.endsWith('.jsonl')), files.join(', '));
+  await mode('Both');
+  await formats.getByLabel(/^Sections JSONL/).uncheck();
+  await started(popup, button);
+  await popup.close();
+  const reopened = await popupOver(tab);
+  const latest = reopened.locator('.fetch-item').first();
+  await latest.getByText(/Saved to Downloads|Couldn't export/).waitFor({ timeout: 15000 });
+  assert.match(await latest.innerText(), /Saved to Downloads: .*\.epub/);
+  await latest.getByText('Saved to library.').waitFor();
+  const [stored] = await books(reopened);
+  assert.ok(stored);
+  // Exporting an existing selection skips the duplicate prompt and preserves the stored copy.
+  await reopened.getByRole('button', { name: 'Download As', exact: true }).click();
+  await reopened.getByText('1 format', { exact: true }).waitFor();
+  const again = await started(reopened, reopened.locator('.fetch-row .primary'));
+  await again.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 15000 });
+  assert.deepEqual((await books(reopened)).map(book => book.id), [stored.id]);
+});
+
 test('starting a fetch scrolls its progress card into view in a short popup window', async () => {
   const tab = await tabShowing(`${base}/book/toc.html?view`);
   const popup = await popupOver(tab);
   await scanned(popup);
   await keepOnly(popup, ['4.2. Counting and Borrowing']);
 
-  await popup.setViewportSize({ width: 420, height: 380 });
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
+  await popup.setViewportSize({ width: 400, height: 380 });
+  const controls = await popup.locator('.fetch-row').boundingBox();
+  assert.ok(controls.y + controls.height <= popup.viewportSize().height);
+  assert.ok(controls.x + controls.width <= popup.viewportSize().width);
+  assert.ok(await popup.locator('.popup-outline').evaluate(list => list.scrollHeight > list.clientHeight));
+  await screenshot(popup, 'short-picker');
+  const fetch = await started(popup, applyTo(popup, 2));
   await popup.waitForFunction((item) => {
     const at = document.querySelector(`.fetch-item[data-fetch="${item}"]`).getBoundingClientRect();
-    return at.top >= 0 && at.bottom <= window.innerHeight;
+    return at.top >= 0 && at.bottom <= window.innerHeight && at.left >= 0 && at.right <= window.innerWidth;
   }, await fetch.getAttribute('data-fetch'));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
+  const card = await fetch.boundingBox();
+  assert.ok(card.y + card.height <= popup.viewportSize().height);
+  const surface = await popup.locator('.popup-surface').boundingBox();
+  assert.equal(surface.x, 0);
+  assert.equal(surface.width, popup.viewportSize().width);
+  await screenshot(popup, 'short-popup');
   await popup.close();
   await tab.close();
 });
@@ -4263,6 +4841,10 @@ test('the library and popup track discovered links while only the first page is 
     assert.equal(await area.locator('progress').evaluate((bar) => bar.position), 3 / 4);
   }
   assert.equal(timesAsked('/excluded'), 0);
+  await fetch.locator('summary').click();
+  await fetch.locator('.processing a[href$="/extra/three"]').waitFor();
+  const processed = await fetch.locator('.processed a').evaluateAll(links => links.map(link => link.pathname));
+  assert.deepEqual(processed, ['/references.html', '/extra/one', '/extra/two']);
   assert.match(await row.getAttribute('aria-description'), /3 of 4 pages/);
   const outline = await popup.locator('.popup-outline').elementHandle();
   const cancel = await task.getByRole('button', { name: 'Cancel' }).elementHandle();
@@ -4278,7 +4860,24 @@ test('the library and popup track discovered links while only the first page is 
   assert.ok(await cancel.evaluate(node => node.isConnected));
   assert.match(await row.getAttribute('aria-description'), /Test progress/);
   assert.equal(await row.locator('progress').evaluate((bar) => bar.position), 3 / 4);
-  await task.getByRole('button', { name: 'Cancel' }).click();
+  const stop = task.getByRole('button', { name: 'Cancel', exact: true });
+  const keep = task.getByRole('button', { name: 'Keep downloading' });
+  const confirm = task.getByRole('button', { name: 'Confirm cancellation' });
+  await stop.dblclick();
+  await waitUntil(() => confirm.isEnabled(), 'cancel confirmation');
+  assert.ok(await keep.evaluate(button => document.activeElement === button));
+  await keep.press('Escape');
+  await stop.click();
+  await keep.click();
+  await stop.click();
+  // A full refresh after a chapter save must preserve the pending confirmation.
+  await context.serviceWorkers()[0].evaluate(() => chrome.runtime.sendMessage({ type: 'changed' }).catch(() => {}));
+  await task.getByText(/Downloading: 3 of 4 pages/).waitFor({ timeout: 3000 });
+  assert.ok(await keep.evaluate(button => document.activeElement === button));
+  if (process.env.READKNIT_SCREENSHOTS) {
+    await task.screenshot({ animations: 'disabled', path: join(process.env.READKNIT_SCREENSHOTS, 'library-cancel.png') });
+  }
+  await confirm.click();
   await book.locator('#sidebar .book-row[aria-description="1 page"]', { hasText: 'Plain Links' }).waitFor();
   assert.equal(await row.locator('progress').count(), 0);
   await popup.close();
@@ -4403,6 +5002,56 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
   await tab.close();
 });
 
+async function createCollection(row, name) {
+  const page = row.page();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'New Collection with Selection' }).click();
+  const field = page.getByRole('textbox', { name: 'Collection name' });
+  await field.waitFor();
+  const box = await field.boundingBox();
+  assert.ok((await page.locator('.collection:has(.rename-field) + .book-row').boundingBox()).y > box.y + box.height);
+  await screenshot(page.locator('#sidebar'), 'collection-name');
+  assert.ok(await field.evaluate(el => document.activeElement === el &&
+    el.value === 'Untitled' && el.selectionStart === 0 && el.selectionEnd === el.value.length));
+  await page.keyboard.type(name);
+  await field.press('Enter');
+  await page.locator(`.collection[title="${name.trim()}"]`).waitFor();
+}
+
+async function moveTo(row, name) {
+  const page = row.page();
+  await row.click({ button: 'right' });
+  const move = page.getByRole('menuitem', { name: 'Move To', exact: true });
+  assert.equal(await move.getAttribute('aria-expanded'), 'false');
+  await move.click();
+  assert.equal(await move.getAttribute('aria-expanded'), 'true');
+  const choice = page.locator('.menu-choices').getByRole('menuitem', { name, exact: true });
+  await screenshot(page, 'library-move');
+  await screenshot(page.locator('.context-menu[role="menu"]:visible'), 'move-choices');
+  await choice.press('ArrowLeft');
+  assert.equal(await move.getAttribute('aria-expanded'), 'false');
+  await move.press('ArrowRight');
+  assert.ok(await page.locator('.menu-choices button:focus').count());
+  await choice.click();
+}
+
+test('the footer creates empty collections with unique editable names', async () => {
+  const page = await openHandbook();
+  await page.getByRole('button', { name: 'Rearrange' }).click();
+  const create = page.getByRole('button', { name: 'New Collection', exact: true });
+  const field = page.getByRole('textbox', { name: 'Collection name' });
+  await create.click();
+  assert.equal(await field.inputValue(), 'Untitled');
+  await field.press('Escape');
+  await page.locator('.collection[title="Untitled"] .collection-count', { hasText: '0' }).waitFor();
+  await create.click();
+  assert.equal(await field.inputValue(), 'Untitled 2');
+  await field.press('Enter');
+  await page.reload();
+  await page.locator('.collection[title="Untitled 2"]').waitFor();
+  assert.equal(await page.locator('.collection').count(), 2);
+});
+
 test('custom book order and collections survive changes to sort and reloads', async () => {
   for (const path of ['/book/reader.html', '/book/news.html']) {
     const book = await bookOfPage(base + path);
@@ -4415,6 +5064,10 @@ test('custom book order and collections survive changes to sort and reloads', as
   const first = await rows.first().getAttribute('data-book');
   const second = await rows.nth(1).getAttribute('data-book');
   const row = (key) => page.locator('[data-book="' + key + '"]');
+  const originalRow = await row(second).elementHandle();
+  await row(second).dragTo(page.locator('.brand'));
+  assert.ok(await originalRow.evaluate(el => el.isConnected && !el.classList.contains('dragging')));
+  assert.equal(await page.locator('[data-drop]').count(), 0);
   await row(second).dragTo(row(first), { targetPosition: { x: 100, y: 4 } });
   const date = page.getByRole('button', { name: /Sort by date added/ });
   await page.getByRole('button', { name: 'Sort by date added, off' }).waitFor();
@@ -4428,27 +5081,18 @@ test('custom book order and collections survive changes to sort and reloads', as
   await rows.first().waitFor();
   assert.equal(await rows.first().getAttribute('data-book'), second);
 
-  const move = async (id) => {
-    await row(id).hover();
-    await row(id).locator('.book-more').click();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Export…', 'Move to…', 'Delete…']);
-    await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  };
   const heading = page.locator('.collection', { hasText: 'Reading' });
   const topLevel = page.locator('.top-level-drop');
   const toggle = heading.getByRole('button', { name: 'Reading', exact: true });
-  const submit = page.getByRole('button', { name: 'Move', exact: true });
-  await move(first);
-  await page.getByLabel('Collection name').fill('  Reading  ');
-  await submit.click();
-  await heading.waitFor();
-  await move(second);
-  await page.getByRole('combobox', { name: 'Collection' }).selectOption('Reading');
-  await submit.click();
+  await createCollection(row(first), '  Reading  ');
+  await moveTo(row(second), 'Reading');
   await page.locator('.collection + .book-row + .book-row[data-book="' + second + '"]').waitFor();
   assert.equal(await page.locator('.collection').count(), 1);
-  await toggle.click();
-  await heading.locator('[aria-expanded=false]').waitFor();
+  // A pointer click updates the disclosure synchronously, without a double-click timer.
+  assert.equal(await toggle.evaluate(el => {
+    el.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+    return el.ariaExpanded;
+  }), 'false');
   await row(first).waitFor({ state: 'detached' });
   await page.reload();
   await heading.locator('[aria-expanded=false]').waitFor();
@@ -4487,15 +5131,15 @@ test('custom book order and collections survive changes to sort and reloads', as
   assert.deepEqual(await rows.evaluateAll((all) => all.slice(0, 2).map((el) => el.dataset.book)), [first, second]);
   assert.equal(await topLevel.isVisible(), false);
 
-  await move(second);
-  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'New collection…' });
-  await page.getByLabel('Collection name').fill('Reference');
-  await submit.click();
+  await createCollection(row(second), 'Reference');
   const reference = page.locator('.collection', { hasText: 'Reference' });
   await reference.waitFor();
   const names = page.locator('.collection-name');
+  const grouped = await page.evaluateHandle(() => [...document.querySelectorAll('#sidebar .collection, #sidebar .book-row')]);
   await reference.dragTo(heading, { targetPosition: { x: 50, y: 4 } });
   await page.locator('.collection:first-child[title="Reference"]').waitFor();
+  assert.ok(await grouped.evaluate(items => items.every(item => item.isConnected)));
+  await grouped.dispose();
   await reference.locator('.collection-name').dblclick();
   const field = page.getByRole('textbox', { name: 'Collection name' });
   await field.fill('Canceled');
@@ -4523,7 +5167,7 @@ test('custom book order and collections survive changes to sort and reloads', as
 
   const action = async (header, label) => {
     await header.hover();
-    await header.locator('.collection-more').click();
+    await header.click({ button: 'right' });
     await page.getByRole('menuitem', { name: label }).click();
   };
   await action(study, 'Remove Collection');
@@ -4543,9 +5187,7 @@ test('custom book order and collections survive changes to sort and reloads', as
   await row(second).waitFor();
   assert.equal(await page.locator('.in-collection').count(), 0);
 
-  await move(second);
-  await page.getByLabel('Collection name').fill('Temporary');
-  await submit.click();
+  await createCollection(row(second), 'Temporary');
   const temporary = page.locator('.collection[title="Temporary"]');
   for (const accept of [false, true]) {
     let prompt;
@@ -4580,20 +5222,15 @@ test('move selected books together and refetch the selection from the sidebar me
   }
   const [first, middle, last] = await rows.evaluateAll((all, keys) =>
     all.map((el) => el.dataset.book).filter((id) => keys.includes(id)), ids);
-  const move = page.getByRole('button', { name: 'Move selected books to…' });
-  const submit = page.getByRole('button', { name: 'Move', exact: true });
   const collection = page.locator('.collection[title="Together"]');
   const members = page.locator('.book-row.in-collection');
   const order = () => members.evaluateAll((all) => all.map((el) => el.dataset.book));
-  assert.ok(await move.isHidden());
-  for (const id of [last, first]) {
-    await row(id).hover();
-    await row(id).getByRole('checkbox').click();
-  }
-  assert.equal(await move.getAttribute('title'), 'Move 2 selected books to…');
-  await move.click();
-  await page.getByLabel('Collection name').fill('Together');
-  await submit.click();
+  for (const id of [last, first]) await row(id).click({ modifiers: ['ControlOrMeta'] });
+  await page.getByRole('button', { name: 'Rearrange' }).click();
+  await page.getByRole('button', { name: 'New Collection with Selection' }).click();
+  const field = page.getByLabel('Collection name');
+  await field.fill('Together');
+  await field.press('Enter');
   await collection.waitFor();
   assert.deepEqual(await order(), [first, last]);
   assert.equal(await page.locator('.book-row.picked').count(), 2);
@@ -4611,62 +5248,59 @@ test('move selected books together and refetch the selection from the sidebar me
     };
   });
   // An unselected book moves alone even with an active selection.
+  const topLevel = await row(middle).boundingBox();
   await row(middle).dragTo(collection);
   assert.deepEqual(await page.evaluate(() => window.dragPreviews), []);
   await collection.locator('.collection-count', { hasText: '3' }).waitFor();
   assert.deepEqual(await order(), [first, last, middle]);
+  // Hover and selection follow the collection indent while the handles stay aligned.
+  await row(middle).hover();
+  const hovered = await row(middle).boundingBox();
+  const picked = await row(first).boundingBox();
+  assert.ok(hovered.x > topLevel.x);
+  assert.equal(hovered.x + hovered.width, topLevel.x + topLevel.width);
+  assert.equal(picked.x, hovered.x);
+  assert.equal(picked.width, hovered.width);
   await row(last).dragTo(row(middle), { targetPosition: { x: 40, y: 24 } });
   await page.locator(`.collection + .book-row[data-book="${middle}"]`).waitFor();
   assert.deepEqual(await page.evaluate(() => window.dragPreviews), [{ ids: [first, last], grabbed: last }]);
   await page.locator('.book-drag-preview').waitFor({ state: 'detached' });
   assert.deepEqual(await order(), [middle, first, last]);
-  await move.click();
-  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'Top level' });
-  await submit.click();
+  await moveTo(row(first), 'Top level');
   await collection.locator('.collection-count', { hasText: '1' }).waitFor();
   await row(last).dragTo(collection);
   await collection.locator('.collection-count', { hasText: '3' }).waitFor();
   assert.deepEqual(await order(), [middle, first, last]);
-  assert.ok(await collection.locator('.collection-more').isDisabled());
+  await page.getByRole('button', { name: 'Rearrange' }).click();
+  await createCollection(row(last), 'Zines');
   await page.keyboard.press('Escape');
-  await row(last).hover();
-  await row(last).locator('.book-more').click();
-  await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  const destination = page.getByRole('combobox', { name: 'Collection' });
-  await destination.selectOption({ label: 'New collection…' });
-  await page.getByLabel('Collection name').fill('Zines');
-  await submit.click();
   const zines = page.locator('.collection[title="Zines"]');
   await zines.waitFor();
   await collection.locator('.collection-count', { hasText: '2' }).waitFor();
-  for (const id of [first, last]) {
-    await row(id).hover();
-    await row(id).getByRole('checkbox').click();
-  }
-  await row(middle).click({ button: 'right' });
+  for (const id of [first, last]) await row(id).click({ modifiers: ['ControlOrMeta'] });
+  await page.getByRole('button', { name: 'Rearrange' }).click();
+  await screenshot(page.locator('#sidebar'), 'bulk-rearrange');
+  await row(first).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: '2 selected books' });
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export…', 'Move to…', 'Refetch from Source', 'Delete…']);
-  await menu.getByRole('menuitem', { name: 'Refetch from Source' }).click();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export Selection', 'New Collection with Selection', 'Move To', 'Download Again', 'Delete Selection']);
+  await menu.getByRole('menuitem', { name: 'Download Again' }).click();
   const refetches = await waitUntil(async () => {
     const tasks = await page.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.refetches);
     return [first, last].every(id => tasks[id]?.first === undefined && tasks[id]?.fetch.state === 'done') && tasks;
   }, 'both selected books to finish refetching', 15_000);
   assert.ok(!refetches[middle] || refetches[middle].first);
-  await row(middle).click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Move to…' }).click();
-  await destination.selectOption('Together');
-  await submit.click();
+  await moveTo(row(first), 'Together');
   await zines.locator('.collection-count', { hasText: '0' }).waitFor();
   await page.reload();
   await zines.locator('.collection-count', { hasText: '0' }).waitFor();
   await collection.waitFor();
   assert.deepEqual(await order(), [middle, first, last]);
   await collection.hover();
-  await collection.locator('.collection-more').click();
+  await collection.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Ungroup Books' }).click();
   await collection.waitFor({ state: 'detached' });
   await zines.hover();
-  await zines.locator('.collection-more').click();
+  await zines.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Remove Collection' }).click();
   await zines.waitFor({ state: 'detached' });
 });
@@ -4674,18 +5308,13 @@ test('move selected books together and refetch the selection from the sidebar me
 test('deleting the last book leaves an empty collection until explicitly removed', async () => {
   const page = await bookOfPage(base + '/book/reader.html?empty-collection');
   const row = page.locator('.book-row.selected');
-  await row.hover();
-  await row.locator('.book-more').click();
-  await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  await page.getByRole('combobox', { name: 'Collection' }).selectOption({ label: 'New collection…' });
-  await page.getByLabel('Collection name').fill('Keep');
-  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  await createCollection(row, 'Keep');
   const heading = page.locator('.collection[title="Keep"]');
   await heading.waitFor();
   await row.hover();
-  await row.locator('.book-more').click();
+  await row.click({ button: 'right' });
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  await page.getByRole('menuitem', { name: 'Delete Selection' }).click();
   await heading.locator('.collection-count', { hasText: '0' }).waitFor();
   await page.reload();
   await heading.click({ button: 'right' });
@@ -4697,7 +5326,7 @@ test('deleting the last book leaves an empty collection until explicitly removed
   await field.press('Enter');
   const renamed = page.locator('.collection[title="Later"]');
   await renamed.hover();
-  await renamed.locator('.collection-more').click();
+  await renamed.click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Rename', 'Remove Collection']);
   await page.getByRole('menuitem', { name: 'Remove Collection' }).click();
   await renamed.waitFor({ state: 'detached' });
@@ -4745,7 +5374,7 @@ test('capture and reading controls work without first-run tips or toolbar labels
   await popup.locator('.outline-bar', { hasText: '26 of 27' }).waitFor();
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
   await putFirst(popup, '4.1. What Is a Tally?');
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 3));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   await book.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor();
@@ -4786,6 +5415,22 @@ async function tourBrowser(t) {
   return browser;
 }
 
+const readerSteps = ['[aria-label="Settings"]', '[aria-label="Reading Tools"]', '[aria-label="Speak"]',
+  '[aria-label="Reading mode"]', '.chapter-pager', '.chapters-button', '.quick-key', '.book-row', '.rearrange', '.sort-buttons'];
+
+async function checkTourPlacement(page) {
+  const blocked = await page.locator('.tour, .tour button, .tour-target').evaluateAll(elements => elements.flatMap(el => {
+    const box = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight ||
+        !el.contains(hit) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+      return [{ control: el.className, hit: hit?.className, box: box.toJSON() }];
+    }
+    return [];
+  }));
+  assert.deepEqual(blocked, []);
+}
+
 test('guided tour follows the popup, reader and collections without changing book choices', { timeout: 45000 }, async (t) => {
   const browser = await tourBrowser(t);
   const welcome = await installed(browser);
@@ -4801,25 +5446,46 @@ test('guided tour follows the popup, reader and collections without changing boo
   await screenshot(popup, 'popup-1');
   await keepOnly(popup, ['4.1. What Is a Tally?']);
   await screenshot(popup, 'popup-2');
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 2 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 2));
   await fetch.getByText('Saved to library.').waitFor();
-  await fetch.locator('.open-book').waitFor({ timeout: 4000 });
+  await showInLibrary(fetch).waitFor({ timeout: 4000 });
   await screenshot(popup, 'popup-3');
   await browser.addInitScript(fakeVoices);
   const page = await openFetchedBook(fetch);
   watched(page, 'guided reader');
   page.setDefaultTimeout(4000);
   const next = page.locator('.tour-next');
-  await page.locator('.tour-target[aria-label="Settings"]').waitFor();
-  await next.click();
+  await page.locator('.tour-target[aria-label="Settings"]').click();
+  await page.locator('dialog.settings-sheet').waitFor();
+  await page.locator('.tour').waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
   await page.locator('.tour-target[aria-label="Reading Tools"]').click();
+  await page.locator('.reading-tools:popover-open').waitFor();
+  await page.locator('.tour').waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
   await page.locator('.tour-target[aria-label="Speak"]').waitFor();
   await next.click();
+  await page.locator('.tour-target [aria-label="Continuous"]').click();
+  await page.locator('[aria-label="Continuous"][aria-pressed=true]').waitFor();
+  const jump = page.locator('.chapter-pager.tour-target [aria-label="Next chapter"]');
+  await jump.hover();
+  await jump.locator('.pager-hint').waitFor();
+  const tip = await page.locator('.tour').boundingBox();
+  assert.ok(tip.y + tip.height <= (await jump.locator('.pager-hint').boundingBox()).y);
+  await jump.click();
+  await page.locator('.pager-position strong', { hasText: '2' }).waitFor();
   await page.locator('.chapters-button.tour-target').click();
-  await page.locator('.book-actions.tour-target').waitFor();
+  await page.locator('.contents.expanded .chapter.selected').waitFor();
+  await page.locator('.tour').waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.locator('.quick-key.tour-target').click();
+  await page.locator('dialog.quick-access').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.quick-access').waitFor({ state: 'detached' });
+  await page.locator('.book-row.tour-target:focus').waitFor();
   assert.equal(await page.locator('.book-row').count(), 1);
   await next.click();
-  await page.locator('.selection-actions.tour-target').waitFor();
+  await page.locator('.rearrange.tour-target').waitFor();
   await next.click();
   await page.locator('.sort-buttons.tour-target').waitFor();
   await next.click();
@@ -4832,15 +5498,12 @@ test('guided tour follows the popup, reader and collections without changing boo
   await scanned(picker);
   await keepOnly(picker, ['4.1. What Is a Tally?']);
   await rowOf(picker, 'This page').locator('input').uncheck();
-  const another = await started(picker, picker.getByRole('button', { name: 'Fetch 1 Page', exact: true }));
+  await applyTo(picker, 1).click();
+  const another = await started(picker, picker.getByRole('dialog').getByRole('button', { name: 'Create new' }));
   await another.getByText('Saved to library.').waitFor();
   await page.locator('.book-row').nth(2).waitFor();
   const row = page.locator('.book-row').first();
-  await row.hover();
-  await row.locator('.book-more').click();
-  await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  await page.getByLabel('Collection name').fill('Field guides');
-  await page.locator('dialog .primary').click();
+  await createCollection(row, 'Field guides');
   await page.locator('.tour-film').waitFor();
   const heading = page.locator('.collection');
   await page.locator('.tour-cue', { hasText: 'Drag to collection' }).waitFor();
@@ -4873,12 +5536,15 @@ test('guided tour follows the popup, reader and collections without changing boo
   await page.reload();
   await page.locator('.tour-target[aria-label="Settings"]').waitFor();
   await page.setViewportSize({ width: 400, height: 700 });
-  for (let i = 1; i <= 7; i++) {
-    assert.equal(await page.locator('.tour .meta').textContent(), i + '/7');
+  for (const [i, control] of readerSteps.entries()) {
+    await page.locator(control + '.tour-target').waitFor();
+    await checkTourPlacement(page);
+    assert.equal(await page.locator('.tour .meta').textContent(), (i + 1) + '/' + readerSteps.length);
     await next.click();
   }
   await page.locator('.tour-toast button').click();
   assert.equal(await page.locator('.tour-layer, .tour-toast, .tour-example, dialog[open]').count(), 0);
+  await page.locator('#sidebar').waitFor({ state: 'hidden' });
   assert.deepEqual(await page.locator('.collection-count').allTextContents(), ['2']);
   assert.equal(await page.evaluate(() => localStorage.getItem('readingTools')), reading);
 });
@@ -4906,34 +5572,39 @@ test('reader tour arrows expose the real controls beside the tip without startin
   await page.frameLocator('iframe.preview').getByText('Reading the tide', { exact: true }).first().waitFor();
   const next = page.locator('.tour-next');
   const previous = page.locator('.tour-prev');
-  const controls = ['[aria-label="Settings"]', '[aria-label="Reading Tools"]', '[aria-label="Speak"]',
-    '.chapters-button', '.book-actions', '.selection-actions', '.sort-buttons'];
   async function check(index) {
-    const target = page.locator(controls[index] + '.tour-target');
+    const target = page.locator(readerSteps[index] + '.tour-target');
     await target.waitFor();
-    assert.equal(await page.locator('.tour .meta').textContent(), (index + 1) + '/7');
+    await checkTourPlacement(page);
+    assert.equal(await page.locator('.tour .meta').textContent(), (index + 1) + '/' + readerSteps.length);
     const [rect, tip] = await target.evaluate(el => [
       el.getBoundingClientRect().toJSON(), document.querySelector('.tour').getBoundingClientRect().toJSON(),
     ]);
     assert.equal((await next.boundingBox()).height, 24);
+    assert.equal(await next.getAttribute('aria-label'), index === readerSteps.length - 1 ? 'Finish tour' : 'Next');
     assert.equal(await previous.count(), index ? 1 : 0);
     assert.ok(tip.x + tip.width <= rect.x || tip.x >= rect.x + rect.width ||
       tip.y + tip.height <= rect.y || tip.y >= rect.y + rect.height, JSON.stringify({ index, rect, tip }));
-    if (index < 3) {
+    if (index < 4) {
       assert.ok(tip.y > rect.y + rect.height && tip.y < rect.y + rect.height + 30);
       assert.ok(tip.x < rect.x + rect.width / 2 && tip.x + tip.width > rect.x + rect.width / 2);
     }
   }
-  for (let i = 0; i < controls.length; i++) {
+  for (let i = 0; i < readerSteps.length; i++) {
     await page.mouse.move(0, 0);
     await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))));
     await check(i);
+    if (readerSteps[i] === '.chapter-pager') {
+      await page.locator('.chapter-pager.visible').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('.pager-controls').evaluate(el => getComputedStyle(el).opacity), '1');
+    }
     await tourScreenshot(page, 'reader-' + (i + 1));
-    if (i < controls.length - 1) await next.click();
+    if (i < readerSteps.length - 1) await next.click();
   }
-  await check(6);
-  await previous.click();
-  await check(5);
+  for (let i = readerSteps.length - 2; i >= 0; i--) {
+    await previous.click();
+    await check(i);
+  }
   await page.locator('.tour-skip').click();
   await page.locator('.tour-layer').waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => localStorage.getItem('readknit.tour')), 'off');
@@ -4941,6 +5612,47 @@ test('reader tour arrows expose the real controls beside the tip without startin
   assert.equal(await page.locator('.chapter').count(), 3);
   assert.equal(await page.locator('.rail-toggle').count(), 0);
   await page.getByRole('button', { name: 'Speak', exact: true }).waitFor();
+});
+
+test('single-chapter tour skips the pager and follows keyboard selection through Rearrange', async () => {
+  const first = await seedPage(base + '/book/news.html');
+  await seedPage(base + '/book/reader.html');
+  const page = await libraryPage();
+  await page.evaluate(() => localStorage.setItem('readknit.tour', 'on'));
+  await openBookWithId(first);
+  page.setDefaultTimeout(5000);
+  const next = page.locator('.tour-next');
+  const steps = readerSteps.filter(control => control !== '.chapter-pager');
+  for (const control of steps.slice(0, steps.indexOf('.quick-key'))) {
+    await page.locator(control + '.tour-target').waitFor();
+    await next.click();
+  }
+  await page.locator('.quick-key.tour-target').waitFor();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('dialog.quick-access').waitFor();
+  await page.keyboard.press('Escape');
+  const row = page.locator('.book-row.tour-target:focus');
+  await row.waitFor();
+  assert.equal(await row.getAttribute('data-book'), String(first));
+  const direction = await row.evaluate(el => el.previousElementSibling ? 'ArrowUp' : 'ArrowDown');
+  await page.keyboard.press('Shift+' + direction);
+  assert.notEqual(await row.getAttribute('data-book'), String(first));
+  assert.equal(await page.locator('.book-row.picked').count(), 2);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.book-row.picked').count(), 0);
+  await page.keyboard.press('ControlOrMeta+a');
+  assert.equal(await page.locator('.book-row.picked').count(), 2);
+  await page.keyboard.press('ArrowRight');
+  await page.locator('.tour-next:focus').waitFor();
+  await page.locator('.rearrange.tour-target').click();
+  await page.locator('.selected-count.tour-target').waitFor();
+  assert.equal(await page.locator('.tour .meta').textContent(), steps.length + '/' + steps.length);
+  await page.keyboard.press('Escape');
+  await page.locator('.sort-buttons.tour-target').waitFor();
+  assert.equal(await page.locator('.book-row.picked').count(), 0);
+  await page.getByRole('button', { name: 'New Collection', exact: true }).waitFor();
+  await next.click();
+  await page.locator('.tour-toast').waitFor();
 });
 
 test('narrow 400x700 library, export, and settings fit the viewport and settings tabs navigate by keyboard', async (t) => {
@@ -4954,8 +5666,8 @@ test('narrow 400x700 library, export, and settings fit the viewport and settings
   await screenshot(book, 'narrow-400-sidebar');
 
   await book.locator('#sidebar .book-row.selected').hover();
-  await book.locator('#sidebar .book-row.selected button.book-more').click();
-  await book.getByRole('menuitem', { name: 'Export…' }).click();
+  await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
+  await book.getByRole('menuitem', { name: 'Export Selection' }).click();
   const exportSheet = book.locator('dialog.export-sheet');
   await exportSheet.waitFor();
   const exportRects = await exportSheet.evaluate((sheet) => ({
@@ -4987,7 +5699,7 @@ test('narrow 400x700 library, export, and settings fit the viewport and settings
   await tabs.first().focus();
   await book.keyboard.press('ArrowRight');
   assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true');
-  assert.equal(await paneHeading(), 'Reading');
+  assert.equal(await settings.getByRole('tabpanel').getAttribute('aria-label'), 'MCP');
   await book.keyboard.press('ArrowLeft');
   assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
   assert.equal(await paneHeading(), 'Content Updates');
@@ -5024,8 +5736,8 @@ test('reading a downloaded chapter stays steady while remaining chapters finish 
   await keepOnly(popup, ['4.3. The Window Type', '8.2. Storing Labels as UTF-8 Text']);
   slower.set('/book/ch04-03-windows.html', 900);
   slower.set('/book/ch08-02-labels.html', 1800);
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
-  await fetch.getByRole('button', { name: 'Open Book' }).waitFor({ timeout: 20_000 });
+  const fetch = await started(popup, applyTo(popup, 3));
+  await showInLibrary(fetch).waitFor({ timeout: 20_000 });
   const book = await openFetchedBook(fetch);
   watched(book, 'live download reader');
   const preview = book.locator('iframe.preview[data-chapter="1"][data-ready="true"]');
@@ -5064,7 +5776,7 @@ test('compact ToC rail lines share one left edge and grow longer for nested chap
   const popup = await popupOver(tab);
   await scanned(popup);
   await keepOnly(popup, ['4. Understanding Tallies']);
-  const fetch = await started(popup, popup.getByRole('button', { name: /^Fetch \d+ Pages$/ }));
+  const fetch = await started(popup, popup.getByRole('button', { name: /^Apply to \d+ Pages$/ }));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   watched(book, 'nested rail');
@@ -5116,7 +5828,7 @@ test('Shadow DOM code examples and slotted links are captured in popup and rende
   await scanned(popup);
   await popup.locator('label.entry', { hasText: 'Shadow Chapter One' }).waitFor();
   await keepOnly(popup, []);
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 1 Page', exact: true }));
+  const fetch = await started(popup, applyTo(popup, 1));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   watched(book, 'shadow dom book');
@@ -5138,7 +5850,7 @@ test('compact ToC rail keeps a single bright indicator across navigation and nev
   const popup = await popupOver(tab);
   await scanned(popup);
   await keepOnly(popup, ['4.1. What Is a Tally?', '4.2. Counting and Borrowing']);
-  const fetch = await started(popup, popup.getByRole('button', { name: 'Fetch 3 Pages' }));
+  const fetch = await started(popup, applyTo(popup, 3));
   await fetch.getByText('Saved to library.').waitFor({ timeout: 60_000 });
   const book = await openFetchedBook(fetch);
   watched(book, 'rail transitions');
@@ -5168,11 +5880,11 @@ test('compact ToC rail keeps a single bright indicator across navigation and nev
   // Switch to 4.2, then press Back -> restores single bright indicator on Moving a Tally.
   const borrowing = book.locator('.chapter-rows > button.chapter', { hasText: '4.2. Counting and Borrowing' });
   await borrowing.click();
-  await book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: 'Counting and Borrowing' }).waitFor();
+  await book.frameLocator('iframe.preview').locator('.rk-chapter[aria-current] > h1.title_head', { hasText: 'Counting and Borrowing' }).waitFor();
   await book.mouse.move(700, 400);
   assert.deepEqual(await brightBars(), [{ kind: 'chapter', text: '4.2. Counting and Borrowing' }]);
   await book.getByRole('button', { name: 'Back' }).click();
-  await book.frameLocator('iframe.preview').locator('h1.title_head', { hasText: 'What Is a Tally?' }).waitFor();
+  await book.frameLocator('iframe.preview').locator('.rk-chapter[aria-current] > h1.title_head', { hasText: 'What Is a Tally?' }).waitFor();
   await book.locator('.chapter-rows > button.rail-heading[aria-current="location"]', { hasText: 'Moving a Tally' }).waitFor();
   assert.deepEqual(await brightBars(), [{ kind: 'heading', text: 'Moving a Tally' }]);
 
@@ -5284,4 +5996,148 @@ if (process.env.READKNIT_TEST_RELEASE_CLI) test('installed CLI offers the tools 
   await share.uncheck();
   await settings.getByText('Disabled', { exact: true }).waitFor();
   await assert.rejects(client.call('list_documents'));
+});
+
+test('duplicate URLs let the reader cancel, merge, replace or save another copy', async () => {
+  const url = base + '/book/toc.html?duplicate';
+  const original = await seedPage(url, { links: [base + CRAWLED_PAGES[0]] });
+  const popup = await popupOver(await tabShowing(url));
+  await scanned(popup);
+  await keepOnly(popup, ['4.2. Counting and Borrowing']);
+  const fetch = popup.locator('.fetch-row .primary');
+  const dialog = popup.getByRole('dialog');
+  const action = (name) => dialog.getByRole('button', { name, exact: true });
+  const ask = (command) => popup.evaluate(async ({ command, id }) =>
+    (await chrome.runtime.sendMessage({ to: 'engine', command, id })).value, { command, id: original });
+  await fetch.click();
+  await action('Cancel').click();
+  assert.equal((await ask('outline')).sections.length, 2);
+  for (const [choice, pages] of [['Merge', 3], ['Replace', 2], ['Create new', 2]]) {
+    await fetch.click();
+    const job = await started(popup, action(choice));
+    await job.getByText('Saved to library.').waitFor();
+    assert.equal((await ask('outline')).sections.length, pages);
+    assert.equal((await ask('state')).books.length, choice === 'Create new' ? 2 : 1);
+  }
+});
+
+test('Show in library opens the saved book while a replacement is downloading', async () => {
+  const url = base + '/book/toc.html?replace';
+  const original = await seedPage(url);
+  const popup = await popupOver(await tabShowing(url));
+  await scanned(popup);
+  await keepOnly(popup, ['4.2. Counting and Borrowing']);
+  slower.set('/book/ch04-02-counting-and-borrowing.html', 5000);
+  await applyTo(popup, 2).click();
+  const job = await started(popup, popup.getByRole('button', { name: 'Replace', exact: true }));
+  await job.getByText('1 of 2 pages').waitFor({ timeout: 10000 });
+  assert.ok(await showInLibrary(job).isVisible());
+  const book = await openFetchedBook(job);
+  await book.locator(`.book-row.selected[data-book="${original}"] progress`).waitFor({ timeout: 4000 });
+  await chaptersOf(book).first().waitFor({ state: 'attached' });
+  assert.equal(await chaptersOf(book).count(), 1);
+  await chaptersOf(book).nth(1).waitFor({ state: 'attached', timeout: 15000 });
+});
+
+
+test('popup keeps active downloads first and each group newest first as jobs end', async () => {
+  const path = '/book/ch04-03-windows.html';
+  const popup = await popupOver(await tabShowing(base + path));
+  const button = await thisPageAlone(popup);
+  slower.set(path, 30_000);
+  const first = await started(popup, button);
+  await first.locator('summary').click();
+  const second = await started(popup, button);
+  const older = await first.getAttribute('data-fetch');
+  const newer = await second.getAttribute('data-fetch');
+  const order = () => popup.locator('.fetch-item').evaluateAll(items => items.map(item => item.dataset.fetch));
+  assert.deepEqual(await order(), [newer, older]);
+  for (const job of [second, first]) {
+    await job.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await job.getByRole('button', { name: 'Confirm cancellation' }).click();
+    await job.getByRole('button', { name: 'Dismiss' }).waitFor();
+    assert.deepEqual(await order(), job === second ? [older, newer] : [newer, older]);
+    assert.equal(await job.locator('details').count(), 0);
+    if (job === second) assert.equal(await first.locator('details').evaluate(el => el.open), true);
+  }
+});
+
+test('Progress details falls back to the outline when a running engine predates link tracking', async () => {
+  const url = base + '/book/toc.html';
+  const popup = await popupOver(await tabShowing(url));
+  await scanned(popup);
+  await keepOnly(popup, ['4.2. Counting and Borrowing']);
+  slower.set('/book/ch04-02-counting-and-borrowing.html', 15_000);
+  const job = await started(popup, applyTo(popup, 2));
+  await showInLibrary(job).waitFor();
+  await popup.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.linkRequests = 0;
+    chrome.runtime.sendMessage = async message => {
+      if (message.command === 'fetchLinks') {
+        window.linkRequests++;
+        return undefined;
+      }
+      return send(message);
+    };
+  });
+  await job.locator('summary').click();
+  await job.locator('.page-link a', { hasText: url }).waitFor({ timeout: 5000 });
+  assert.equal(await job.locator('.error').count(), 0);
+  await job.locator('summary').click();
+  await job.locator('summary').click();
+  await job.locator('.page-link a[href$="ch04-02-counting-and-borrowing.html"]').waitFor();
+  assert.equal(await popup.evaluate(() => window.linkRequests), 1);
+  assert.equal(await job.locator('.page-link a').count(), 2);
+});
+
+test('downloads article text and linked notes without saving embedded recordings', async (t) => {
+  t.after(episodeNotes.resolve);
+  await context.addCookies([{ name: 'session', value: 'signed-in', url: base, sameSite: 'Strict' }]);
+  const tab = await tabShowing(base + '/private/episode.html');
+  const popup = await popupOver(tab);
+  const button = await thisPageAlone(popup, { includeReferenced: true });
+  assert.equal(await popup.getByLabel('Save video and audio offline').count(), 0);
+  const job = await started(popup, button);
+  await showInLibrary(job).waitFor({ timeout: 10000 });
+  const book = () => popup.evaluate(async () =>
+    (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.books[0]);
+  const { id } = await book();
+  const page = await openBookWithId(id);
+  const preview = page.frameLocator('iframe.preview');
+  const notes = preview.getByRole('link', { name: 'study notes' });
+  await notes.waitFor({ timeout: 5000 });
+  episodeNotes.resolve();
+  await job.getByText('Saved to library.').waitFor({ timeout: 10000 });
+  await chaptersOf(page).filter({ hasText: 'Study notes' }).waitFor({ state: 'attached', timeout: 5000 });
+  await preview.locator('a[href="3"]', { hasText: 'study notes' }).click({ timeout: 5000 });
+  await preview.getByText(/The measurements and study results/).waitFor({ timeout: 5000 });
+  assert.equal(await job.locator('.warning').count(), 0);
+  assert.doesNotMatch((await book()).source, /temporary|saveMedia|"media"/);
+  assert.equal(timesAsked('/private/episode.webm'), 0);
+  assert.equal(timesAsked('/private/episode.mp3'), 0);
+  const files = await popup.evaluate(async () => Array.fromAsync((await navigator.storage.getDirectory()).keys()));
+  assert.ok(!files.includes('media'));
+});
+
+test('recordings saved by earlier versions still open locally and can be removed', async () => {
+  const page = await libraryPage();
+  const result = await page.evaluate(async (bytes) => {
+    const { attachMedia, removeMedia } = await import('./media.js');
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('media', { create: true });
+    const entry = { file: 'old-recording', page: 'https://example.org/episode', type: 'video/webm' };
+    const output = await (await directory.getFileHandle(entry.file, { create: true })).createWritable();
+    await output.write(new Uint8Array(bytes));
+    await output.close();
+    const chapter = await attachMedia({ source: entry.page, imageUrls: [] }, [entry]);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.src = chapter.media[0].url;
+    await video.play();
+    video.pause();
+    URL.revokeObjectURL(video.src);
+    await removeMedia([entry]);
+    return [video.videoWidth, await Array.fromAsync(directory.keys())];
+  }, [...readFileSync(join(site, 'silent.webm'))]);
+  assert.deepEqual(result, [64, []]);
 });

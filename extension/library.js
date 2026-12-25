@@ -1,9 +1,12 @@
+import { downloadActions } from './download-actions.js';
 import { followReadingTheme } from './reading-tools.js';
 import { welcomeTour, refreshTour, collectionTour, prepareReader } from './tour.js';
 import { SETTINGS_TITLE, markingUpdates, updateLibraryNotices } from './settings-notices.js';
-import { h, fill, count, sheet } from './dom.js';
+import { h, fill, count, setProgress, shortcutsBlocked } from './dom.js';
 import { bookIcon, byBookRank, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
-import { engine, onEngineChange } from './messages.js';
+import { engine, isOwn, onEngineChange } from './messages.js';
+import { quickAccess, quickShortcut } from './quick-access.js';
+import { forgetReading, onReadingChange, savedPercent } from './reading-history.js';
 import { BookView, statusLine } from './book-view.js';
 import { chooseExport } from './export-form.js';
 import { describeExportSelection } from './exports.js';
@@ -34,11 +37,19 @@ const addressOf = (place) => {
 };
 
 const svg = (paths) => icon(paths, 1.4);
+const folder = '<path d="M1.25 4a1.5 1.5 0 0 1 1.5-1.5h3L7.5 4.25h5.75a1.5 1.5 0 0 1 1.5 1.5V12a1.5 1.5 0 0 1-1.5 1.5H2.75a1.5 1.5 0 0 1-1.5-1.5z"/>';
 const ICONS = {
-  exportSelection: svg('<path d="M8 1.5v7m-3-3 3 3 3-3M2 8.5V10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8.5M2 13v.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V13"/>'),
-  moveSelection: svg('<path d="M2 6V3.5a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V12M1 9h9M7.5 6.5 10 9l-2.5 2.5"/>'),
-  deleteSelection: svg('<path d="M1 6h10M4 6V4h4v2M2.2 6l.6 7.5a1 1 0 0 0 1 1h4.4a1 1 0 0 0 1-1L9.8 6M5 9v3M7 9v3M10.5 3h4.5m-7-1.5h3.5V3m2.3 0-.6 7.5a1 1 0 0 1-1 1h-.5"/>'),
-  more: svg('<g fill="currentColor" stroke="none"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></g>'),
+  rearrange: svg('<path d="M1.5 3h6.75M1.5 8h6.75M1.5 13h6.75M12.5 2v12M10.5 4l2-2 2 2m-4 8 2 2 2-2"/>'),
+  collection: svg(folder),
+  newCollection: svg(folder + '<path d="M8 6.5v4.75M5.625 8.875h4.75"/>'),
+  move: svg(folder + '<path d="M5 9h6m-2.25-2.25L11 9l-2.25 2.25"/>'),
+  ungroup: svg('<path d="M2 5v7.5A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5M5 5l3-3 3 3M8 2v8"/>'),
+  remove: svg(folder + '<path d="M5.5 9h5"/>'),
+  trash: svg('<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9A1.2 1.2 0 0 0 5.4 14h5.2a1.2 1.2 0 0 0 1.2-1l.7-9M6.5 7v4m3-4v4"/>'),
+  rename: svg('<path d="M2 14l.75-3.25 8.5-8.5a1.75 1.75 0 0 1 2.5 2.5l-8.5 8.5zM10 3.5 12.5 6"/>'),
+  details: svg('<circle cx="8" cy="8" r="6.25"/><path d="M7 7.25h1V11m-1 0h2M8 4.75v.15"/>'),
+  watch: svg('<path d="M2 11.5h12c-1.25-1.5-1.5-2.75-1.5-5a4.5 4.5 0 0 0-9 0c0 2.25-.25 3.5-1.5 5ZM6.5 13.5a2 2 0 0 0 3 0M8 1v1"/>'),
+  css: svg('<path d="m4.5 4.5-3.25 3.5 3.25 3.5m7-7L14.75 8l-3.25 3.5M9.5 2l-3 12"/>'),
   clock: svg('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.2V8l2.8 1.7"/>'),
   alphabet: svg('<path d="M1 10 4.2 2l3.2 8M2 7.5h4.4M9 6h5.5L9 14h5.5"/>'),
   search: svg('<circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.4 3.4"/>'),
@@ -80,9 +91,11 @@ class LibraryPage {
     this.pickedFrom = null;
     this.deleting = false;
     this.order = [];
+    this.visibleRows = new Map();
     this.exports = [];
-    this.fetchUpdates = [];
+    this.fetchUpdates = new Map();
     this.taskLines = h('div.status-lines.task-lines', { role: 'status' });
+    this.watchShortcuts(document);
     document.addEventListener('keydown', (event) => this.selectionKey(event));
     this.notice = h('p.error.sidebar-notice', { hidden: true });
     this.searchField = h('input.search-field', {
@@ -98,26 +111,39 @@ class LibraryPage {
     this.toggle = h('div.tool-group.library-toggle', this.toggleButton);
     this.sidebarSlot = h('div.toggle-slot');
     this.barSlot = h('div.toggle-slot');
+    this.quickKey = h('button.quick-key', {
+      type: 'button', title: 'Quick access', 'aria-label': 'Quick access', 'aria-keyshortcuts': 'Meta+K Control+K',
+      onclick: () => this.openQuickAccess(),
+    }, navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl K');
     fill(sidebar, h('div.sidebar-inner',
       h('div.brand', h('img', { src: 'icons/icon32.png', alt: '' }), h('span', {}, 'ReadKnit'), h('span.brand-section', {}, '- Library'), this.sidebarSlot),
-      h('div.library-search', h('span.foot-icon', { innerHTML: ICONS.search }), this.searchField),
+      h('div.library-search', h('span.foot-icon', { innerHTML: ICONS.search }), this.searchField, this.quickKey),
       this.notice,
       this.bookList,
       this.footBar));
     this.buildFoot();
+    onReadingChange((id, percent) => this.showReading(id, percent));
   }
 
-  fold(folded) {
+  fold(folded, { remember = true } = {}) {
     this.folded = folded;
-    localStorage.setItem(FOLDED, String(folded));
+    if (remember) localStorage.setItem(FOLDED, String(folded));
     this.refreshSidebar();
+  }
+
+  finishTour() {
+    // Leave the library available for an action the reader started during the tour.
+    if (this.folded || this.picked.size || this.rearranging || this.renaming !== null) return;
+    if (localStorage.getItem(FOLDED) === 'true' || matchMedia('(max-width: 600px)').matches) {
+      this.fold(true, { remember: false });
+    }
   }
 
   async reload({ refetches } = {}) {
     const previous = this.state;
     if (refetches) {
       this.state = { ...this.state, refetches };
-      for (const update of this.fetchUpdates) update();
+      for (const { update } of this.fetchUpdates.values()) update();
       for (const bar of this.bookList.querySelectorAll('.book-progress')) {
         const row = bar.closest('.book-row');
         const task = refetches[row.dataset.book];
@@ -147,18 +173,30 @@ class LibraryPage {
   }
 
 
+  async openQuickAccess() {
+    menu.close();
+    this.screen?.flushScroll(true);
+    const place = await quickAccess(this.state.books, ICONS.search);
+    if (place) this.navigate(place);
+  }
+
   navigate(place) {
+    if (place.book === this.route && place.chapter == null) return;
+    this.screen?.flushScroll(true);
+    this.pushPlace(place);
+    this.show(place);
+  }
+
+  pushPlace(place) {
     const now = history.state;
     const same = (key) => (now?.[key] ?? null) === (place[key] ?? null);
     if (now && ['book', 'chapter', 'fragment', 'heading', 'found'].every(same)) {
-      this.show(place);
       return;
     }
     this.step += 1;
     this.lastStep = this.step;
     sessionStorage.setItem(LAST_STEP, String(this.lastStep));
     history.pushState({ ...place, step: this.step }, '', addressOf(place));
-    this.show(place);
   }
 
   show(place) {
@@ -179,7 +217,14 @@ class LibraryPage {
   }
 
   keepScroll(scroll) {
-    history.replaceState({ ...history.state, scroll }, '');
+    history.replaceState({ ...history.state, chapter: this.screen.selected, scroll }, '');
+  }
+
+  // Scrolling through the book changes the current location without filling
+  // Back/Forward history with every chapter crossed.
+  followChapter(place) {
+    history.replaceState({ ...place, step: this.step }, '', addressOf(place));
+    if (this.query.trim()) this.refreshSidebar();
   }
 
   get canGoBack() {
@@ -253,36 +298,38 @@ class LibraryPage {
     return task;
   }
 
-  fetchLine(book, named) {
+  fetchLine(book, named, previous) {
     const refetch = this.state.refetches[book.id];
     if (!refetch?.isWorking) return null;
     const { id } = refetch.fetch;
-    const doing = refetch.first ? 'Fetching' : refetch.onlyMissing ? 'Retrying missing items' : 'Refetching';
-    const cancel = h('button.small', {
-      onclick: () => engine('cancelFetch', { id }).catch((error) => this.say(`Couldn't cancel: ${error.message}`)),
-      title: refetch.first ? 'Cancel fetch and keep chapters already downloaded' : 'Cancel fetch and leave the book unchanged',
-    }, 'Cancel');
+    const doing = refetch.onlyMissing ? 'Retrying missing items' : 'Downloading';
+    const actions = previous.get(id)?.actions ?? downloadActions(() =>
+      engine('cancelFetch', { id }).catch((error) => this.say(`Couldn't cancel: ${error.message}`)));
     const bar = h('progress', { max: 1 });
     const [name, says] = named(book.title, '');
     const update = () => {
       const task = this.state.refetches[book.id];
       if (task?.fetch.id !== id) return;
       const { fetch, finding } = task;
-      if (!finding) bar.value = fetch.fraction;
-      cancel.disabled = fetch.cancelling;
-      says.title = says.textContent = finding && !fetch.cancelling
-        ? `${doing}: scanning ${sourceOf(book)?.address ?? 'source'} for pages…` : `${doing}: ${fetch.progressText}`;
+      setProgress(bar, finding ? null : fetch.fraction);
+      actions.update(fetch, task.first ? 'Cancel and keep chapters already downloaded' : 'Cancel and leave the book unchanged');
+      says.title = says.textContent = fetch.cancelling || fetch.exporting ? fetch.progressText
+        : finding ? `${doing}: scanning ${sourceOf(book)?.address ?? 'source'} for pages…`
+        : `${doing}: ${fetch.progressText}`;
     };
-    this.fetchUpdates.push(update);
+    this.fetchUpdates.set(id, { actions, update });
     update();
-    return statusLine('working', [bar, name, says, cancel]);
+    return statusLine('working', [bar, name, says, actions.element]);
   }
 
   refreshTasks() {
-    this.fetchUpdates = [];
+    // Saving a chapter rebuilds the task list. Preserve each pending confirmation.
+    const previous = this.fetchUpdates;
+    const focused = this.taskLines.contains(document.activeElement) ? document.activeElement : null;
+    this.fetchUpdates = new Map();
     const named = (name, says) => [h('span.task-name', { title: name }, name), h('span.task-says', { title: says }, says)];
     fill(this.taskLines,
-      this.state.books.map((book) => this.fetchLine(book, named)),
+      this.state.books.map((book) => this.fetchLine(book, named, previous)),
       this.exports.map((task) => [
         task.working
           ? statusLine('working', [h('span.spinner'), named(task.name, task.working)])
@@ -295,6 +342,7 @@ class LibraryPage {
           `${count(task.failed.length, 'book')} couldn't be exported${task.collection ? '' : ' and remained selected'} (“${task.failed[0].title}”: ${task.failed[0].reason}${task.failed.length > 1 ? `; ${task.failed.length - 1} more` : ''})`,
         ], { title: task.failed.map(({ title, reason }) => `${title}: ${reason}`).join('\n') }) : null,
       ]));
+    if (focused?.isConnected) focused.focus({ preventScroll: true });
   }
 
   dismiss(task) {
@@ -365,24 +413,40 @@ class LibraryPage {
     this.refreshTasks();
   }
 
-  pick(id, { range = false } = {}) {
+  watchShortcuts(doc) {
+    const hide = () => document.body.classList.remove('show-shortcuts');
+    doc.defaultView.addEventListener('blur', hide);
+    doc.addEventListener('keyup', event => {
+      if (!event.metaKey) hide();
+    }, true);
+    doc.addEventListener('keydown', event => {
+      if (event.metaKey) document.body.classList.add('show-shortcuts');
+      if (event.target.closest('.rename-field')) return;
+      quickShortcut(event, () => this.quickKey.click());
+      if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.isComposing ||
+          event.defaultPrevented || shortcutsBlocked()) return;
+      const button = event.key === '[' ? this.screen?.backButton : event.key === ']' ? this.screen?.forwardButton : null;
+      if (button) {
+        event.preventDefault();
+        if (!event.repeat) button.click();
+      }
+    }, true);
+  }
+
+  pick(id, range = false) {
     const from = this.order.indexOf(this.pickedFrom ?? this.route);
     const to = this.order.indexOf(id);
-    if (range && from >= 0 && to >= 0) {
-      this.order.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((each) => this.picked.add(each));
+    if (range && from >= 0) {
+      this.pickedFrom = this.order[from];
+      this.picked = new Set(this.order.slice(Math.min(from, to), Math.max(from, to) + 1));
     } else {
-      if (!this.picked.delete(id)) {
-        this.picked.add(id);
-      }
-      this.pickedFrom = id;
+      if (!this.picked.size && this.pickedFrom != null && this.pickedFrom !== id) this.picked.add(this.pickedFrom);
+      if (!this.picked.delete(id)) this.picked.add(id);
+      this.pickedFrom = this.picked.size ? id : null;
     }
     this.refreshSelection();
     this.rowOf(id)?.focus();
-  }
-
-  pickAll() {
-    this.order.forEach((id) => this.picked.add(id));
-    this.refreshSelection();
   }
 
   rowOf(id) {
@@ -390,14 +454,31 @@ class LibraryPage {
   }
 
   selectionKey(event) {
-    if (event.defaultPrevented || (event.target !== this.selectAll && event.target.closest?.('input, textarea, select, [contenteditable]')) || document.querySelector('dialog[open]')) {
+    if (event.defaultPrevented || event.isComposing || event.target.closest('input, textarea, select, [contenteditable]') ||
+        shortcutsBlocked()) return;
+    const deleting = (event.metaKey || event.ctrlKey) && !event.altKey && ['Backspace', 'Delete'].includes(event.key);
+    const openMenu = event.target.closest('[role="menu"]');
+    if (openMenu) {
+      if (deleting && !event.repeat) openMenu.querySelector('[data-action="delete-selection"]')?.click();
       return;
     }
-    if (event.key.toLowerCase() === 'a' && (event.metaKey || event.ctrlKey) && this.order.length && !this.query) {
+    if (event.key === 'Escape') {
+      if (this.picked.size) this.pickNone();
+      else if (this.rearranging) this.setRearranging(false);
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || this.folded || !this.order.length) return;
+    if (event.key.toLowerCase() === 'a') {
       event.preventDefault();
-      this.pickAll();
-    } else if (event.key === 'Escape' && this.picked.size && !menu.isOpen) {
-      this.pickNone();
+      this.picked = new Set(this.order);
+      this.refreshSelection();
+    } else if (deleting) {
+      const row = event.target.closest('.book-row');
+      const books = this.picked.size ? this.pickedBooks()
+        : this.state.books.filter(book => book.id === Number(row?.dataset.book));
+      if (!books.length) return;
+      event.preventDefault();
+      if (!event.repeat) this.deleteBooks(books);
     }
   }
 
@@ -411,17 +492,24 @@ class LibraryPage {
     if (event.detail >= 2) {
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.shiftKey) {
-      this.pick(book.id, { range: event.shiftKey });
+    if (this.rearranging || event.metaKey || event.ctrlKey || event.shiftKey) {
+      this.pick(book.id, event.shiftKey);
     } else {
-      this.navigate({ book: book.id });
+      this.openRow(book);
     }
+  }
+
+  openRow(book) {
+    this.picked.clear();
+    this.pickedFrom = book.id;
+    if (this.route === book.id) this.refreshSelection();
+    else this.navigate({ book: book.id });
   }
 
   rowKey(event, book) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (event.key === 'Enter') {
-      this.navigate({ book: book.id });
+      this.openRow(book);
     } else if (event.key === ' ') {
       event.preventDefault();
       this.pick(book.id);
@@ -432,10 +520,12 @@ class LibraryPage {
         return;
       }
       if (event.shiftKey) {
-        this.picked.add(book.id).add(next);
         this.pickedFrom ??= book.id;
-        this.refreshSelection();
+        return this.pick(next, true);
       }
+      this.pickedFrom = next;
+      this.picked = new Set([next]);
+      this.refreshSelection();
       this.rowOf(next)?.focus();
     }
   }
@@ -458,26 +548,25 @@ class LibraryPage {
       row.ariaCurrent = current ? 'page' : null;
       row.classList.toggle('picked', picked);
       row.ariaSelected = picked ? 'true' : null;
-      const checkbox = row.querySelector('input[type="checkbox"]');
-      checkbox.checked = picked;
-      checkbox.title = picked ? 'Remove from selection' : 'Select book';
     }
     const selected = this.picked.size;
     this.bookList.classList.toggle('picking', selected > 0);
-    for (const button of this.bookList.querySelectorAll('.book-more, .collection-more')) {
-      button.disabled = selected > 0;
-    }
-    this.exportSelection.disabled = !selected || this.deleting;
-    this.moveSelection.disabled = !selected || this.deleting;
-    this.deleteSelection.disabled = !selected || this.deleting;
-    this.selectAll.disabled = !this.order.length;
-    this.selectAll.checked = selected > 0 && selected === this.order.length;
-    this.selectionActions.hidden = !selected;
-    this.exportSelection.title = `Export ${count(selected, 'selected book')}…`;
-    this.moveSelection.title = `Move ${count(selected, 'selected book')} to…`;
-    this.deleteSelection.title = `Delete ${count(selected, 'selected book')}…`;
-    this.selectAll.indeterminate = selected > 0 && !this.selectAll.checked;
-    this.selectAll.title = this.selectAll.checked ? 'Clear selection (Esc)' : 'Select all books (⌘A / Ctrl+A)';
+    this.sortButtons.hidden = selected > 0;
+    this.selectionButton.hidden = !selected;
+    this.selectionButton.textContent = `${selected} selected`;
+    this.selectionButton.disabled = this.deleting;
+    this.createButton.disabled = this.deleting;
+    this.createButton.title = selected ? 'New Collection with Selection' : 'New Collection';
+    this.createButton.setAttribute('aria-label', this.createButton.title);
+    refreshTour();
+  }
+
+  setRearranging(on) {
+    this.rearranging = on;
+    this.createButton.hidden = !on;
+    this.rearrange.setAttribute('aria-pressed', String(on));
+    this.bookList.classList.toggle('rearranging', on);
+    if (!on) this.pickNone();
   }
 
   exporting(book) {
@@ -509,7 +598,9 @@ class LibraryPage {
       for (const { id, title } of books) {
         if (id in failed) failures.push(`Couldn't delete “${title}”: ${failed[id]}`);
       }
-      await forgetBookPreferences(ids.filter((id) => !(id in failed)));
+      const removed = ids.filter((id) => !(id in failed));
+      forgetReading(removed);
+      await forgetBookPreferences(removed);
       if (collection && !failures.length) {
         if (errorMessage) throw new Error(errorMessage);
         await removeCollection(collection, [], remaining);
@@ -527,46 +618,40 @@ class LibraryPage {
     const exporting = books.some((book) => this.exporting(book));
     const missing = books.find((book) => !sourceOf(book));
     const busy = books.find((book) => this.state.refetches[book.id]?.isWorking);
+    const ids = books.map(book => book.id);
+    const sources = new Set(ids.map(id => this.collectionOf(id)));
+    const names = this.collections();
+    const destinations = names.map(name => ({
+      icon: ICONS.collection,
+      label: name.toLowerCase() === TOP_LEVEL.toLowerCase() ? `${name} (collection)` : name,
+      disabled: sources.size === 1 && sources.has(name),
+      act: () => this.moveBooks(new Set(ids), name),
+    }));
+    if (sources.size > 1 || !sources.has('')) {
+      destinations.push({ label: TOP_LEVEL, icon: BAR_ICONS.library, act: () => this.moveBooks(new Set(ids), '') });
+    }
+    const book = books.length === 1 ? books[0] : null;
+    const source = book && sourceOf(book);
     return [
-      { label: 'Export…', act: () => this.export(books), disabled: this.deleting || exporting },
-      { label: 'Move to…', act: () => this.chooseCollection(books.map((book) => book.id)), disabled: this.deleting },
+      { label: 'Export Selection', icon: BAR_ICONS.export, act: () => this.export(books), disabled: this.deleting || exporting },
+      { label: 'New Collection with Selection', icon: ICONS.newCollection, act: () => this.newCollection(ids), disabled: this.deleting },
+      ...(names.length ? [{ label: 'Move To', icon: ICONS.move, children: destinations, disabled: this.deleting }] : []),
+      SEPARATOR,
+      ...(book ? [{ label: 'Go to Source', icon: BAR_ICONS.link, act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' }] : []),
       {
-        label: 'Refetch from Source',
+        label: 'Download Again', icon: BAR_ICONS.refetch,
         act: () => this.refetch(books),
         disabled: this.deleting || missing || busy,
         title: missing ? `“${missing.title}” has no saved source URL`
-          : busy ? `“${busy.title}” is already fetching` : `Refetch ${count(books.length, 'selected book')}`,
+          : busy ? `“${busy.title}” is already downloading` : `Download ${count(books.length, 'selected book')}`,
       },
+      ...(book ? [
+        { label: 'Details…', icon: ICONS.details, act: () => editBookDetails(book) },
+        { label: 'Watch for New Pages…', icon: ICONS.watch, act: () => editBookWatch(book) },
+        { label: 'Custom CSS…', icon: ICONS.css, act: () => editBookCss(book) },
+      ] : []),
       SEPARATOR,
-      { label: 'Delete…', act: () => this.deleteBooks(books), destructive: true, disabled: this.deleting || exporting },
-    ];
-  }
-
-  bookItems(book, compact = false) {
-    const source = sourceOf(book);
-    const refetching = this.state.refetches[book.id]?.isWorking;
-    const exporting = this.exporting(book);
-    const actions = [
-      { label: 'Export…', act: () => this.export([book]), disabled: exporting },
-      { label: 'Move to…', action: 'move', act: () => this.chooseCollection([book.id]) },
-    ];
-    const remove = { label: 'Delete…', act: () => this.deleteBooks([book]), destructive: true, disabled: exporting };
-    if (compact) return [...actions, SEPARATOR, remove];
-    return [
-      { label: 'Go to Source', act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' },
-      {
-        label: 'Refetch from Source',
-        act: () => this.refetch([book]),
-        disabled: !source || refetching,
-        title: source ? `Fetch this book again from ${source.address}. Keep the current title and author and skip excluded pages.` : 'This book has no saved source URL',
-      },
-      ...actions,
-      SEPARATOR,
-      { label: 'Details…', act: () => editBookDetails(book) },
-      { label: 'Watch for New Pages…', act: () => editBookWatch(book) },
-      { label: 'Custom CSS…', act: () => editBookCss(book) },
-      SEPARATOR,
-      remove,
+      { label: 'Delete Selection', icon: ICONS.trash, action: 'delete-selection', shortcut: '⌘⌫', act: () => this.deleteBooks(books), destructive: true, disabled: this.deleting || exporting },
     ];
   }
 
@@ -576,7 +661,7 @@ class LibraryPage {
       try {
         await engine('refetch', { id: book.id });
       } catch (error) {
-        failures.push(`Couldn't refetch “${book.title}”: ${error.message}`);
+        failures.push(`Couldn't download “${book.title}” again: ${error.message}`);
       }
     }
     this.say(failures.join(' '));
@@ -587,7 +672,7 @@ class LibraryPage {
       engine('update', { id: book.id, details: { ...detailsOf(book), title } }));
   }
 
-  renameInline(label, original, description, save) {
+  renameInline(label, original, description, save, finished) {
     if (this.renaming !== null || this.dragging) {
       return;
     }
@@ -608,16 +693,19 @@ class LibraryPage {
       onblur: async () => {
         this.renaming = null;
         field.replaceWith(label);
+        let saved = original;
         const title = field.value.trim();
         if (keep && title && title !== original) {
           try {
             await save(title);
+            saved = title;
             this.say('');
           } catch (error) {
             this.say(`Couldn't rename “${original}”: ${error.message}`);
           }
         }
         this.refreshSidebar();
+        finished?.(saved);
       },
     });
     label.replaceWith(field);
@@ -626,16 +714,18 @@ class LibraryPage {
   }
 
   openMenu(event, book) {
+    if (event.target.closest('.rename-field')) return;
     event.preventDefault();
     const { left, bottom } = event.currentTarget.getBoundingClientRect();
     const at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: left + 12, y: bottom };
-    if (this.picked.size) {
-      menu.open(this.selectionItems(this.pickedBooks()), { name: count(this.picked.size, 'selected book'), ...at });
-    } else {
-      menu.open(this.bookItems(book), { name: 'Book', ...at });
+    if (!this.picked.has(book.id)) {
+      this.picked = new Set([book.id]);
+      this.pickedFrom = book.id;
+      this.refreshSelection();
     }
+    const books = this.pickedBooks();
+    menu.open(this.selectionItems(books), { name: books.length === 1 ? 'Book' : count(books.length, 'selected book'), ...at });
   }
-
 
   welcome() {
     const error = h('p.error', { role: 'alert', hidden: true });
@@ -670,6 +760,7 @@ class LibraryPage {
     if (id !== null && localStorage.getItem(FOLDED) === null && prepareReader()) this.folded = true;
     this.screen?.close();
     this.drawn = true;
+    if (!this.picked.size && this.pickedFrom !== id) this.pickedFrom = null;
     this.route = id;
     this.screen = id === null ? null : new BookView(id, this.state, {
       toggle: this.barSlot,
@@ -677,7 +768,7 @@ class LibraryPage {
       place,
       steps: this,
       preferences: () => this.preferences,
-      bookMenu: () => this.bookItems(this.state.books.find((book) => book.id === id)),
+      bookMenu: () => this.selectionItems([this.state.books.find((book) => book.id === id)]),
       rename: (label) => this.rename(this.state.books.find((book) => book.id === id), label),
     });
     fill(view, this.screen?.element ?? h('section.settings',
@@ -688,16 +779,27 @@ class LibraryPage {
       this.state.errorMessage || (this.state.books.length && !place?.welcome) ? [
         h('h1', {}, 'Library'),
         this.state.errorMessage ? h('p.error', { role: 'alert' }, this.state.errorMessage)
-          : h('p.meta', {}, 'Select a book from the sidebar to read, edit, refetch, or export it.'),
+          : h('p.meta', {}, 'Select a book from the sidebar to read, edit, download again, or export it.'),
       ] : this.welcome()));
 
     this.refreshSidebar({ navigating: true });
   }
 
   showProgress(row, bar, { finding, fetch }) {
-    bar.value = fetch.fraction;
+    setProgress(bar, fetch.fraction);
     bar.title = finding && !fetch.cancelling ? 'Finding pages…' : fetch.progressText;
     row.ariaDescription = bar.title;
+  }
+
+  showReading(id, percent, row = this.rowOf(id)) {
+    const ring = row?.querySelector('.reading-ring');
+    if (!ring) return;
+    ring.hidden = !Number.isFinite(percent);
+    if (!ring.hidden) {
+      ring.style.setProperty('--read', `${percent}%`);
+      ring.setAttribute('aria-valuenow', String(percent));
+      row.querySelector('.book-title')?.setAttribute('title', `${row.title} · ${percent}% through book`);
+    }
   }
 
   bookRow(book) {
@@ -716,8 +818,8 @@ class LibraryPage {
     },
     bookIcon(book, site),
     newPages.length && !bar ? h('button.new-pages', {
-      title: `${count(newPages.length, 'new page')} found on ${site} — click to refetch\n${newPages.slice(0, 10).join('\n')}`,
-      'aria-label': `Fetch ${count(newPages.length, 'new page')}`,
+      title: `${count(newPages.length, 'new page')} found on ${site} — click to download\n${newPages.slice(0, 10).join('\n')}`,
+      'aria-label': `Download ${count(newPages.length, 'new page')}`,
       onclick: (event) => {
         event.stopPropagation();
         this.refetch([book]);
@@ -726,31 +828,11 @@ class LibraryPage {
     h('span.book-text', {},
       h('span.book-title', { ondblclick: (event) => this.rename(book, event.currentTarget) },
         h('span', {}, book.title)),
-      h('span.book-actions', {},
-        h('button.book-more', {
-          type: 'button',
-          title: 'More actions',
-          'aria-label': `More actions for ${book.title}`,
-          'aria-haspopup': 'menu',
-          innerHTML: ICONS.more,
-          onclick: (event) => {
-            event.stopPropagation();
-            const { left, bottom } = event.currentTarget.getBoundingClientRect();
-            menu.open(this.bookItems(book, true), { name: 'Book', x: left, y: bottom });
-          },
-        }),
-        h('input', {
-          type: 'checkbox',
-          'aria-label': `Select ${book.title}`,
-          onclick: (event) => {
-            event.stopPropagation();
-            this.pick(book.id, { range: event.shiftKey });
-          },
-        })),
-      bar));
+      bar ?? h('span.reading-ring', { hidden: true, role: 'progressbar', 'aria-label': 'Reading position' })));
     if (bar) this.showProgress(row, bar, refetch);
+    else this.showReading(book.id, savedPercent(book.id), row);
     this.dragSource(row, { id: book.id }, book.title);
-    return this.dropTarget(row, this.collectionOf(book.id), book.id);
+    return row;
   }
 
   dragPreview(event, row, sources) {
@@ -777,17 +859,27 @@ class LibraryPage {
       } else {
         const ids = new Set(this.picked.has(item.id) ? this.pickedIds() : [item.id]);
         this.dragging = { ids };
-        const sources = [...this.bookList.querySelectorAll('.book-row')].filter((source) => ids.has(Number(source.dataset.book)));
+        const sources = ids.size === 1 ? [row] : [...this.bookList.querySelectorAll('.picked')];
         if (sources.length > 1) this.dragPreview(event, row, sources);
         for (const source of sources) source.classList.add('dragging');
       }
+      this.bookList.classList.add('drag-active');
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', title);
     };
-    row.ondragend = () => {
-      this.dragging = null;
+    row.ondragend = () => this.endDrag();
+  }
+
+  endDrag() {
+    if (!this.dragging) return;
+    this.dragging = null;
+    this.bookList.classList.remove('drag-active');
+    this.bookList.querySelectorAll('.dragging').forEach(row => row.classList.remove('dragging'));
+    this.bookList.querySelectorAll('[data-drop]').forEach(row => delete row.dataset.drop);
+    if (this.refreshAfterDrag) {
+      this.refreshAfterDrag = false;
       this.refreshSidebar();
-    };
+    }
   }
 
   collectionOf(id) {
@@ -798,49 +890,34 @@ class LibraryPage {
     return collectionNames(this.state.books, this.preferences);
   }
 
-  async chooseCollection(ids) {
-    const names = this.collections();
-    const sources = new Set(ids.map((id) => this.collectionOf(id)));
-    const create = h('option', {}, 'New collection…');
-    const select = h('select', { onchange: update },
-      names.map((name) => h('option', { value: name, disabled: sources.size === 1 && sources.has(name) },
-        name.toLowerCase() === TOP_LEVEL.toLowerCase() ? `${name} (collection)` : name)),
-      sources.size > 1 || !sources.has('') ? h('option', { value: '' }, TOP_LEVEL) : null,
-      create);
-    const input = h('input', { type: 'text', oninput: update });
-    const field = h('label.field', {}, 'Collection name', input);
-    const move = h('button.primary', { type: 'submit' }, 'Move');
-    const { done, show } = sheet('sheet',
-      h('h2.sheet-title', {}, ids.length > 1 ? `Move ${ids.length} Books to…` : 'Move to…'),
-      h('form', { onsubmit: (event) => {
-        event.preventDefault();
-        done(field.hidden ? select.value : input.value.trim());
-      } },
-      h('label.field', {}, 'Collection', select), field,
-      h('div.sheet-actions',
-        h('button', { type: 'button', onclick: () => done(null) }, 'Cancel'), move)));
-    function update() {
-      field.hidden = !create.selected;
-      const name = input.value.trim();
-      const duplicate = [...names, TOP_LEVEL].some((existing) => existing.toLowerCase() === name.toLowerCase());
-      input.setCustomValidity(!field.hidden && duplicate ? 'Choose a different collection name.' : '');
-      move.disabled = !field.hidden && !name;
-    }
-    update();
-    const shown = show();
-    if (!field.hidden) input.focus();
-    const destination = await shown;
-    if (destination !== null) await this.moveBooks(new Set(ids), destination);
+  async newCollection(ids) {
+    const names = new Set(this.collections().map(name => name.toLowerCase()));
+    let name = 'Untitled';
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `Untitled ${n}`;
+    if (this.folded) this.fold(false);
+    if (this.query) this.search('');
+    if (!await this.moveBooks(new Set(ids), name)) return;
+    const header = [...this.bookList.querySelectorAll('.collection')].find(item => item.title === name);
+    if (!header) return;
+    this.renameInline(header.querySelector('.collection-toggle'), name, 'Collection name',
+      next => renameCollection(name, next), saved => {
+        if (!names.size) collectionTour(this, saved);
+      });
   }
 
   dropTarget(row, collection, target = null) {
+    const position = event => {
+      if (target === null && !this.dragging.name) return 'inside';
+      const { top, height } = row.getBoundingClientRect();
+      return event.clientY < top + height / 2 ? 'before' : 'after';
+    };
     row.ondragover = (event) => {
       if (!this.dragging || this.dragging.ids?.has(target)) return;
       const movingGroup = this.dragging.name;
       if (movingGroup && (!collection || target !== null || collection === movingGroup)) return;
       event.preventDefault();
-      row.dataset.drop = !movingGroup && target === null ? 'inside'
-        : event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? 'before' : 'after';
+      const drop = position(event);
+      if (row.dataset.drop !== drop) row.dataset.drop = drop;
     };
     row.ondragleave = (event) => {
       if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
@@ -849,8 +926,8 @@ class LibraryPage {
       if (this.dragging == null || !row.dataset.drop) return;
       event.preventDefault();
       const { ids, name } = this.dragging;
-      this.dragging = null;
-      const after = row.dataset.drop === 'after';
+      const after = position(event) === 'after';
+      this.endDrag();
       if (name) {
         const names = this.collections().filter((other) => other !== name);
         names.splice(names.indexOf(collection) + Number(after), 0, name);
@@ -858,7 +935,6 @@ class LibraryPage {
       } else {
         this.moveBooks(ids, collection, target, after);
       }
-      delete row.dataset.drop;
     };
     return row;
   }
@@ -869,42 +945,53 @@ class LibraryPage {
   }
 
   async moveBooks(moved, collection, target = null, after = false) {
-    const firstCollection = collection && !this.collections().length;
     const order = target === null ? this.manualOrder(collection) : this.order.filter((id) => this.collectionOf(id) === collection);
     const ids = order.filter((id) => !moved.has(id));
     const index = target === null ? ids.length : ids.indexOf(target) + Number(after);
     ids.splice(index, 0, ...moved);
+    // Storage also notifies this tab. Draw once, with the final sort order.
+    this.moving = true;
     try {
       this.preferences.books = await saveBookOrder(ids, moved, collection);
+      if (collection && !Object.hasOwn(this.preferences.collections, collection)) {
+        this.preferences.collections = { ...this.preferences.collections, [collection]: {} };
+      }
       if (target !== null) this.setSort({ added: 'off', title: 'off' });
       else this.refreshSidebar();
-      if (firstCollection) collectionTour(this, collection);
+      return true;
     } catch (error) {
       this.say(error.message);
+      this.refreshSidebar();
+    } finally {
+      this.moving = false;
     }
   }
 
-  collectionHeader(name, books, { collapsed = false } = {}) {
-    const toggle = () => setCollectionCollapsed(name, !collapsed).catch((error) => this.say(error.message));
-    let pending;
-    const rename = () => {
-      clearTimeout(pending);
-      this.renameInline(button, name, 'Collection name', (next) => renameCollection(name, next));
+  collectionHeader(name) {
+    const toggle = () => {
+      if (this.revealedCollection === name) {
+        this.revealedCollection = null;
+        return this.refreshSidebar();
+      }
+      // A rapid second click can arrive before storage reports the first.
+      const collapse = button.ariaExpanded === 'true';
+      button.ariaExpanded = String(!collapse);
+      setCollectionCollapsed(name, collapse).catch(error => {
+        this.say(error.message);
+        this.refreshSidebar();
+      });
     };
+    const rename = () => this.renameInline(button, name, 'Collection name', next => renameCollection(name, next));
     const button = h('button.collection-toggle', {
-      'aria-expanded': String(!collapsed),
       'aria-label': name,
-      onclick: (event) => {
-        if (!event.detail) return toggle();
-        // A double-click must leave the heading in place for editing.
-        clearTimeout(pending);
-        if (event.detail === 1) pending = setTimeout(() => button.isConnected && toggle(), 300);
+      onclick: event => {
+        toggle();
+        if (event.detail === 2) rename();
       },
-      ondblclick: rename,
     }, h('span', { innerHTML: BAR_ICONS.chevron }), h('span.collection-name', {}, name),
-    h('span.collection-count', {}, String(books.length)));
+    h('span.collection-count'));
     const open = (x, y) => {
-      clearTimeout(pending);
+      const books = this.groups.get(name);
       const remove = async () => {
         try {
           const ids = books.length ? [...this.manualOrder(''), ...this.manualOrder(name)] : [];
@@ -914,70 +1001,93 @@ class LibraryPage {
           this.say(error.message);
         }
       };
-      const items = [{ label: 'Rename', act: rename }];
+      const items = [{ label: 'Rename', icon: ICONS.rename, act: rename }];
       if (books.length) {
         items.push(
-          { label: 'Export Books…', act: () => this.export(books, name) },
+          { label: 'Export Books…', icon: BAR_ICONS.export, act: () => this.export(books, name) },
           {
-            label: 'Ungroup Books', title: 'Remove the collection and keep its books at the top level',
+            label: 'Ungroup Books', icon: ICONS.ungroup, title: 'Remove the collection and keep its books at the top level',
             act: remove,
           },
           SEPARATOR,
           {
-            label: 'Delete Books…', title: 'Delete the collection and all its books from the library',
+            label: 'Delete Books…', icon: ICONS.trash, title: 'Delete the collection and all its books from the library',
             destructive: true, act: () => this.deleteBooks(books, name),
           },
         );
       } else {
-        items.push({ label: 'Remove Collection', act: remove });
+        items.push({ label: 'Remove Collection', icon: ICONS.remove, act: remove });
       }
       menu.open(items, { name: 'Collection', x, y });
     };
-    const more = h('button.collection-more', {
-      title: 'More actions', 'aria-label': `More actions for ${name}`, 'aria-haspopup': 'menu',
-      innerHTML: ICONS.more,
-      onclick: () => {
-        const { left, bottom } = more.getBoundingClientRect();
-        open(left, bottom);
-      },
-    });
     const header = h('div.collection', {
       title: name,
       oncontextmenu: event => {
         if (event.target.closest('.rename-field')) return;
         event.preventDefault();
-        if (more.disabled) return;
         if (event.clientX || event.clientY) open(event.clientX, event.clientY);
-        else more.click();
+        else {
+          const { left, bottom } = header.getBoundingClientRect();
+          open(left, bottom);
+        }
       },
-    }, button, more);
+    }, button);
     this.dragSource(header, { name }, name);
     return this.dropTarget(header, name);
   }
 
-  bookRows() {
-    const groups = groupBooks(this.state.books, this.preferences, this.sort);
+  renderBookRows() {
+    this.groups = groupBooks(this.state.books, this.preferences, this.sort);
+    const headers = new Map([...this.bookList.querySelectorAll('.collection[title]')].map(row => [row.title, row]));
+    const previous = this.visibleRows;
+    this.visibleRows = new Map();
     const rows = [];
-    for (const [name, books] of groups) {
+    for (const [name, books] of this.groups) {
       if (name) {
-        const settings = this.preferences.collections[name];
-        rows.push(this.collectionHeader(name, books, settings));
-        if (settings?.collapsed) continue;
+        const collapsed = this.preferences.collections[name]?.collapsed && this.revealedCollection !== name;
+        const header = headers.get(name) ?? this.collectionHeader(name);
+        header.querySelector('.collection-toggle').ariaExpanded = String(!collapsed);
+        header.querySelector('.collection-count').textContent = String(books.length);
+        rows.push(header);
+        if (collapsed) continue;
       }
       for (const book of books) {
         this.order.push(book.id);
-        const row = this.bookRow(book);
-        if (name) row.classList.add('in-collection');
-        rows.push(row);
+        // Handlers capture the book object. A new engine snapshot or watch result needs a fresh row.
+        let entry = previous.get(book);
+        const watched = this.preferences.watched[book.id];
+        if (!entry || entry.watched !== watched) entry = { row: this.bookRow(book), watched };
+        if (entry.collection !== name) {
+          entry.collection = name;
+          entry.row.classList.toggle('in-collection', Boolean(name));
+          this.dropTarget(entry.row, name, book.id);
+        }
+        this.visibleRows.set(book, entry);
+        rows.push(entry.row);
       }
     }
-    if (groups.size > 1) {
-      rows.push(this.dropTarget(h('div.top-level-drop', {}, 'Move to top level'), ''));
+    if (this.groups.size > 1) {
+      rows.push(this.bookList.querySelector('.top-level-drop') ??
+        this.dropTarget(h('div.top-level-drop', {}, 'Move to top level'), ''));
     }
-    return rows;
+    if (!this.state.books.length) {
+      rows.push(h('p.hint', {}, this.state.errorMessage || 'Books you download will appear here.'));
+    }
+
+    // Keep favicons, focus and running animations intact when the order changes.
+    const keep = new Set(rows);
+    for (const child of [...this.bookList.children]) {
+      if (!keep.has(child)) child.remove();
+    }
+    let at = this.bookList.firstElementChild;
+    for (const row of rows) {
+      if (row === at) at = at.nextElementSibling;
+      else if (row.parentElement) this.bookList.moveBefore(row, at);
+      else this.bookList.insertBefore(row, at);
+    }
   }
 
-  refreshSidebar({ navigating = false } = {}) {
+  refreshSidebar({ navigating = false, reorder = false } = {}) {
     document.body.classList.toggle('library-folded', this.folded);
     this.toggleButton.title = this.folded ? 'Show sidebar' : 'Hide sidebar';
     this.toggleButton.setAttribute('aria-label', this.toggleButton.title);
@@ -989,30 +1099,27 @@ class LibraryPage {
         this.toggle.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease' });
       }
     }
-    if (this.renaming !== null || this.dragging) {
-      return;
-    }
+    if (this.dragging) this.refreshAfterDrag = true;
+    if (this.renaming !== null || this.dragging) return;
     if (navigating && !this.query.trim() && this.order.length) {
       this.refreshSelection();
       return;
     }
-    const { books, errorMessage } = this.state;
-    this.footBar.hidden = !books.length || Boolean(this.query.trim());
-    const focused = document.activeElement;
-    const collection = focused.closest('.collection')?.title;
-    const before = new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
+    this.footBar.hidden = !this.state.books.length || Boolean(this.query.trim());
+    const animate = reorder && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const before = animate && new Map([...this.bookList.querySelectorAll('[data-book]')].map((row) => [row.dataset.book, row.offsetTop]));
     this.order = [];
-    fill(this.bookList, this.query.trim() ? this.searchResults()
-      : [this.bookRows(), !books.length && h('p.hint', {}, errorMessage || 'Books you fetch will appear here.')]);
-    if (collection) {
-      const header = [...this.bookList.querySelectorAll('.collection')].find((item) => item.title === collection);
-      header?.querySelector(focused.matches('.collection-more') ? '.collection-more' : '.collection-toggle')?.focus({ preventScroll: true });
+    if (this.query.trim()) {
+      this.visibleRows.clear();
+      fill(this.bookList, this.searchResults());
+    } else {
+      this.renderBookRows();
     }
-    refreshTour();
     const visible = new Set(this.order);
     this.picked = new Set([...this.picked].filter((id) => visible.has(id)));
+    if (!visible.has(this.pickedFrom)) this.pickedFrom = null;
     this.refreshSelection();
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (animate) {
       for (const row of this.bookList.querySelectorAll('[data-book]')) {
         const delta = before.get(row.dataset.book) - row.offsetTop;
         if (delta && Math.abs(delta) < this.bookList.clientHeight) {
@@ -1026,11 +1133,11 @@ class LibraryPage {
     this.sort = sort;
     localStorage.setItem(SORT, JSON.stringify(this.sort));
     this.syncSort();
-    this.refreshSidebar();
+    this.refreshSidebar({ reorder: true });
   }
 
   buildFoot() {
-    const buttons = Object.keys(SORTS).map((key) => h('button.foot-button.book-sort', {
+    const buttons = Object.keys(SORTS).map((key) => h('button.tool.book-sort', {
       onclick: () => this.setSort({ ...this.sort, [key]: NEXT[this.sort[key]], primary: key }),
     }));
     this.syncSort = () => {
@@ -1047,30 +1154,26 @@ class LibraryPage {
       });
     };
     this.syncSort();
-    this.exportSelection = h('button.foot-button', {
-      'aria-label': 'Export selected books',
-      innerHTML: ICONS.exportSelection,
-      onclick: () => this.export(this.pickedBooks()),
+    this.sortButtons = h('span.tool-group.sort-buttons', { role: 'group', 'aria-label': 'Sort books' }, buttons);
+    this.selectionButton = h('button.tool.selected-count', {
+      'aria-haspopup': 'menu',
+      title: 'Selection actions (Esc to clear)',
+      onclick: () => {
+        const { left, top } = this.selectionButton.getBoundingClientRect();
+        menu.open(this.selectionItems(this.pickedBooks()), { name: count(this.picked.size, 'selected book'), x: left, y: top });
+      },
     });
-    this.moveSelection = h('button.foot-button', {
-      'aria-label': 'Move selected books to…',
-      innerHTML: ICONS.moveSelection,
-      onclick: () => this.chooseCollection(this.pickedIds()),
+    this.createButton = toolButton({
+      name: 'New Collection', icon: ICONS.newCollection, hidden: true,
+      onclick: () => this.newCollection(this.pickedIds()),
     });
-    this.deleteSelection = h('button.foot-button.book-delete', {
-      'aria-label': 'Delete selected books',
-      innerHTML: ICONS.deleteSelection,
-      onclick: () => this.deleteBooks(this.pickedBooks()),
+    this.rearrange = toolButton({
+      name: 'Rearrange', icon: ICONS.rearrange, className: '.rearrange', 'aria-pressed': 'false',
+      title: 'Rearrange — drag to reorder, select books or create a collection',
+      onclick: () => this.setRearranging(!this.rearranging),
     });
-    this.selectionActions = h('span.selection-actions', this.exportSelection, this.moveSelection, this.deleteSelection);
-    this.selectAll = h('input', {
-      type: 'checkbox',
-      'aria-label': 'Select all books',
-      onchange: () => this.selectAll.checked ? this.pickAll() : this.pickNone(),
-    });
-    this.sortButtons = h('span.sort-buttons', buttons);
-    fill(this.footBar, this.sortButtons, h('span.spacer'),
-      this.selectionActions, h('label', this.selectAll));
+    fill(this.footBar, this.sortButtons, this.selectionButton, h('span.spacer'),
+      h('span.tool-group', this.createButton, this.rearrange));
   }
 }
 
@@ -1078,6 +1181,18 @@ const asked = new URLSearchParams(location.search);
 const welcome = asked.has('welcome');
 if (welcome && !asked.has('replay')) await welcomeTour();
 const page = new LibraryPage();
+const libraryTab = await chrome.tabs.getCurrent();
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type !== 'readingPlace' || message.tabId !== libraryTab?.id || !isOwn(sender)) return;
+  const reader = page.screen;
+  if (!reader) return respond(null);
+  reader.ready.then(() => {
+    if (page.screen !== reader || !reader.summary) return respond(null);
+    if (message.contents) reader.setRailExpanded(true);
+    respond({ title: reader.summary.title, chapter: reader.chapterIndex + 1, total: reader.chapters.length });
+  });
+  return true;
+});
 followReadingTheme(() => page.screen?.tools);
 onEngineChange((message) => page.reload(message).catch(error => page.say(error.message)));
 window.addEventListener('popstate', (event) => page.went(event.state));
@@ -1090,7 +1205,7 @@ fill(page.bookList);
 try {
   page.preferences = await readPreferences((preferences, sidebar) => {
     page.preferences = preferences;
-    if (sidebar && !page.query.trim()) page.refreshSidebar();
+    if (sidebar && !page.moving && !page.query.trim()) page.refreshSidebar();
     page.screen?.preferencesChanged();
   });
   await page.reload();
@@ -1103,5 +1218,15 @@ if (!place) {
   place = { welcome, book, chapter: asked.get('chapter') ? Number(asked.get('chapter')) : null, step: 0 };
   history.replaceState(place, '', welcome ? location.href : addressOf(place));
 }
+// Reveal this download without changing how the user normally opens the library.
+if (asked.has('reveal') && place.book != null) {
+  page.folded = false;
+  const name = page.collectionOf(place.book);
+  if (page.preferences.collections[name]?.collapsed) {
+    page.revealedCollection = name;
+    page.refreshSidebar();
+  }
+}
 page.show(place);
+if (asked.has('reveal')) page.rowOf(place.book)?.scrollIntoView({ block: 'nearest' });
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));

@@ -1,3 +1,4 @@
+import { matchingBooks, mergePages } from './merge.js';
 import { serial } from '../serial.js';
 import { renderChapter, chapterHeadings } from './chapter.js';
 import { readBook } from '../mcp-read.js';
@@ -23,6 +24,8 @@ function ask(question) {
 
 const loader = {
   page(url, chapter) {
+    // The worker consumes one chapter at a time, even when the loader prefetches others.
+    if (chapter !== false) postMessage({ type: 'progress', call: current, event: 'processing', url });
     const page = JSON.parse(new TextDecoder().decode(ask({ kind: 'page', url })));
     // Older engines call page(url) and expect a string.
     return chapter === undefined ? page.text : page;
@@ -64,7 +67,7 @@ const observer = {
 };
 
 function readPages(request) {
-  Object.assign(soFar, { taking: true, pages: 0, done: 0, takenAt: -1 });
+  Object.assign(soFar, { taking: !request.exportOnly && request.replacing == null, pages: 0, done: 0, takenAt: -1 });
   try {
     return wasm.readPages(request, loader, observer);
   } finally {
@@ -101,16 +104,30 @@ const calls = {
   updateDetails: async (id, details) => (await opened()).updateDetails(id, details),
   deleteDocument: async (id) => (await opened()).deleteDocument(id),
   document: async (id) => (await opened()).document(id),
-  store: async (document, request) => (await opened()).store(document, request),
+  matchingBooks: async (urls) => matchingBooks(await opened(), urls),
+  store: async (document, request) => {
+    const library = await opened();
+    if (!request.merge) return library.store(document, request);
+    const saved = library.document(request.replacing);
+    const source = mergePages(saved, document, request.source, request.origin);
+    return library.store(saved, { replacing: request.replacing, source });
+  },
   storeMissingRead: async (id, document) => (await opened()).storeMissingRead(id, document),
   readPages: async (request) => readPages(request),
   readPagesAgain: async (source) => wasm.readPagesAgain(source, loader, observer),
   readMissingOf: async (document) => wasm.readMissingOf(document, loader, observer),
   pagesAgain: async (source) => wasm.pagesAgain(source, loader),
   pagesUnasked: async (source) => wasm.pagesUnasked(source, loader),
-  exportPlugin: async (id, metadata, assets) => (await opened()).exportPlugin(id, pluginOf(metadata), assets),
-  exportPlugins: async (id, exports, every) => (await opened()).exportPlugins(
-    id, exports.map(({ metadata, assets, folder }) => ({ plugin: pluginOf(metadata), assets, folder })), every),
+  exportBook: async (book, exports, every) => {
+    const saved = typeof book === 'number';
+    if (exports.length === 1) {
+      const [{ metadata, assets }] = exports;
+      const plugin = pluginOf(metadata);
+      return saved ? (await opened()).exportPlugin(book, plugin, assets) : wasm.exportPluginOf(book, plugin, assets);
+    }
+    const plugins = exports.map(({ metadata, assets, folder }) => ({ plugin: pluginOf(metadata), assets, folder }));
+    return saved ? (await opened()).exportPlugins(book, plugins, every) : wasm.exportPluginsOf(book, plugins, every);
+  },
   checkPluginMetadata: async (metadata) => wasm.checkPluginMetadata(metadata),
   discoverPages: async (html, url, searchSite) => wasm.discoverPages(html, url, searchSite, loader),
   linksInHtml: async (html, url) => wasm.linksInHtml(html, url),

@@ -97,26 +97,31 @@ and audible playback tests on an isolated desktop.
   check the installed CLI’s tools, sharing selection and disconnect behavior.
   Set `READKNIT_RELEASE_CLI` to test a specific executable.
 
-## Package a release
+## Release on GitHub
 
-For a development ZIP with the installed engine, run `npm run package`.
-For a release, run this command from a clean checkout with `zip` on your PATH.
-
-```bash
-npm run package:release
-```
-
-This fetches the latest public WASM engine, installs dependencies and plugins,
-builds `dist/readknit-<version>.zip` and verifies it against the build record.
-The extension, engine and plugins must each have an identifiable Git revision.
-The command does not publish the ZIP.
-
-Extract the ZIP and run the tests with `READKNIT_EXTENSION_DIR` set to the
-extracted directory. After testing, verify the same ZIP without rebuilding it.
+Start from a clean checkout with `zip` installed. Prepare the Chrome Web Store
+ZIP using the latest public WASM release and the public plugins on main.
 
 ```bash
-npm run verify -- --release
+bash scripts/release.sh --prepare
 ```
 
-Keep the adjacent `.build.json` with the test results. It records the ZIP checksum,
-input hashes and source revisions. Rebuild and retest if verification fails.
+Extract `dist/readknit-<version>.zip` to a fresh directory and run the tests
+with `READKNIT_EXTENSION_DIR` set to that directory. Keep the adjacent
+`.build.json` with your results. It records source revisions and checksums.
+Run `npm run verify -- --release` and record the tested ZIP’s SHA-256.
+
+After QA approval, sign in with `gh auth login` and supply the approved SHA-256.
+
+```bash
+bash scripts/release.sh --publish "$approved_sha256"
+```
+
+This rechecks the existing ZIP, public extension and plugin commits on main,
+and engine tag. It uploads the ZIP and build record to a draft in
+[GitHub Releases](https://github.com/ReadKnit/chrome-extension/releases),
+checks both asset digests and publishes `v<version>` at the tested commit.
+Inspect any interrupted draft on GitHub. Existing releases and tags are
+never replaced. Submit the same ZIP separately to the Chrome Web Store.
+
+For a development ZIP with the installed engine and plugins, run `npm run package`.

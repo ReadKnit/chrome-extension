@@ -24,7 +24,7 @@ async function withinDeadline(work, description) {
 
 async function request(message) {
   const { to, command } = message;
-  const snapshot = to === 'engine' && (command === 'state' || command === 'session' || command === 'fetches');
+  const snapshot = to === 'engine' && ['state', 'session', 'fetches', 'fetchLinks'].includes(command);
   if (to === 'engine' && !snapshot) {
     await withinDeadline(startEngine(), 'library engine during startup');
   }

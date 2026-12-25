@@ -1,4 +1,5 @@
 import { configureMcp, mcpPane } from './mcp-settings.js';
+import { forgetReading, isReadingKey } from './reading-history.js';
 import { resetTour } from './tour.js';
 import { DEBUG_BUILD, courtesy, setCourtesy } from './debugging.js';
 import { h, fill, count, sheet } from './dom.js';
@@ -151,6 +152,7 @@ function advanced() {
   const deleteAll = async (everything, then = async () => {}) => {
     if (everything) await configureMcp(false);
     await engine('deleteAll', { everything });
+    forgetReading();
     await forgetBooks();
     await then();
   };
@@ -158,7 +160,9 @@ function advanced() {
     await configureMcp(false);
     await resetPreferences();
     await resetPluginOptions();
-    localStorage.clear();
+    for (const key of Object.keys(localStorage)) {
+      if (!isReadingKey(key)) localStorage.removeItem(key);
+    }
   };
   return [
     h('h3', {}, 'Advanced'),
@@ -533,7 +537,7 @@ function debuggingPane(signal) {
     toggle('robots', 'Respect robots.txt rules'),
     h('p.meta', {}, 'Applies to automated discovery and background checks: sitemaps, followed links, and scheduled source checks.'),
     toggle('refusals', 'Honor Retry-After delays and stop after repeated refusals'),
-    h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and fetching stops for any site that returns five consecutive 403 or 429 responses.'),
+    h('p.meta', {}, 'Retries wait for the duration requested in a Retry-After header, and downloads stop for any site that returns five consecutive 403 or 429 responses.'),
     h('h3', {}, 'New user experience'),
     h('p.meta', {}, 'Open the library and show first-use tips again. Books and preferences stay unchanged.'),
     h('div.watch-row', h('button', {
@@ -552,8 +556,7 @@ export async function openSettings({ pane = 'sources', getBooks }) {
   if (unseenPlugins().length && pane === 'sources') {
     pane = 'plugins';
   }
-  const { sources, autoHideTitleBar } = await readPreferences();
-  const autoHide = h('input.switch', { type: 'checkbox', checked: autoHideTitleBar });
+  const { sources } = await readPreferences();
   const suggestions = h('datalist', { id: 'library-sites' }, sitesOf(getBooks()).map((site) => h('option', { value: site })));
   const message = h('p.error.settings-message', { hidden: true });
   const say = (text) => {
@@ -577,7 +580,7 @@ export async function openSettings({ pane = 'sources', getBooks }) {
         h('h2', {}, 'Content Updates'),
         updates.element,
         h('h3', {}, 'Watch for New Pages'),
-        h('p.meta', {}, 'Automatically check each book\'s source for new pages after the configured interval has passed since its last fetch or check (for example, a daily check runs at 11 PM for a book fetched at 11 PM). A badge showing the new-page count appears beside the book in the library—click it to refetch. Books with a custom interval keep their own schedule.'),
+        h('p.meta', {}, 'Automatically check each book\'s source for new pages after the configured interval has passed since its last download or check (for example, a daily check runs at 11 PM for a book downloaded at 11 PM). A badge showing the new-page count appears beside the book in the library—click it to download new pages. Books with a custom interval keep their own schedule.'),
         h('div.watch-row', h('label.toggle', {}, watchToggle, 'Check sources'), interval.element),
         h('h3', {}, 'Muted Sources'),
         h('p.meta', {}, 'Books from muted sites are excluded from the default watch schedule until unmuted. Per-book watch intervals still apply.'),
@@ -587,14 +590,6 @@ export async function openSettings({ pane = 'sources', getBooks }) {
         styles.element,
         advanced(),
         suggestions),
-    },
-    reading: {
-      title: 'Reading',
-      icon: ICONS.text,
-      element: h('section.settings-pane',
-        h('h2', 'Reading'),
-        h('label.toggle', autoHide, 'Automatically hide the title bar'),
-        h('p.meta', 'Scroll down to hide the title bar. Scroll up or move the pointer to the top of the reader to show it. It stays visible on touch-only devices.')),
     },
     mcp: {
       title: 'MCP',
@@ -674,7 +669,7 @@ export async function openSettings({ pane = 'sources', getBooks }) {
       say(error.message);
       return;
     }
-    await saveSettings(next, autoHide.checked);
+    await saveSettings(next);
     done(true);
   };
   const { done, show } = sheet('settings-sheet',
@@ -800,7 +795,7 @@ export async function editBookWatch(book) {
   const { done, show } = sheet('sheet',
     h('h2.sheet-title', {}, 'Watch for New Pages'),
     h('p.meta', {}, hasSource
-      ? `${book.title}: checks ${sourceOf(book).address} for new pages once the interval has elapsed since the last fetch or check.`
+      ? `${book.title}: checks ${sourceOf(book).address} for new pages once the interval has elapsed since the last download or check.`
       : `${book.title} has no saved source URL, so it cannot be watched for new pages.`),
     choices,
     h('div.watch-status', found, checkButton),

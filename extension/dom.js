@@ -36,6 +36,16 @@ export function fill(element, ...children) {
 
 export const count = (n, name) => `${n} ${name}${n === 1 ? '' : 's'}`;
 
+// The tour and its completion notice use the top layer but leave controls live.
+export function shortcutsBlocked() {
+  return Boolean(document.querySelector('dialog[open], :popover-open:not(.tour-layer, .tour-toast)'));
+}
+
+export function setProgress(bar, fraction) {
+  if (fraction == null) bar.removeAttribute('value');
+  else bar.value = fraction;
+}
+
 export function info(text) {
   return h('span.info', { tabIndex: 0, role: 'img', 'aria-label': text }, '!');
 }

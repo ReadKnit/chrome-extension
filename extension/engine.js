@@ -33,6 +33,7 @@ const commands = {
   deleteAll: ({ everything }) => store.deleteAll({ everything }),
 
   fetches: () => store.fetchList(),
+  fetchLinks: ({ id, offset }) => store.fetchLinks(id, offset),
   session: ({ tabId }) => ({ ...sessionOf(tabId).snapshot(), fetches: store.fetchList() }),
   closeSession: ({ tabId }) => { sessions.delete(tabId); },
   open: ({ tabId, page }) => sessionOf(tabId).open(page),
@@ -45,7 +46,8 @@ const commands = {
   cancelAdding: ({ tabId }) => sessionOf(tabId).cancelAdding(),
   addLinks: ({ tabId, text }) => sessionOf(tabId).addLinks(text),
   followInternalLinks: ({ tabId, follow }) => sessionOf(tabId).setFollowInternalLinks(follow),
-  fetchPages: ({ tabId }) => sessionOf(tabId).fetchPages(),
+  matchingBooks: ({ tabId }) => sessionOf(tabId).matchingBooks(),
+  fetchPages: ({ tabId, choice }) => sessionOf(tabId).fetchPages(choice),
   dismissFetch: ({ id }) => store.dismiss(id),
   cancelFetch: ({ id }) => store.cancel(id),
 
@@ -60,7 +62,7 @@ const commands = {
   retryMissing: ({ id }) => store.retryMissing(id),
   newPages: ({ id, unasked, withTitles }) => store.newPages(id, unasked, withTitles),
   headings: ({ id, order }) => store.engine.call('headings', [id, order]),
-  chapter: ({ id, order }) => store.engine.call('chapter', [id, order]),
+  chapter: ({ id, order }) => store.chapter(id, order),
   exportBooks: ({ ids, css, plugins }) => store.exportBooks(ids, css, plugins),
   readPlugin: ({ source, library }) => store.plugin(source, library),
   checkPlugins: ({ repository }) => store.checkPlugins(repository),

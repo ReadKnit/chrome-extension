@@ -38,7 +38,7 @@ const WIDTHS = {
 
 const SIZES = { least: 0.6, most: 2.5, step: 0.1 };
 
-const DEFAULTS = { theme: 'system', font: 'serif', width: 'narrow', size: 1 };
+const DEFAULTS = { theme: 'system', font: 'serif', width: 'narrow', size: 1, mode: 'single' };
 
 function readSettings() {
   const stored = localStorage.getItem(KEY);

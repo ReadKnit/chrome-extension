@@ -186,7 +186,7 @@ export function contentSimulation(signal) {
   notices.addEventListener('books', show, { signal });
   show();
   return h('div', h('h3', 'Content updates'),
-    h('p.meta', `Choose ${library.books.length ? 'books' : 'sample books'} and the number of new pages for each. Simulated refetches only affect this preview.`),
+    h('p.meta', `Choose ${library.books.length ? 'books' : 'sample books'} and the number of new pages for each. Simulated downloads only affect this preview.`),
     h('div.simulation-picker', { role: 'group', 'aria-label': 'Books to simulate' },
       h('div', h('label', all, 'All books'), selected),
       h('div.book-choices', { onchange: sync }, choices.map(({ book, check, amount }) =>
@@ -253,7 +253,7 @@ export function contentNotices(signal) {
     const label = h('div.notice-text', h('strong', title), h('span.meta', siteOf(book)),
       task?.fetch?.state === 'failed' && !done ? h('span.error', task.fetch.reason) : null);
     if (done) return h('div.notice-row', bookIcon(book), label,
-      h('span.ok', icon(ICONS.check), simulation ? count(newPages.length, 'page') + ' added' : 'Refetched'));
+      h('span.ok', icon(ICONS.check), simulation ? count(newPages.length, 'page') + ' added' : 'Downloaded'));
     const pages = h('ul.page-list', { id: `pages-${id}`, hidden: !expanded.has(id) });
     const preview = () => fill(pages, newPages.map((url, i) =>
       h('li', { title: url }, icon(pageIcon), pageTitles?.[i] || url)));
@@ -272,8 +272,8 @@ export function contentNotices(signal) {
       },
     }, `${newPages.length} new`, icon(ICONS.chevron));
     return h('div', h('div.notice-row', bookIcon(book), label, toggle,
-      h('button.small', { disabled: busy(id), 'aria-label': `Refetch ${title}`, onclick: () => refetch([item]) },
-        icon(ICONS.refetch), busy(id) ? 'Refetching…' : 'Refetch')), pages);
+      h('button.small', { disabled: busy(id), 'aria-label': `Download ${title}`, onclick: () => refetch([item]) },
+        icon(ICONS.refetch), busy(id) ? 'Downloading…' : 'Download')), pages);
   };
   const draw = () => {
     if (previousSimulation !== simulation) {
@@ -287,10 +287,10 @@ export function contentNotices(signal) {
     const total = pending.reduce((sum, item) => sum + item.newPages.length, 0);
     fill(panel,
       h('div.notice-row', h('span.meta', { role: 'status' },
-        total ? `${count(total, 'new page')} in ${count(pending.length, 'book')}` : simulation ? 'All selected books are up to date.' : 'Refetch complete.'),
+        total ? `${count(total, 'new page')} in ${count(pending.length, 'book')}` : simulation ? 'All selected books are up to date.' : 'Downloads complete.'),
       pending.length > 1 ? h('button.small.primary', {
         disabled: pending.every(({ book }) => busy(book.id)), onclick: () => refetch(pending),
-      }, 'Refetch all') : null),
+      }, 'Download all') : null),
       h('div.content-books', items.map(row)),
       simulation ? h('div.watch-row', h('span.meta', 'Simulation active'),
         h('button.small', { onclick: endSimulation }, 'End content simulation')) : null);

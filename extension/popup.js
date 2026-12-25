@@ -1,7 +1,12 @@
 import { followReadingTheme } from './reading-tools.js';
 import { DOWNLOADS_AT_A_TIME, downloadsAtATime, setDownloadsAtATime } from './loading.js';
-import { h, fill, count, info } from './dom.js';
-import { ICONS } from './icons.js';
+import { h, fill, count, info, sheet } from './dom.js';
+import { fetchCard } from './fetch-card.js';
+import { tabContext, webPage } from './popup-context.js';
+import { ICONS, svg } from './icons.js';
+import { ExportForm } from './export-form.js';
+import { catalogOf, enabledPlugins } from './plugins.js';
+import { cssOf, readPreferences } from './preferences.js';
 import { engine, onEngineChange } from './messages.js';
 
 followReadingTheme();
@@ -23,6 +28,7 @@ async function ask(command, details = {}) {
 }
 
 async function pageInTab() {
+  if (!webPage(tab.url)) return null;
   try {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['serialize-page.js'] });
     const [{ result }] = await chrome.scripting.executeScript({
@@ -47,14 +53,16 @@ async function refresh() {
   render();
 }
 
-async function openLibrary(book) {
-  const url = chrome.runtime.getURL(`library.html${book ? `?book=${book}` : ''}`);
+async function openLibrary(book, { reveal = false } = {}) {
   const library = chrome.runtime.getURL('library.html');
   const open = (await chrome.runtime.getContexts({ contextTypes: ['TAB'] })).find((page) => page.documentUrl.startsWith(library));
   if (open && !book) {
     await chrome.tabs.update(open.tabId, { active: true });
   } else {
-    await chrome.tabs.create({ url });
+    const url = new URL(library);
+    if (book != null) url.searchParams.set('book', book);
+    if (reveal) url.searchParams.set('reveal', '1');
+    await chrome.tabs.create({ url: url.href });
   }
   window.close();
 }
@@ -62,35 +70,22 @@ async function openLibrary(book) {
 async function pickInPage() {
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['picker.js'] });
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__readknitSetPicking(true) });
+  await chrome.tabs.update(tab.id, { active: true });
   window.close();
 }
 
 const view = h('div.popup-body');
-const sampleError = h('p.error', { role: 'alert', hidden: true });
-const sample = h('button.quiet', {
-  onclick: async () => {
-    sample.disabled = true;
-    sampleError.hidden = true;
-    try {
-      await openLibrary(await engine('sample'));
-    } catch (error) {
-      sampleError.textContent = `Couldn't open the sample: ${error.message}`;
-      sampleError.hidden = false;
-      sample.disabled = false;
-    }
-  },
-}, 'Read a sample →');
-const sleeping = h('div.sleeping',
-  h('img', { src: 'sleeping-book.svg', alt: '' }),
-  h('strong', {}, 'This page is a little sleepy'),
-  h('p', {}, 'No readable links here. Open an article or a chapter list, then click ReadKnit again.'),
-  sample, sampleError);
+const heading = h('h1', 'New Book');
+const downloads = h('section.fetches', { 'aria-label': 'Downloads' });
+const cards = new Map();
+let context;
 
 function pageCard(page) {
   const name = page.title || new URL(page.url).host;
   return h('div.page-card',
     h('span.page-tile', { 'aria-hidden': 'true' }, name.trim().charAt(0).toUpperCase()),
-    h('div.page-line', { title: page.url }, h('strong', {}, name), h('span.meta', {}, page.url)),
+    h('div.page-line', { title: page.url }, h('strong', {}, name),
+      session.discovering ? h('span.working', h('span.spinner'), 'Scanning for pages…') : h('span.meta', {}, page.url)),
     h('button.reload', {
       onclick: lookAgain, disabled: session.discovering, 'aria-label': 'Reload', title: 'Scan this page again for links', innerHTML: ICONS.refetch,
     }));
@@ -201,6 +196,106 @@ function outline() {
   return rows;
 }
 
+function downloadSettings() {
+  const { least, most } = DOWNLOADS_AT_A_TIME;
+  const number = h('input', { type: 'number', min: least, max: most, required: true, value: downloadsAtATime() });
+  const { show, done } = sheet('sheet.download-settings',
+    h('h2.sheet-title', 'Download settings'),
+    h('label', 'Concurrent downloads', number),
+    h('p.meta', `Maximum pages and images downloaded at once (${least}–${most}). Lower values are gentler on rate-limited sites.`),
+    h('div.sheet-actions',
+      h('button', { onclick: () => done() }, 'Cancel'),
+      h('button.primary', { onclick: () => {
+        if (!number.reportValidity()) return;
+        setDownloadsAtATime(number.valueAsNumber);
+        done();
+      } }, 'Done')));
+  show();
+}
+
+let destination = 'store';
+let form;
+let chosen = [];
+let starting = false;
+const formats = h('div.popup-formats');
+const download = h('button.primary', { onclick: fetchSelected });
+const summary = h('span.meta', { role: 'status' });
+const tabs = h('div.destinations', { role: 'group', 'aria-label': 'Destination' }, [
+  ['store', 'Add to Library', ICONS.library, 'Add to the library without downloading files'],
+  ['export', 'Download As', ICONS.export, 'Download files without adding a book to the library'],
+  ['both', 'Both', svg('<path d="M2 2h6v12H2zM11.5 2v8m-2-2 2 2 2-2M10 14h4"/>'), 'Add to the library and download files'],
+].map(([value, label, icon, title]) => h('button', { value, title, onclick: () => selectDestination(value) },
+  h('span.tool-icon', { innerHTML: icon }), label)));
+
+function updateDownload() {
+  const store = destination === 'store';
+  for (const button of tabs.children) button.setAttribute('aria-pressed', String(button.value === destination));
+  formats.hidden = summary.hidden = store;
+  summary.textContent = chosen.length > 1 ? chosen.length + ' formats · 1 ZIP' : chosen.length ? '1 format' : 'Choose a format';
+  download.textContent = 'Apply to ' + count(session.pageCount, 'Page');
+  download.disabled = starting || !session.pageCount || (!store && (!chosen.length || form.busy));
+}
+
+async function selectDestination(name) {
+  destination = name;
+  updateDownload();
+  if (name === 'store' || formats.childElementCount) return;
+  fill(formats, h('p.meta', 'Loading formats…'));
+  try {
+    const catalog = catalogOf(await enabledPlugins());
+    if (!catalog.length) throw new Error('Enable an export format in Library → Settings → Plugins.');
+    form = new ExportForm(catalog, [], ids => {
+      chosen = ids;
+      updateDownload();
+    });
+    await form.load({ compact: true });
+    fill(formats, form.element);
+  } catch (error) {
+    fill(formats, h('p.error', error.message));
+  }
+}
+
+async function fetchSelected() {
+  starting = true;
+  updateDownload();
+  view.inert = true;
+  try {
+    const exportOnly = destination === 'export';
+    const matches = exportOnly ? [] : await engine('matchingBooks', { tabId: tab.id });
+    let choice = {};
+    if (matches.length) {
+      const target = h('select', { 'aria-label': 'Saved book' }, matches.map(({ id, title }) =>
+        h('option', { value: id }, matches.length > 1 ? title + ' (#' + id + ')' : title)));
+      const { show, done } = sheet('sheet.duplicate',
+        h('h2', 'Already in your library'),
+        target,
+        h('p', 'Merge updates matching pages and adds new ones. Replace removes pages outside this selection.'),
+        h('div.sheet-actions',
+          h('button', { onclick: () => done(null) }, 'Cancel'),
+          h('button', { onclick: () => done({}) }, 'Create new'),
+          h('button', { onclick: () => done({ replacing: Number(target.value) }) }, 'Replace'),
+          h('button.primary', { onclick: () => done({ replacing: Number(target.value), merge: true }) }, 'Merge')));
+      choice = await show();
+      if (!choice) return;
+    }
+    if (destination !== 'store') {
+      if (!await form.save(chosen)) return;
+      const plugins = (await enabledPlugins()).filter(({ metadata }) => chosen.includes(metadata.id));
+      if (plugins.length !== chosen.length) return form.say('Export formats changed. Reopen ReadKnit to refresh.', true);
+      const css = cssOf({ id: choice.replacing, source: JSON.stringify({ address: session.page.url }) }, await readPreferences());
+      Object.assign(choice, { plugins, css, exportOnly });
+    }
+    showFetch = true;
+    await ask('fetchPages', { choice });
+  } catch (error) {
+    failed(error);
+  } finally {
+    view.inert = false;
+    starting = false;
+    updateDownload();
+  }
+}
+
 function render() {
   if (dragged !== null) {
     drawAfterDrag = true;
@@ -208,7 +303,7 @@ function render() {
   }
   drawAfterDrag = false;
   if (!session.page) {
-    fill(view, sleeping);
+    fill(view, context);
     showFetches(session.fetches);
     return;
   }
@@ -223,7 +318,6 @@ function render() {
   fill(view,
     pageCard(session.page),
 
-    session.discovering ? h('p.working', {}, h('span.spinner'), 'Scanning for pages…') : null,
     session.message ? h('p.message', {}, session.message) : null,
 
     h('div.outline-bar',
@@ -239,24 +333,11 @@ function render() {
       h('label.toggle', {},
         h('input', { type: 'checkbox', checked: session.followInternalLinks, onchange: (event) => ask('followInternalLinks', { follow: event.target.checked }) }),
         'Include referenced pages'),
-      info('Also fetch same-site pages linked from each selected page, placing them right after the page that links to them. This can make the book much larger. Pages disallowed for automated clients in robots.txt are skipped.')),
-
-    h('div.fetch-row',
-      h('button.primary', { disabled: !session.pageCount, onclick: () => { showFetch = true; ask('fetchPages'); } }, `Fetch ${count(session.pageCount, 'Page')}`),
-      h('label.downloads', {},
-        'Concurrent downloads',
-        h('input', {
-          type: 'number', min: DOWNLOADS_AT_A_TIME.least, max: DOWNLOADS_AT_A_TIME.most, step: 1, value: String(downloadsAtATime()),
-          onchange: (event) => {
-            const number = Number(event.target.value);
-            if (Number.isInteger(number) && number >= DOWNLOADS_AT_A_TIME.least && number <= DOWNLOADS_AT_A_TIME.most) {
-              setDownloadsAtATime(number);
-            } else {
-              event.target.value = String(downloadsAtATime());
-            }
-          },
-        })),
-      info(`Maximum pages and images downloaded at the same time (${DOWNLOADS_AT_A_TIME.least}–${DOWNLOADS_AT_A_TIME.most}). Higher values are faster; lower values are gentler on rate-limited sites. Saved for future books.`)));
+      info('Also download same-site pages linked from each selected page, placing them right after the page that links to them. This can make the book much larger. Pages disallowed for automated clients in robots.txt are skipped.'),
+      h('span.spacer'),
+      h('button.small.quiet', { onclick: downloadSettings }, h('span.tool-icon', { innerHTML: ICONS.settings }), 'Settings')),
+    tabs, formats, h('div.fetch-row', download, summary));
+  updateDownload();
   showFetches(session.fetches);
   outlineBox.scrollTop = scrolled;
   const ownRow = outlineBox.querySelector('.current-page');
@@ -286,13 +367,29 @@ function render() {
 
 function showFetches(fetches) {
   session.fetches = fetches;
-  view.querySelector('.fetches')?.remove();
-  if (!fetches.length) return;
-  const section = h('section.fetches', h('h2', {}, 'Fetches'), fetches.map(fetchItem));
-  view.append(section);
-  if (showFetch) {
-    section.querySelector('.fetch-item').scrollIntoView({ block: 'nearest' });
-    showFetch = fetches[0].state === 'fetching' && fetches[0].bookId === null;
+  for (const [id, card] of cards) {
+    if (!fetches.some((fetch) => fetch.id === id)) {
+      card.item.remove();
+      cards.delete(id);
+    }
+  }
+  const ordered = fetches.toSorted((a, b) =>
+    Number(b.state === 'fetching') - Number(a.state === 'fetching') || b.id - a.id);
+  for (const [index, fetch] of ordered.entries()) {
+    let card = cards.get(fetch.id);
+    const at = downloads.children[index] ?? null;
+    if (!card) {
+      card = fetchCard(fetch.id, ask, openLibrary);
+      cards.set(fetch.id, card);
+      downloads.insertBefore(card.item, at);
+    } else if (card.item !== at) {
+      downloads.moveBefore(card.item, at);
+    }
+    card.update(fetch);
+  }
+  if (showFetch && fetches.length) {
+    cards.get(fetches[0].id).item.scrollIntoView({ block: 'nearest' });
+    showFetch = false;
   }
 }
 
@@ -302,31 +399,8 @@ async function updateFetches({ refetches }) {
   if (!refetches || active.some((fetch) => fetch.bookId === null)) {
     showFetches(await engine('fetches'));
   } else if (active.length) {
-    showFetches(session.fetches.map((fetch) => refetches[fetch.bookId]?.first ? refetches[fetch.bookId].fetch : fetch));
+    showFetches(session.fetches.map((fetch) => refetches[fetch.bookId]?.fetch.id === fetch.id ? refetches[fetch.bookId].fetch : fetch));
   }
-}
-
-function fetchItem(fetch) {
-  const busy = fetch.state === 'fetching';
-  const open = () => h('button.small.open-book', { onclick: () => openLibrary(fetch.bookId) }, 'Open Book');
-  return h('div.fetch-item', { 'data-fetch': fetch.id },
-    h('div.fetch-head',
-      h('strong.fetch-title', { title: fetch.title }, fetch.title),
-      busy ? null : h('button.small.link', { onclick: () => ask('dismissFetch', { id: fetch.id }), title: 'Remove from this list', 'aria-label': `Remove ${fetch.title} from this list` }, '×')),
-    busy ? [h('progress', { value: fetch.fraction, max: 1 }), h('p.meta', {}, fetch.progressText)] : null,
-    busy && fetch.bookId !== null
-      ? h('p.meta', {}, 'You can start reading stored chapters while the rest download. ', open())
-      : null,
-    busy ? h('button.small', {
-      onclick: () => ask('cancelFetch', { id: fetch.id }), disabled: fetch.cancelling, title: fetch.bookId === null ? 'Cancel fetch without creating a book' : 'Cancel fetch and keep chapters already downloaded',
-    }, 'Cancel') : null,
-    fetch.state === 'done' ? h('p.ok', {}, 'Saved to library. ', open()) : null,
-    fetch.state === 'cancelled' && fetch.bookId === null ? h('p.meta', {}, 'Canceled — no book was created.') : null,
-    fetch.state === 'cancelled' && fetch.bookId !== null
-      ? h('p.meta', {}, 'Canceled — downloaded chapters were kept; remaining pages are marked missing. ', open())
-      : null,
-    fetch.state === 'failed' ? h('p.error', {}, fetch.reason) : null,
-    fetch.failures.length ? h('p.warning', { title: fetch.failures.slice(0, 20).join('\n') }, `${count(fetch.failures.length, 'item')} couldn't be downloaded`) : null);
 }
 
 async function lookAgain() {
@@ -337,25 +411,42 @@ async function lookAgain() {
   }
 }
 
+async function selectTab(id) {
+  fill(view, h('p.working', {}, h('span.spinner'), 'Reading page…'));
+  try {
+    tab = id == null ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0] : await chrome.tabs.get(id);
+    if (!tab.url) {
+      // A reader tab also has a chapter preview frame. Only the top frame identifies the tab.
+      const [own] = await chrome.runtime.getContexts({ contextTypes: ['TAB'], tabIds: [tab.id], frameIds: [0] });
+      tab.url = own?.documentUrl;
+    }
+    const page = await pageInTab();
+    heading.textContent = page || !tab.url || tab.url.startsWith('chrome://newtab/') ? 'New Book' : 'ReadKnit';
+    if (page) await ask('open', { page });
+    else {
+      context = await tabContext(tab, selectTab, openLibrary);
+      await ask('closeSession');
+    }
+  } catch (error) {
+    failed(error);
+  }
+}
+
 async function start() {
-  const asked = new URLSearchParams(location.search).get('tab');
-  [tab] = asked ? [await chrome.tabs.get(Number(asked))] : await chrome.tabs.query({ active: true, currentWindow: true });
-  fill(document.body,
+  document.body.append(h('main.popup-surface',
     h('header.popup-header',
       h('img', { src: 'icons/icon32.png', alt: '' }),
-      h('h1', {}, 'New Book'),
+      heading,
       h('span.spacer'),
       h('button', { onclick: () => openLibrary(), title: 'Open your library to read, edit, and export books' },
         h('span.tool-icon', { innerHTML: ICONS.library }), 'Library')),
-    view);
-  fill(view, h('p.working', {}, h('span.spinner'), 'Reading page…'));
+    view, downloads));
   chrome.runtime.onMessage.addListener((message) => {
-    if (message.type === 'discovered' && message.tabId === tab.id) refresh().catch(failed);
+    if (message.type === 'discovered' && message.tabId === tab?.id) refresh().catch(failed);
   });
   onEngineChange((message) => updateFetches(message).catch(failed));
-  const page = await pageInTab();
-  if (page) await ask('open', { page });
-  else await ask('closeSession');
+  const asked = new URLSearchParams(location.search).get('tab');
+  await selectTab(asked === null ? null : Number(asked));
 }
 
 start().catch(failed);
