@@ -176,7 +176,8 @@ class LibraryPage {
 
   async openQuickAccess() {
     menu.close();
-    this.screen?.flushScroll(true);
+    // Quick access reads recent pages synchronously, even before a pending scroll event.
+    this.screen?.savePosition();
     const place = await quickAccess(this.state.books, ICONS.search);
     if (place) this.navigate(place);
   }

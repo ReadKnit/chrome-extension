@@ -85,6 +85,28 @@ test('download deadlines follow byte progress and release a stalled save for ret
   assert.equal(listeners.size, 0);
 });
 
+test('cancel stops an active download without waiting for the idle deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const canceled = [];
+  const started = Promise.withResolvers();
+  const event = { addListener() {}, removeListener() {} };
+  chrome.downloads = {
+    download: async () => 23,
+    search: async () => {
+      started.resolve();
+      return [{ state: 'in_progress', bytesReceived: 100 }];
+    },
+    cancel: async id => canceled.push(id),
+    onChanged: event, onErased: event,
+  };
+  const request = { to: 'background', command: 'download', jobId: 'active', filename: 'book.epub' };
+  const result = new Promise(resolve => onMessage(request, {}, resolve));
+  await started.promise;
+  onMessage({ ...request, command: 'cancelExport' }, {}, () => {});
+  assert.match((await result).error, /Export canceled/);
+  assert.deepEqual(canceled, [23]);
+});
+
 test('cancel before Chrome assigns a download ID stops the late download', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pending = Promise.withResolvers();

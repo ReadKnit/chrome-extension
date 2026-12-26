@@ -1063,6 +1063,20 @@ test('each book reopens at its own chapter and scroll, with explicit links takin
   await at(reopened, orders[0], 0);
 });
 
+test('quick access captures a scroll before the frame delivers its scroll event', async () => {
+  const book = await openHandbook();
+  const position = await book.locator('iframe.preview[data-ready=true]').evaluate(el => {
+    const view = el.contentWindow;
+    view.scrollTo(0, 420);
+    document.querySelector('.quick-key').click();
+    const saved = JSON.parse(localStorage.getItem('recentPages'))[0].scroll;
+    // Resize can run before the queued scroll event in the same frame.
+    view.dispatchEvent(new Event('resize'));
+    return { saved, visible: view.scrollY };
+  });
+  assert.deepEqual(position, { saved: 420, visible: 420 });
+});
+
 test('quick access opens in the chapter, filters library text and revisits recent pages by keyboard', async () => {
   const book = await openHandbook();
   const frame = book.locator('iframe.preview[data-ready=true]');
@@ -5800,7 +5814,17 @@ test('guided tour follows the popup, reader and collections without changing boo
   await again.close();
   await page.reload();
   await page.locator('.tour-target[aria-label="Settings"]').waitFor();
+  // Freeze the desktop placement to check the layout before resize handlers run.
+  const desktop = await page.locator('.tour').evaluateHandle(card => card.cloneNode(true));
+  assert.ok(await page.locator('.tour').evaluate(card => card.getBoundingClientRect().left > 400));
   await page.setViewportSize({ width: 400, height: 700 });
+  const right = await desktop.evaluate(card => {
+    document.querySelector('.tour-layer').append(card);
+    const edge = card.getBoundingClientRect().right;
+    card.remove();
+    return edge;
+  });
+  assert.ok(right <= 400, `Tour extends to ${right}px after resizing to 400px`);
   for (const [i, control] of readerSteps.entries()) {
     await page.locator(control + '.tour-target').waitFor();
     await checkTourPlacement(page);

@@ -106,7 +106,8 @@ function place(card, target, space, bookRow) {
     side = 'above';
   }
   card.dataset.side = side;
-  card.style.left = left + 'px';
+  // Keep the controls visible even before the next resize event is delivered.
+  card.style.left = `clamp(8px, ${left}px, 100vw - ${width + 8}px)`;
   card.style.top = Math.max(6, top) + 'px';
   card.style.setProperty('--pointer-x', clamp(x - left - 5, width - 10) + 'px');
   card.style.setProperty('--pointer-y', clamp(y - top - 5, height - 10) + 'px');

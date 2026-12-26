@@ -415,10 +415,13 @@ export class BookView {
     // Rewrapping the previous chapter can move a newly opened title by
     // several screens. Keep that title in place as the reader is resized.
     const flow = this.flow;
-    let atTitle = Math.abs(flow.offset) < 2;
+    const titlePosition = () => Math.abs(flow.offset) < 2 ? flow.view.scrollY : null;
+    let titleY = titlePosition();
     frame.contentWindow.addEventListener('resize', () => {
-      if (flow === this.flow && (atTitle || flow.jumping)) {
+      // A scroll can already have moved the viewport before its event arrives.
+      if (flow === this.flow && (flow.view.scrollY === titleY || flow.jumping)) {
         flow.view.scrollBy({ top: -flow.offset, behavior: 'instant' });
+        titleY = titlePosition();
       }
     });
     document.addEventListener('touchstart', () => this.extendFlow(true), { passive: true });
@@ -445,7 +448,7 @@ export class BookView {
       if (frame !== this.preview || !this.flow) return;
       this.pager.reveal();
       this.followScroll();
-      atTitle = Math.abs(flow.offset) < 2;
+      titleY = titlePosition();
       this.refreshProgress();
       clearTimeout(this.saveTimer);
       this.saveTimer = setTimeout(() => this.savePosition(), 200);

@@ -18,19 +18,33 @@ test('reopening the same profile leaves the welcome tab closed', async (t) => {
   assert.ok(!browser.pages().some(page => page.url().includes('?welcome')));
 });
 
-test('the background worker restarts and answers messages after it stops', { timeout: 15000 }, async (t) => {
+test('the background worker restarts and answers messages after it stops', async (t) => {
+  const started = performance.now();
   const context = await freshBrowser(t);
   const page = await libraryPage(context);
+  t.diagnostic(`Browser and library ready in ${Math.round(performance.now() - started)} ms`);
+  await t.test('stop, restart and reply', { timeout: 15000 }, () => checkRestart(context, page));
+});
+
+async function checkRestart(context, page) {
   const cdp = await context.newCDPSession(page);
   const script = `chrome-extension://${id}/background.js`;
   const running = Promise.withResolvers();
   const stopped = Promise.withResolvers();
+  const restarted = Promise.withResolvers();
   let stopping;
+  let sawStop = false;
   cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
     for (const version of versions) {
       if (version.scriptURL !== script) continue;
-      if (version.runningStatus === 'running') running.resolve(version.versionId);
-      if (version.versionId === stopping && version.runningStatus === 'stopped') stopped.resolve();
+      if (version.runningStatus === 'running') {
+        if (sawStop) restarted.resolve();
+        else running.resolve(version.versionId);
+      }
+      if (version.versionId === stopping && version.runningStatus === 'stopped') {
+        sawStop = true;
+        stopped.resolve();
+      }
     }
   });
   await cdp.send('ServiceWorker.enable');
@@ -43,7 +57,8 @@ test('the background worker restarts and answers messages after it stops', { tim
   await cdp.send('ServiceWorker.stopWorker', { versionId: stopping });
   await stopped.promise;
   assert.equal((await probe()).enabled, false);
-});
+  await restarted.promise;
+}
 
 test('Library starts even if reading the manifest file stalls', async (t) => {
   const context = await freshBrowser(t);
