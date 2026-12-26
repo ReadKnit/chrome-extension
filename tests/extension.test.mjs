@@ -2620,6 +2620,36 @@ test('library and popup recover missing download events and save once per export
   }
 });
 
+test('download timeouts explain a pending save in the library and lost progress in the popup', async () => {
+  const page = await openHandbook();
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => {
+    // Accelerate only the download deadlines in the background worker.
+    const schedule = self.setTimeout.bind(self);
+    self.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 120_000 ? 100 : ms, ...args);
+    let first = true;
+    chrome.downloads.download = async () => {
+      if (!first) return 42;
+      first = false;
+      return new Promise(() => {});
+    };
+    chrome.downloads.search = async () => [{ state: 'in_progress', bytesReceived: 0 }];
+    chrome.downloads.cancel = async id => { self.canceled = id; };
+  });
+  await (await exportOptions(page)).getByRole('button', { name: 'Export EPUB' }).click();
+  await page.locator('.task-lines p.error', { hasText: /Download timed out after 2 minutes.*Save As/ })
+    .waitFor({ timeout: 5000 });
+  const tab = await tabShowing(base + '/book/toc.html?timeout');
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  await (await thisPageAlone(popup)).click();
+  await popup.locator('.fetch-item p.error', { hasText: /Download timed out after 2 minutes without progress/ })
+    .waitFor({ timeout: 5000 });
+  assert.equal(await worker.evaluate(() => self.canceled), 42);
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+});
+
 test('a lost library export reply does not block reading or duplicate the next download', async () => {
   const page = await openHandbook();
   await page.evaluate(() => {

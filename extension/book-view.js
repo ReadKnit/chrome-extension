@@ -388,6 +388,11 @@ export class BookView {
       if (!this.chapterHint.hidden || this.hintTimer) this.hideChapterHint();
       this.peekTitleBar(event, frame);
     });
+    // Prepare the previous chapter before the first wheel gesture. Chrome's
+    // native scroll distance can differ from the reported wheel delta.
+    document.documentElement.addEventListener('pointerenter', () => {
+      if (frame.contentWindow.scrollY === 0) this.extendFlow(true);
+    });
     frame.contentWindow.addEventListener('wheel', event => {
       // A short chapter or a scroll at the bottom won't fire a scroll event.
       this.pager.reveal();
