@@ -13,17 +13,29 @@ followReadingTheme();
 
 let tab = null;
 let session = null;
+let pendingEdits = 0;
 
 function failed(error) {
   fill(view, h('p.error', {}, error.message));
 }
 
 async function ask(command, details = {}) {
+  // Apply sends the displayed snapshot, so wait for every edit and its refresh.
+  const refreshSelection = !['cancelFetch', 'dismissFetch'].includes(command);
+  if (refreshSelection) {
+    pendingEdits++;
+    download.disabled = true;
+  }
   try {
     await engine(command, { tabId: tab.id, ...details });
-    if (!['cancelFetch', 'dismissFetch'].includes(command)) await refresh();
+    if (refreshSelection) await refresh();
   } catch (error) {
     failed(error);
+  } finally {
+    if (refreshSelection) {
+      pendingEdits--;
+      if (session?.page) updateDownload();
+    }
   }
 }
 
@@ -233,7 +245,7 @@ function updateDownload() {
   formats.hidden = summary.hidden = store;
   summary.textContent = chosen.length > 1 ? chosen.length + ' formats · 1 ZIP' : chosen.length ? '1 format' : 'Choose a format';
   download.textContent = 'Apply to ' + count(session.pageCount, 'Page');
-  download.disabled = starting || !session.pageCount || (!store && (!chosen.length || form.busy));
+  download.disabled = starting || pendingEdits > 0 || !session.pageCount || (!store && (!chosen.length || form.busy));
 }
 
 async function selectDestination(name) {

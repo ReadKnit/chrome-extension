@@ -695,6 +695,36 @@ async function scanned(popup) {
   await popup.locator('button.reload:enabled').waitFor({ timeout: 30_000 });
 }
 
+test('Apply cannot submit the previous selection while popup edits are pending', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?pending-edits');
+  const popup = await popupOver(tab);
+  await scanned(popup);
+  await popup.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    const pending = Promise.withResolvers();
+    window.releaseEdit = pending.resolve;
+    window.submitted = [];
+    chrome.runtime.sendMessage = async message => {
+      if (message.command === 'checkAll') await pending.promise;
+      if (message.command === 'submitPages') {
+        window.submitted.push(message.request.selection.pageCount);
+        return {};
+      }
+      return send(message);
+    };
+  });
+  await popup.getByRole('button', { name: 'Deselect All' }).click();
+  const apply = popup.locator('.fetch-row .primary');
+  await apply.evaluate(button => button.click());
+  assert.deepEqual(await popup.evaluate(() => window.submitted), []);
+  await popup.evaluate(() => window.releaseEdit());
+  await popup.locator('.outline-bar', { hasText: /^0 of / }).waitFor();
+  assert.ok(await apply.isDisabled());
+  await rowOf(popup, 'This page').locator('input').check();
+  await applyTo(popup, 1).click();
+  assert.deepEqual(await popup.evaluate(() => window.submitted), [1]);
+});
+
 test('combines the feed and sitemap into one list with each page shown once', async () => {
   const tab = await tabShowing(`${base}/book/news.html`);
   const popup = await popupOver(tab);
@@ -1061,6 +1091,20 @@ test('each book reopens at its own chapter and scroll, with explicit links takin
   await at(reopened, orders[0], 302);
   await reopened.goto(`chrome-extension://${id}/library.html?book=${handbook}&chapter=${orders[0]}`);
   await at(reopened, orders[0], 0);
+});
+
+test('quick access captures a scroll before the frame delivers its scroll event', async () => {
+  const book = await openHandbook();
+  const position = await book.locator('iframe.preview[data-ready=true]').evaluate(el => {
+    const view = el.contentWindow;
+    view.scrollTo(0, 420);
+    document.querySelector('.quick-key').click();
+    const saved = JSON.parse(localStorage.getItem('recentPages'))[0].scroll;
+    // Resize can run before the queued scroll event in the same frame.
+    view.dispatchEvent(new Event('resize'));
+    return { saved, visible: view.scrollY };
+  });
+  assert.deepEqual(position, { saved: 420, visible: 420 });
 });
 
 test('quick access opens in the chapter, filters library text and revisits recent pages by keyboard', async () => {
@@ -2274,6 +2318,149 @@ test('floating chapter controls show title-only tooltips, fade and support keybo
   assert.equal(await pager.locator('.pager-controls').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
 });
 
+async function openSpeechChapter(book, reducedMotion) {
+  await book.emulateMedia({ reducedMotion });
+  await book.setViewportSize({ width: 900, height: 440 });
+  await setReadingMode(book, 'Single page');
+  const frame = book.locator('iframe.preview[data-ready=true]');
+  await frame.evaluate(el => {
+    const chapter = el.contentDocument.querySelector('.rk-chapter');
+    chapter.replaceChildren(...Array.from({ length: 20 }, (_, index) => {
+      const paragraph = el.contentDocument.createElement('p');
+      paragraph.textContent = `Paragraph ${index}.`;
+      paragraph.style.height = '130px';
+      return paragraph;
+    }));
+  });
+  await book.getByRole('button', { name: 'Speak', exact: true }).click();
+  await book.frameLocator('iframe.preview').locator('.readknit-speaking').waitFor();
+  await frame.hover();
+  return frame;
+}
+
+test('Speak releases an in-progress auto-scroll on the first wheel input', async () => {
+  const book = await openHandbook();
+  await book.evaluate(fakeVoices);
+  const frame = await openSpeechChapter(book, 'no-preference');
+  await frame.evaluate(el => {
+    const view = el.contentWindow;
+    view.addEventListener('wheel', () => { el.start = view.scrollY; }, { once: true, capture: true });
+  });
+  await book.evaluate(() => {
+    for (let i = 0; i < 4; i++) window.finishSaying();
+  });
+  await book.waitForFunction(() => document.querySelector('iframe.preview').contentWindow.scrollY > 0);
+  for (let i = 1; i <= 6; i++) {
+    await book.mouse.wheel(0, 40);
+    await book.evaluate(() => window.finishSaying());
+    await book.waitForFunction(n => {
+      const el = document.querySelector('iframe.preview');
+      return Math.abs(el.contentWindow.scrollY - el.start - 40 * n) <= 1;
+    }, i, { timeout: 1500 });
+  }
+  await delay(500);
+  assert.equal(await frame.evaluate(el => el.contentWindow.scrollY - el.start), 240);
+});
+
+test('Speak yields to manual scrolling and follows again when the reader returns', async () => {
+  const book = await openHandbook();
+  await book.evaluate(fakeVoices);
+  const frame = await openSpeechChapter(book, 'reduce');
+  const position = () => frame.evaluate(el => el.contentWindow.scrollY);
+  const highlight = book.frameLocator('iframe.preview').locator('.readknit-speaking');
+  await book.mouse.wheel(0, 1600);
+  await waitUntil(async () => await position() > 1000, 'reader scrolled away');
+  const away = await position();
+  const first = await highlight.textContent();
+  await delay(500);
+  await book.evaluate(() => window.finishSaying());
+  assert.notEqual(await highlight.textContent(), first);
+  assert.equal(await position(), away);
+  const count = await book.evaluate(() => window.spoken.length);
+  await highlight.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  assert.ok(await position() < away);
+  assert.equal(await book.evaluate(() => window.spoken.length), count);
+
+  // Following resumes as playback advances past the bottom edge.
+  await delay(500);
+  const back = await position();
+  for (let i = 0; i < 4; i++) {
+    await book.evaluate(() => window.finishSaying());
+  }
+  assert.ok(await position() > back);
+  await frame.evaluate(el => el.contentWindow.scrollTo(0, 0));
+  await waitUntil(async () => await position() === 0, 'reader scrolled back to the top');
+  // Finishing the chapter while away must not navigate the reader.
+  await book.evaluate(() => {
+    for (let i = 0; i < 20 && window.isSaying(); i++) window.finishSaying();
+  });
+  assert.equal(await position(), 0);
+  assert.equal(await highlight.textContent(), 'Paragraph 19.');
+  assert.equal(await book.evaluate(() => window.isSaying()), false);
+  await revealTitleBar(book);
+  await book.getByRole('button', { name: 'Stop speaking' }).click();
+});
+
+test('Continuous scrolling keeps a pending Speak request on the new chapter', async () => {
+  const book = await openHandbook();
+  await book.evaluate(fakeVoices, true);
+  await setReadingMode(book, 'Continuous');
+  await book.getByRole('button', { name: 'Speak', exact: true }).click();
+  await book.getByText('No local voices available in Chrome').waitFor();
+  await book.keyboard.press('Meta+ArrowRight');
+  const title = book.frameLocator('iframe.preview').locator('.rk-chapter[aria-current] > .title_head');
+  const next = await chaptersOf(book).nth(1).textContent();
+  await title.filter({ hasText: next }).waitFor({ timeout: 3000 });
+  await book.evaluate(() => window.naturalVoicesOn());
+  await book.waitForFunction(() => window.isSaying(), null, { timeout: 3000 });
+  assert.deepEqual(await book.evaluate(() => window.spoken.map(item => item.text)), [next]);
+});
+
+test('Continuous scrolling crosses chapters while Speak is playing or paused', async () => {
+  const book = await openHandbook();
+  await book.evaluate(fakeVoices);
+  await setReadingMode(book, 'Continuous');
+  const button = name => book.getByRole('button', { name, exact: true });
+  const frame = book.locator('iframe.preview[data-ready=true]');
+  const chapters = book.frameLocator('iframe.preview').locator('.rk-chapter');
+  const waitForHighlight = index => chapters.nth(index).locator('.readknit-speaking').waitFor({ timeout: 3000 });
+  await button('Speak').click();
+  await waitForHighlight(0);
+  await frame.evaluate(el => {
+    el.original = el.contentDocument;
+    el.contentWindow.scrollTo(0, el.contentDocument.body.scrollHeight);
+  });
+  const next = chapters.nth(1).locator('.title_head');
+  await next.waitFor({ timeout: 3000 });
+  await next.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await frame.hover();
+  await book.mouse.wheel(0, 310);
+  await waitForHighlight(1);
+  assert.equal(await book.locator('.pager-position strong').textContent(), '2');
+  assert.equal(await book.evaluate(() => window.isSaying()), true);
+  await revealTitleBar(book);
+  await button('Pause').click();
+  const count = await book.evaluate(() => window.spoken.length);
+  await frame.hover();
+  await book.mouse.wheel(0, -310);
+  await waitForHighlight(0);
+  assert.equal(await book.locator('.pager-position strong').textContent(), '1');
+  assert.equal(await book.evaluate(() => window.spoken.length), count);
+  await revealTitleBar(book);
+  await button('Read aloud').click();
+  await book.evaluate(() => {
+    while (window.isSaying() && document.querySelector('.pager-position strong').textContent === '1') {
+      window.finishSaying();
+    }
+  });
+  await waitForHighlight(1);
+  assert.equal(await book.evaluate(() => window.spoken.at(-1).text), await next.textContent());
+  assert.ok(await frame.evaluate(el => el.original === el.contentDocument));
+  await revealTitleBar(book);
+  await button('Stop speaking').click();
+  assert.equal(await chapters.locator('.readknit-speaking').count(), 0);
+});
+
 test('scrolling across a chapter break keeps both chapters in the same document', async () => {
   const book = await openHandbook();
   await setReadingMode(book, 'Continuous');
@@ -2471,7 +2658,7 @@ function originalName(path) {
 
 async function downloadsSince(book, started, named) {
   const message = book.locator('.task-lines p.ok', { hasText: named });
-  const failed = book.locator('.task-lines p.error', { hasText: 'Couldn\'t export' });
+  const failed = book.locator('.task-lines p.error', { hasText: /Couldn't export|Couldn't save/ });
   // A prior export with the same name may still be visible while options save.
   const items = await waitUntil(async () => {
     const found = await book.evaluate(after => chrome.downloads.search({ startedAfter: after, state: 'complete' }), started);
@@ -2588,6 +2775,7 @@ test('library and popup recover missing download events and save once per export
     await sheet.getByRole('button', { name: 'Export EPUB' }).click();
     const saved = page.locator('.task-lines p.ok', { hasText: 'Saved to Downloads' });
     await saved.waitFor({ timeout: 8000 });
+    if (count === 1) await screenshot(page, 'export-saved-1280');
     assert.equal((await files()).length, count);
     await saved.getByRole('button', { name: 'Dismiss' }).click();
   }
@@ -2604,6 +2792,78 @@ test('library and popup recover missing download events and save once per export
     assert.equal(item.state, 'complete');
     assert.ok(unzipped(readFileSync(item.filename)).has('META-INF/container.xml'));
   }
+});
+
+async function checkExportNotice(line) {
+  const title = await line.locator('.task-name').boundingBox();
+  const message = line.locator('.task-says');
+  const box = await message.boundingBox();
+  if (line.page().viewportSize().width === 400) {
+    assert.ok(box.y >= title.y + title.height && Math.abs(title.x - box.x) < 1);
+  } else {
+    assert.ok(box.x >= title.x + title.width + 6 && Math.abs(title.y - box.y) < 1,
+      'The title and the first line of the status must align on desktop');
+  }
+  assert.ok(await message.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + 2, box.top + 2));
+  }), 'Export message is covered');
+  assert.ok(await message.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+    'Export message is clipped');
+  const dismiss = await line.getByRole('button', { name: 'Dismiss' }).boundingBox();
+  assert.ok(dismiss.x >= title.x + title.width && dismiss.x + dismiss.width <= line.page().viewportSize().width);
+}
+
+test('download timeouts explain a pending save in the library and lost progress in the popup', async () => {
+  const page = await libraryPage();
+  // Stay on the Library landing page, which has no reader toolbar dividers.
+  await page.locator('body.ready').waitFor();
+  await page.evaluate(async () => (await import('./messages.js')).engine('sample'));
+  await page.reload();
+  await page.locator('section.settings > h1').waitFor({ timeout: 5000 });
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => {
+    // Accelerate only the download deadlines in the background worker.
+    const schedule = self.setTimeout.bind(self);
+    self.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 120_000 ? 100 : ms, ...args);
+    let first = true;
+    chrome.downloads.download = async () => {
+      if (!first) return 42;
+      first = false;
+      return new Promise(() => {});
+    };
+    chrome.downloads.search = async () => [{ state: 'in_progress', bytesReceived: 0 }];
+    chrome.downloads.cancel = async id => { self.canceled = id; };
+  });
+  await page.locator('#sidebar .book-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Export Selection' }).click();
+  await page.locator('dialog.export-sheet').getByRole('button', { name: 'Export EPUB' }).click();
+  const error = page.locator('.task-lines p.error', { hasText: /Download timed out after 2 minutes.*Save As/ });
+  await error.waitFor({ timeout: 5000 });
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 700 });
+    if (width === 400) {
+      const hide = page.getByRole('button', { name: 'Hide sidebar', exact: true });
+      if (await hide.isVisible()) await hide.click();
+      await page.locator('#sidebar').waitFor({ state: 'hidden' });
+    }
+    assert.ok(await page.locator('section.settings > .task-lines').evaluate(el => {
+      const style = getComputedStyle(el);
+      return parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderBottomWidth) > 0;
+    }), 'The Library status row needs top and bottom dividers');
+    await checkExportNotice(error);
+    assert.doesNotMatch(await error.innerText(), /Couldn't export: Couldn't save/);
+    await screenshot(page, 'download-timeout-' + width);
+  }
+  const tab = await tabShowing(base + '/book/toc.html?timeout');
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  await (await thisPageAlone(popup)).click();
+  await popup.locator('.fetch-item p.error', { hasText: /Download timed out after 2 minutes without progress/ })
+    .waitFor({ timeout: 5000 });
+  assert.equal(await worker.evaluate(() => self.canceled), 42);
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
 });
 
 test('a lost library export reply does not block reading or duplicate the next download', async () => {
@@ -5544,8 +5804,8 @@ test('move selected books together and refetch the selection from the sidebar me
   await screenshot(page.locator('#sidebar'), 'bulk-rearrange');
   await row(first).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: '2 selected books' });
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export Selection', 'New Collection with Selection', 'Move To', 'Download Again', 'Delete Selection']);
-  await menu.getByRole('menuitem', { name: 'Download Again' }).click();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export Selection', 'Move to New Collection', 'Move To', 'Sync with Source', 'Delete Selection']);
+  await menu.getByRole('menuitem', { name: 'Sync with Source' }).click();
   const refetches = await waitUntil(async () => {
     const tasks = await page.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.refetches);
     return [first, last].every(id => tasks[id]?.first === undefined && tasks[id]?.fetch.state === 'done') && tasks;
@@ -5800,7 +6060,17 @@ test('guided tour follows the popup, reader and collections without changing boo
   await again.close();
   await page.reload();
   await page.locator('.tour-target[aria-label="Settings"]').waitFor();
+  // Freeze the desktop placement to check the layout before resize handlers run.
+  const desktop = await page.locator('.tour').evaluateHandle(card => card.cloneNode(true));
+  assert.ok(await page.locator('.tour').evaluate(card => card.getBoundingClientRect().left > 400));
   await page.setViewportSize({ width: 400, height: 700 });
+  const right = await desktop.evaluate(card => {
+    document.querySelector('.tour-layer').append(card);
+    const edge = card.getBoundingClientRect().right;
+    card.remove();
+    return edge;
+  });
+  assert.ok(right <= 400, `Tour extends to ${right}px after resizing to 400px`);
   for (const [i, control] of readerSteps.entries()) {
     await page.locator(control + '.tour-target').waitFor();
     await checkTourPlacement(page);

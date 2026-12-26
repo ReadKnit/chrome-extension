@@ -70,16 +70,21 @@ function duplicateDecision(tabId, message = {}) {
   });
 }
 
+const DOWNLOAD_TIMEOUT = 120_000;
+
 async function download(url, filename, signal) {
   let id, changed, erased, timer, idle, cancel;
   const starting = chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
   try {
-    id = await exportStep(signal, 'starting the download', () => starting);
+    id = await exportStep(signal, 'starting the download', () => starting, DOWNLOAD_TIMEOUT,
+      'Download timed out after 2 minutes waiting for Chrome to start the save. Check for a Save As prompt.');
     const item = await new Promise((resolve, reject) => {
       let bytes = -1;
       const progress = () => {
         clearTimeout(idle);
-        idle = setTimeout(() => reject(new Error('Download stalled. Check Chrome Downloads for a pause or prompt.')), 120_000);
+        idle = setTimeout(() => reject(new Error(
+          'Download timed out after 2 minutes without progress. Check Chrome Downloads for a pause or prompt.',
+        )), DOWNLOAD_TIMEOUT);
       };
       // State events can be missed. Recheck the same ID until Chrome confirms
       // a terminal state, and reset the idle deadline only on byte progress.

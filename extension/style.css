@@ -305,7 +305,19 @@ button.tool[hidden] { display: none; }
 .status-lines progress { width: 120px; margin: 0; }
 .task-name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
 .task-says { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-lines .error { flex-wrap: wrap; align-items: flex-start; }
+.task-lines .error :is(.task-name, .task-says) { padding-block: 4px; }
+.task-lines .error .task-says { flex-basis: 13em; white-space: normal; overflow-wrap: anywhere; }
+.task-lines:has(.error) { max-height: 40vh; overflow-y: auto; }
+.task-lines > p.error { flex-shrink: 0; }
+@media (max-width: 650px) {
+  .task-lines .error .task-name { flex: 1; max-width: none; }
+  .task-lines .error .task-says { order: 1; flex-basis: 100%; }
+}
 section.settings > .task-lines { margin: -12px 0 12px; border-top: none; }
+section.settings > .task-lines:has(.error) {
+  margin: -14px -12px 24px; border-block: 1px solid var(--line); background: var(--panel);
+}
 .status-lines > p.new-pages { font-size: 13px; }
 .status-lines > p.new-pages::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-solid); }
 button.dismiss { flex: none; width: 22px; min-height: 22px; height: 22px; margin-left: auto; padding: 0; border: none; border-radius: 5px; background: none; color: var(--secondary); }

@@ -106,7 +106,8 @@ function place(card, target, space, bookRow) {
     side = 'above';
   }
   card.dataset.side = side;
-  card.style.left = left + 'px';
+  // Keep the controls visible even before the next resize event is delivered.
+  card.style.left = `clamp(8px, ${left}px, 100vw - ${width + 8}px)`;
   card.style.top = Math.max(6, top) + 'px';
   card.style.setProperty('--pointer-x', clamp(x - left - 5, width - 10) + 'px');
   card.style.setProperty('--pointer-y', clamp(y - top - 5, height - 10) + 'px');
@@ -287,32 +288,34 @@ function startReader(book) {
   const mac = navigator.platform.startsWith('Mac');
   const row = () => page.bookList.querySelector('.book-row:focus') ??
     page.bookList.querySelector('.book-row.selected') ?? page.bookList.querySelector('.book-row');
-  const pager = {
-    target: () => book.pager.element, accept: clickedButton,
-    text: 'Scroll or move the pointer to see your chapter and progress. Hover over an arrow for the title, then click to jump.' +
-      (mac ? ' Hold ⌘ to see shortcuts.' : ''),
-  };
+
   tour('reader', [
     {
       target: () => book.settingsButton, accept: clicked,
-      text: 'Welcome to the reader. Try each highlighted control or use the arrows to look around. Settings is where you manage updates and MCP.',
+      text: 'Content, MCP and plugins configurations',
     },
     {
       target: () => book.toolsButton, panel: book.tools.element,
-      text: 'Use Reading Tools to change the font, theme and layout.',
+      text: 'Reading text typeface, layout, and color themes',
     },
     {
       target: () => book.speakButton, accept: clicked,
-      text: 'Use Speak to listen to the book and choose a voice and speed.',
+      text: 'Listen and chose the reading voice and speed',
     },
     {
       target: () => book.modeButtons, accept: clickedButton,
-      text: 'Continuous lets you scroll across chapters. Single page stops at each chapter break. Scroll up to bring the top bar back.',
+      text: 'Chose between continuous scrolling or one chapter at a time',
     },
-    ...(book.pager.element.hidden ? [] : [pager]),
+    ...(book.pager.element.hidden ? [] : [
+      {
+      target: () => book.pager.element, accept: clickedButton,
+      text: 'Move between chapters from the arrows below.' +
+        (mac ? ' Hold ⌘ to see shortcuts.' : ''),
+    }
+    ]),
     {
       target: () => book.chaptersButton, panel: book.contents,
-      text: 'Open the table of contents to jump to a chapter or heading.',
+      text: 'Use this button to see and navigate through the full table of content',
       leave: delta => {
         if (delta > 0 && page.folded) {
           page.fold(false, { remember: false });
@@ -322,23 +325,19 @@ function startReader(book) {
     },
     {
       target: () => page.quickKey, accept: clicked,
-      text: `Press ${mac ? '⌘K' : 'Ctrl+K'} for Quick access. Reopen a recent page or search your library. Use ↑ and ↓ to choose a result and Enter to open it.`,
+      text: `Search your library or press ${mac ? '⌘K' : 'Ctrl+K'} for quick open and recently visited content`,
     },
     {
       target: row, bookRow: true, accept: clicked,
-      text: `Use ↑ or ↓ to select a book and Enter to open it. Hold Shift to extend the selection. ${mac ? '⌘' : 'Ctrl'}-click to toggle books or press ${mac ? '⌘A' : 'Ctrl+A'} to select all. Right-click for actions.`,
+      text: `Navigate the library with ↑ or ↓ keys, Enter to open, hold Shift, ${mac ? '⌘' : 'Ctrl'}-click, or press ${mac ? '⌘A' : 'Ctrl+A'} for multi-selection. Right-click for actions.`,
     },
     {
       target: () => page.rearrange, accept: clicked,
-      text: 'Rearrange shows drag handles. Drag books into order or onto a collection. Click to select books, then use the folder-plus button to group them.',
+      text: 'Toggle the library rearrange mode for easier content organization',
     },
     {
-      target: () => page.selectionButton.hidden ? page.sortButtons : page.selectionButton, accept: clickedButton,
-      get text() {
-        return page.selectionButton.hidden
-          ? 'Sort by date added or title. Click again to reverse the order, then once more to turn sorting off.'
-          : 'Click the selection count to move or export books together. Press Esc to clear the selection and see the sort buttons.';
-      },
+      target: () => page.sortButtons, accept: clickedButton,
+      text: 'Library sort options by recency or alphabetically'
     },
   ], () => page.finishTour());
 }

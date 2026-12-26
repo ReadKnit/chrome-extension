@@ -60,14 +60,14 @@ export async function sendExport(message, signal) {
 }
 
 // Limit individual stages, so a batch of many books can keep making progress.
-export async function exportStep(signal, stage, run, timeout = 120_000) {
+export async function exportStep(signal, stage, run, timeout = 120_000, message = `Timed out while ${stage}.`) {
   signal?.throwIfAborted();
   let timer, stop;
   try {
     const interrupted = new Promise((_, reject) => {
       stop = () => reject(signal.reason);
       signal?.addEventListener('abort', stop, { once: true });
-      timer = setTimeout(() => reject(new Error(`Timed out while ${stage}.`)), timeout);
+      timer = setTimeout(() => reject(new Error(message)), timeout);
     });
     return await Promise.race([run(), interrupted]);
   } finally {

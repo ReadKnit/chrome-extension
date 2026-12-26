@@ -4,6 +4,7 @@ import { moveMenuFocus } from './menu.js';
 
 const KEY = 'speech';
 const RATES = { least: 0.5, most: 2, step: 0.1 };
+const INPUT_GRACE_MS = 350;
 const BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, dt, dd, figcaption, th, td';
 const SKIPPED = '.source_host, .credits, pre, script, style';
 
@@ -122,6 +123,7 @@ export class Speech {
   enableParagraphPlayback(document) {
     this.hover = new AbortController();
     const { signal } = this.hover;
+    this.watchScrolling(document.ownerDocument.defaultView, signal);
     // Use a single hover button per chapter, even for long books.
     const jump = h('button.readknit-play', {
       type: 'button', 'aria-label': 'Read from here', title: 'Read from here', innerHTML: ICONS.play,
@@ -137,7 +139,10 @@ export class Speech {
       jump.remove();
     };
     signal.addEventListener('abort', clear, { once: true });
-    document.addEventListener('mouseover', (event) => {
+    // A stationary pointer crosses many paragraphs during a scroll.
+    // Only move the hover control when the pointer itself moves.
+    document.addEventListener('pointermove', (event) => {
+      if (event.buttons || event.pointerType === 'touch') return;
       const target = event.target.closest(BLOCKS);
       if (!target || target === jump.parentElement || !readable(target) || !/[\p{L}\p{N}]/u.test(target.innerText)) return;
       target.classList.add('readknit-target');
@@ -147,7 +152,7 @@ export class Speech {
     }, { signal });
   }
 
-  shown(document, chapter) {
+  shown(document, chapter, { scroll = true } = {}) {
     if (!this.open) {
       return;
     }
@@ -155,18 +160,17 @@ export class Speech {
     const { block, sentence } = this;
     const playing = this.playing || this.continuing;
     this.continuing = false;
-    this.silence();
+    // Keep the first voice request alive if the reader scrolls during discovery.
+    if (this.playing) this.silence();
     this.load(document, chapter);
     if (same) {
       this.block = Math.min(block, Math.max(0, this.blocks.length - 1));
       this.sentence = sentence;
     }
-    if (playing) {
-      this.play();
-    } else {
-      this.mark();
-      this.refresh();
-    }
+    // A continuous scroll or pager jump already positions the chapter.
+    this.mark(scroll);
+    if (playing) this.play();
+    else this.refresh();
   }
 
   load(document, chapter) {
@@ -197,6 +201,7 @@ export class Speech {
 
   pause() {
     this.playing = false;
+    this.cancelFollow();
     this.silence();
     this.refresh();
   }
@@ -220,6 +225,8 @@ export class Speech {
   seek(element) {
     const index = this.blocks.findIndex((block) => block.element === element);
     if (index < 0) return;
+    // Read from here explicitly resumes following at the clicked paragraph.
+    this.busyUntil = 0;
     this.block = index;
     this.sentence = 0;
   }
@@ -235,8 +242,12 @@ export class Speech {
     if (!block) {
       this.playing = false;
       this.unmark();
-      this.continuing = this.next();
-      this.note = this.continuing ? '' : 'Reached the end of the book.';
+      // An already loaded chapter can call shown() before next() returns.
+      this.continuing = true;
+      if (!this.next()) {
+        this.continuing = false;
+        this.note = 'Reached the end of the book.';
+      }
       this.refresh();
       return;
     }
@@ -266,6 +277,13 @@ export class Speech {
       onEvent: (event) => {
         if (event.type === 'end' && turn === this.turn) {
           this.sentence += 1;
+          // Turning the page would replace the passage being inspected.
+          // Leave the cursor at the boundary so Play can continue from it.
+          if (this.sentence === sentences.length && this.block === this.blocks.length - 1 &&
+              (this.offscreen || this.interacting)) {
+            this.pause();
+            return;
+          }
           this.speak();
         } else if (event.type === 'error') {
           failed(event.errorMessage ?? 'speech playback stopped');
@@ -274,21 +292,90 @@ export class Speech {
     }).catch((error) => failed(error.message));
   }
 
-  mark() {
-    const element = this.blocks[this.block]?.element;
-    if (!element || element.classList.contains('readknit-speaking')) {
+  watchScrolling(view, signal) {
+    const options = { passive: true, signal };
+    this.pressed = false;
+    this.busyUntil = 0;
+    signal.addEventListener('abort', () => this.cancelFollow(), { once: true });
+    const interrupt = () => {
+      this.busyUntil = performance.now() + INPUT_GRACE_MS;
+      this.cancelFollow();
+    };
+    view.addEventListener('wheel', interrupt, options);
+    view.addEventListener('touchmove', interrupt, options);
+    view.addEventListener('keydown', interrupt, options);
+    view.addEventListener('pointerdown', () => {
+      this.pressed = true;
+      interrupt();
+    }, options);
+    const release = () => { this.pressed = false; };
+    for (const event of ['pointerup', 'pointercancel', 'blur']) view.addEventListener(event, release, options);
+    view.addEventListener('scroll', () => {
+      if (view.scrollY !== this.followY) interrupt();
+    }, options);
+  }
+
+  cancelFollow() {
+    cancelAnimationFrame(this.followFrame);
+    this.followFrame = null;
+    this.followY = null;
+  }
+
+  get interacting() {
+    return this.pressed || performance.now() < this.busyUntil || !this.document.ownerDocument.getSelection().isCollapsed;
+  }
+
+  get offscreen() {
+    if (!this.marked || this.followFrame != null) return false;
+    const { top, bottom } = this.marked.getBoundingClientRect();
+    return bottom <= 0 || top >= this.marked.ownerDocument.defaultView.innerHeight;
+  }
+
+  center() {
+    const view = this.marked.ownerDocument.defaultView;
+    if (view.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.marked.scrollIntoView({ block: 'center', behavior: 'instant' });
+      this.followY = view.scrollY;
       return;
     }
+
+    // Own only the speech animation. Cancelling a native smooth scroll by
+    // writing scrollTop during wheel input can also cancel the user's momentum.
+    const { top, bottom } = this.marked.getBoundingClientRect();
+    const distance = (top + bottom - view.innerHeight) / 2;
+    const from = this.followY = view.scrollY;
+    const start = performance.now();
+    const step = now => {
+      if (view.scrollY !== this.followY || this.interacting) {
+        this.cancelFollow();
+        return;
+      }
+      const progress = Math.min(1, Math.max(0, now - start) / 300);
+      const eased = progress * progress * (3 - 2 * progress);
+      view.scrollTo({ top: from + distance * eased, behavior: 'instant' });
+      this.followY = view.scrollY;
+      this.followFrame = progress < 1 ? requestAnimationFrame(step) : null;
+    };
+    this.followFrame = requestAnimationFrame(step);
+  }
+
+  mark(scroll = true) {
+    const element = this.blocks[this.block]?.element;
+    if (!element || element === this.marked) return;
+    // Check the outgoing highlight before moving it. Once the reader has
+    // left it behind, only follow again when playback comes back into view.
+    const follow = scroll && !this.offscreen && !this.interacting;
     this.unmark();
+    this.marked = element;
     element.classList.add('readknit-speaking');
     const { top, bottom } = element.getBoundingClientRect();
-    if (top < 0 || bottom > element.ownerDocument.defaultView.innerHeight) {
-      element.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    }
+    if (follow && (top < 0 || bottom > element.ownerDocument.defaultView.innerHeight)) this.center();
   }
 
   unmark() {
-    this.document?.querySelectorAll('.readknit-speaking').forEach((element) => element.classList.remove('readknit-speaking'));
+    this.marked?.classList.remove('readknit-speaking');
+    this.marked = null;
+    this.cancelFollow();
   }
 
   buildControls() {

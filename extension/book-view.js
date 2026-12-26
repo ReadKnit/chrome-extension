@@ -388,6 +388,11 @@ export class BookView {
       if (!this.chapterHint.hidden || this.hintTimer) this.hideChapterHint();
       this.peekTitleBar(event, frame);
     });
+    // Prepare the previous chapter before the first wheel gesture. Chrome's
+    // native scroll distance can differ from the reported wheel delta.
+    document.documentElement.addEventListener('pointerenter', () => {
+      if (frame.contentWindow.scrollY === 0) this.extendFlow(true);
+    });
     frame.contentWindow.addEventListener('wheel', event => {
       // A short chapter or a scroll at the bottom won't fire a scroll event.
       this.pager.reveal();
@@ -415,10 +420,13 @@ export class BookView {
     // Rewrapping the previous chapter can move a newly opened title by
     // several screens. Keep that title in place as the reader is resized.
     const flow = this.flow;
-    let atTitle = Math.abs(flow.offset) < 2;
+    const titlePosition = () => Math.abs(flow.offset) < 2 ? flow.view.scrollY : null;
+    let titleY = titlePosition();
     frame.contentWindow.addEventListener('resize', () => {
-      if (flow === this.flow && (atTitle || flow.jumping)) {
+      // A scroll can already have moved the viewport before its event arrives.
+      if (flow === this.flow && (flow.view.scrollY === titleY || flow.jumping)) {
         flow.view.scrollBy({ top: -flow.offset, behavior: 'instant' });
+        titleY = titlePosition();
       }
     });
     document.addEventListener('touchstart', () => this.extendFlow(true), { passive: true });
@@ -445,7 +453,7 @@ export class BookView {
       if (frame !== this.preview || !this.flow) return;
       this.pager.reveal();
       this.followScroll();
-      atTitle = Math.abs(flow.offset) < 2;
+      titleY = titlePosition();
       this.refreshProgress();
       clearTimeout(this.saveTimer);
       this.saveTimer = setTimeout(() => this.savePosition(), 200);
@@ -509,7 +517,7 @@ export class BookView {
 
   followScroll() {
     const flow = this.flow;
-    if (flow.jumping || this.navigation.loading || this.speech.open) return;
+    if (flow.jumping || this.navigation.loading) return;
     const page = flow.reading();
     if (page === flow.active) return;
     const place = { book: this.id, chapter: page.order };
@@ -517,11 +525,12 @@ export class BookView {
     this.activate(page);
     this.navigation.steps.followChapter({ ...place, scroll: flow.offset });
     this.savePosition(false);
+    this.speech.shown(page.root, page.order, { scroll: false });
   }
 
   async turnChapter(order) {
     const flow = this.flow;
-    if (!this.continuous || !flow || this.navigation.loading || this.speech.open || this.refetch?.isWorking) {
+    if (!this.continuous || !flow || this.navigation.loading || this.refetch?.isWorking) {
       this.select(order);
       return;
     }
@@ -541,6 +550,7 @@ export class BookView {
     this.navigation.turn(order, flow.offset);
     this.activate(page);
     flow.jump(page);
+    this.speech.shown(page.root, page.order, { scroll: false });
     this.savePosition();
     this.refreshHeader();
     this.refreshProgress();
@@ -549,7 +559,7 @@ export class BookView {
   extendFlow(backward) {
     const flow = this.flow;
     if (!this.continuous || !flow || flow.jumping || this.navigation.loading || this.refetch?.isWorking ||
-        this.speech.open || !flow.nearEdge(backward) || flow.pending.size) return;
+        !flow.nearEdge(backward) || flow.pending.size) return;
     return flow.extend(backward).catch(() => {
       // An explicit chapter jump can retry a failed preload.
     });
@@ -612,7 +622,7 @@ export class BookView {
   nextChapter() {
     const next = this.nextRow;
     if (next) {
-      this.navigate(next.display_order);
+      this.turnChapter(next.display_order);
     }
     return Boolean(next);
   }

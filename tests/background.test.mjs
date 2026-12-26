@@ -76,13 +76,52 @@ test('download deadlines follow byte progress and release a stalled save for ret
   await flush();
   assert.deepEqual(canceled, []);
   t.mock.timers.tick(20_001);
-  assert.match((await result).error, /Download stalled/);
+  assert.match((await result).error, /Download timed out after 2 minutes without progress/);
   await flush();
   assert.deepEqual(canceled, [12]);
   assert.equal(listeners.size, 0);
   complete = true;
   assert.deepEqual(await save(), { id: 12, filename: 'book.epub' });
   assert.equal(listeners.size, 0);
+});
+
+test('cancel stops an active download without waiting for the idle deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const canceled = [];
+  const started = Promise.withResolvers();
+  const event = { addListener() {}, removeListener() {} };
+  chrome.downloads = {
+    download: async () => 23,
+    search: async () => {
+      started.resolve();
+      return [{ state: 'in_progress', bytesReceived: 100 }];
+    },
+    cancel: async id => canceled.push(id),
+    onChanged: event, onErased: event,
+  };
+  const request = { to: 'background', command: 'download', jobId: 'active', filename: 'book.epub' };
+  const result = new Promise(resolve => onMessage(request, {}, resolve));
+  await started.promise;
+  onMessage({ ...request, command: 'cancelExport' }, {}, () => {});
+  assert.match((await result).error, /Export canceled/);
+  assert.deepEqual(canceled, [23]);
+});
+
+test('a pending Save As prompt reports a timeout and stops the late download', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = Promise.withResolvers();
+  const canceled = [];
+  chrome.downloads = { download: () => pending.promise, cancel: async id => canceled.push(id) };
+  const request = { to: 'background', command: 'download', jobId: 'prompt', filename: 'book.epub' };
+  const result = new Promise(resolve => onMessage(request, {}, resolve));
+  t.mock.timers.tick(119_999);
+  const status = await new Promise(resolve => onMessage({ ...request, command: 'exportStatus' }, {}, resolve));
+  assert.equal(status.pending, true);
+  t.mock.timers.tick(1);
+  assert.match((await result).error, /Download timed out after 2 minutes waiting for Chrome.*Save As/);
+  pending.resolve(72);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(canceled, [72]);
 });
 
 test('cancel before Chrome assigns a download ID stops the late download', async t => {

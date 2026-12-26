@@ -176,7 +176,8 @@ class LibraryPage {
 
   async openQuickAccess() {
     menu.close();
-    this.screen?.flushScroll(true);
+    // Quick access reads recent pages synchronously, even before a pending scroll event.
+    this.screen?.savePosition();
     const place = await quickAccess(this.state.books, ICONS.search);
     if (place) this.navigate(place);
   }
@@ -417,7 +418,8 @@ class LibraryPage {
         this.refreshSelection();
       }
     } catch (error) {
-      Object.assign(task, { error: true, message: `Couldn't export: ${error.message}` });
+      const message = error.message.startsWith("Couldn't save ") ? error.message : `Couldn't export: ${error.message}`;
+      Object.assign(task, { error: true, message });
       if (error.code === NOT_DOWNLOADED) {
         task.action = { label: 'Export with Approximate', onclick: () => this.exportBooks(books, name, formats, catalog, { collection, approximately: true }) };
       }
@@ -564,12 +566,9 @@ class LibraryPage {
     }
     const selected = this.picked.size;
     this.bookList.classList.toggle('picking', selected > 0);
-    this.sortButtons.hidden = selected > 0;
-    this.selectionButton.hidden = !selected;
-    this.selectionButton.textContent = `${selected} selected`;
-    this.selectionButton.disabled = this.deleting;
+
     this.createButton.disabled = this.deleting;
-    this.createButton.title = selected ? 'New Collection with Selection' : 'New Collection';
+    this.createButton.title = selected ? 'Move to New Collection' : 'New Collection';
     this.createButton.setAttribute('aria-label', this.createButton.title);
     refreshTour();
   }
@@ -647,21 +646,20 @@ class LibraryPage {
     const source = book && sourceOf(book);
     return [
       { label: 'Export Selection', icon: BAR_ICONS.export, act: () => this.export(books), disabled: this.deleting || exporting },
-      { label: 'New Collection with Selection', icon: ICONS.newCollection, act: () => this.newCollection(ids), disabled: this.deleting },
+      { label: 'Move to New Collection', icon: ICONS.newCollection, act: () => this.newCollection(ids), disabled: this.deleting },
       ...(names.length ? [{ label: 'Move To', icon: ICONS.move, children: destinations, disabled: this.deleting }] : []),
       SEPARATOR,
       ...(book ? [{ label: 'Go to Source', icon: BAR_ICONS.link, act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' }] : []),
       {
-        label: 'Download Again', icon: BAR_ICONS.refetch,
+        label: 'Sync with Source', icon: BAR_ICONS.refetch,
         act: () => this.refetch(books),
         disabled: this.deleting || missing || busy,
         title: missing ? `“${missing.title}” has no saved source URL`
-          : busy ? `“${busy.title}” is already downloading` : `Download ${count(books.length, 'selected book')}`,
+          : busy ? `“${busy.title}” is already downloading` : `Sync the content by refetching their source links`,
       },
       ...(book ? [
-        { label: 'Details…', icon: ICONS.details, act: () => editBookDetails(book) },
-        { label: 'Watch for New Pages…', icon: ICONS.watch, act: () => editBookWatch(book) },
-        { label: 'Custom CSS…', icon: ICONS.css, act: () => editBookCss(book) },
+        { label: 'Updates Notifications', icon: ICONS.watch, act: () => editBookWatch(book) },
+        { label: 'Advanced CSS Styling', icon: ICONS.css, act: () => editBookCss(book) },
       ] : []),
       SEPARATOR,
       { label: 'Delete Selection', icon: ICONS.trash, action: 'delete-selection', shortcut: '⌘⌫', act: () => this.deleteBooks(books), destructive: true, disabled: this.deleting || exporting },
@@ -1168,14 +1166,7 @@ class LibraryPage {
     };
     this.syncSort();
     this.sortButtons = h('span.tool-group.sort-buttons', { role: 'group', 'aria-label': 'Sort books' }, buttons);
-    this.selectionButton = h('button.tool.selected-count', {
-      'aria-haspopup': 'menu',
-      title: 'Selection actions (Esc to clear)',
-      onclick: () => {
-        const { left, top } = this.selectionButton.getBoundingClientRect();
-        menu.open(this.selectionItems(this.pickedBooks()), { name: count(this.picked.size, 'selected book'), x: left, y: top });
-      },
-    });
+
     this.createButton = toolButton({
       name: 'New Collection', icon: ICONS.newCollection, hidden: true,
       onclick: () => this.newCollection(this.pickedIds()),
@@ -1185,7 +1176,7 @@ class LibraryPage {
       title: 'Rearrange — drag to reorder, select books or create a collection',
       onclick: () => this.setRearranging(!this.rearranging),
     });
-    fill(this.footBar, this.sortButtons, this.selectionButton, h('span.spacer'),
+    fill(this.footBar, this.sortButtons, h('span.spacer'),
       h('span.tool-group', this.createButton, this.rearrange));
   }
 }
