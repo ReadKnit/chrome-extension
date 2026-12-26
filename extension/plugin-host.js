@@ -1,4 +1,5 @@
 import { providedPlugins } from './plugin-repository.js';
+import { exportStep } from './export-job.js';
 
 const STARTING = 10_000;
 
@@ -41,16 +42,22 @@ function sandbox() {
   return frame;
 }
 
-async function ask(question, library = null) {
+async function ask(question, library = null, signal) {
   const [window, scripts] = await Promise.all([sandbox(), library ?? providedPlugins().then((provided) => provided.library)]);
   const id = ++asked;
-  return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    window.postMessage({ id, library: scripts, ...question }, '*');
-  });
+  try {
+    // The sandbox has its own worker deadlines. Also bound a missing reply
+    // from the frame itself, including while loading the list of formats.
+    return await exportStep(signal, 'waiting for the plugin sandbox', () => new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      window.postMessage({ id, library: scripts, ...question }, '*');
+    }), question.ask === 'describe' ? 15_000 : 75_000);
+  } finally {
+    if (waiting.delete(id)) window.postMessage({ cancel: id }, '*');
+  }
 }
 
 export const describedBy = (source, library = null) => ask({ ask: 'describe', source }, library);
 
-export const renderingOf = (source, document, assets, extension, library = null) =>
-  ask({ ask: 'render', source, document, assets, extension }, library);
+export const renderingOf = (source, document, assets, extension, library = null, signal) =>
+  ask({ ask: 'render', source, document, assets, extension }, library, signal);

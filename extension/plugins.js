@@ -103,11 +103,12 @@ async function assetsRoot() {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(ASSETS, { create: true });
 }
 
-async function download(type, address) {
+async function download(type, address, signal) {
   if (!isSecure(address)) {
     throw new Error(`${address} must be an https:// URL`);
   }
-  const response = await fetchAsset(address);
+  const timeout = AbortSignal.timeout(60_000);
+  const response = await fetchAsset(address, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   const bytes = new Uint8Array(await response.arrayBuffer());
   try {
     if (type === 'json') {
@@ -121,7 +122,7 @@ async function download(type, address) {
   return bytes;
 }
 
-export async function assetsOf({ metadata, addresses = {}, assetFolder = metadata.id }) {
+export async function assetsOf({ metadata, addresses = {}, assetFolder = metadata.id }, signal) {
   const assets = {};
   if (!metadata.approved_deps?.length) {
     return assets;
@@ -132,7 +133,7 @@ export async function assetsOf({ metadata, addresses = {}, assetFolder = metadat
       assets[id] = new Uint8Array(await (await (await folder.getFileHandle(id)).getFile()).arrayBuffer());
     } catch {
       try {
-        assets[id] = await download(type, addresses[id]);
+        assets[id] = await download(type, addresses[id], signal);
       } catch (error) {
         throw new Error(`Couldn't download asset "${id}" for ${metadata.name}: ${error.message}`);
       }

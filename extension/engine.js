@@ -3,6 +3,7 @@ import { NewBook } from './new-book.js';
 import { saveSample } from './sample.js';
 import { isOwn } from './messages.js';
 import { enabledPlugins } from './plugins.js';
+import { exportControl, runExport, exportStep } from './export-job.js';
 
 const store = new Store();
 const sessions = new Map();
@@ -18,7 +19,7 @@ function sessionOf(tabId) {
 }
 
 async function submitPages({ tabId, selection, choice, formats, settings, css, exportOnly }) {
-  await read;
+  await exportStep(null, 'opening the library', () => read);
   const session = sessionOf(tabId);
   if (!session.page) session.restore(selection);
   if (session.page.url !== selection.page.url) {
@@ -28,7 +29,7 @@ async function submitPages({ tabId, selection, choice, formats, settings, css, e
   const book = new NewBook(store);
   book.restore(selection);
   if (!exportOnly && (!choice || choice.replacing != null)) {
-    const matches = await book.matchingBooks();
+    const matches = await exportStep(null, 'checking for existing books', () => book.matchingBooks());
     if (!choice && matches.length) return matches;
     if (choice && !matches.some(match => match.id === choice.replacing)) {
       throw new Error('The saved book changed. Check your library and try again.');
@@ -36,7 +37,8 @@ async function submitPages({ tabId, selection, choice, formats, settings, css, e
   }
   const job = { ...choice, exportOnly };
   if (formats) {
-    const enabled = await enabledPlugins({ settings, describe: (source, library) => store.plugin(source, library) });
+    const enabled = await exportStep(null, 'loading export formats', () =>
+      enabledPlugins({ settings, describe: (source, library) => store.plugin(source, library) }));
     job.plugins = enabled.filter(({ metadata }) => formats.includes(metadata.id));
     if (job.plugins.length !== formats.length) throw new Error('Export formats changed. Reopen ReadKnit to refresh.');
     job.css = css;
@@ -75,7 +77,23 @@ const commands = {
   cancelAdding: ({ tabId }) => sessionOf(tabId).cancelAdding(),
   addLinks: ({ tabId, text }) => sessionOf(tabId).addLinks(text),
   followInternalLinks: ({ tabId, follow }) => sessionOf(tabId).setFollowInternalLinks(follow),
-  submitPages,
+  submitPages: async request => {
+    try {
+      return await submitPages(request);
+    } catch (error) {
+      // Apply may have closed the popup before a job could be created.
+      // Keep setup errors with the other dismissible download results.
+      if (request.formats && !store.resetting) {
+        const { title, url } = request.selection.page;
+        const failed = store.newFetch(title || url);
+        failed.state = 'failed';
+        failed.reason = error.message;
+        failed.exportOnly = request.exportOnly;
+        store.changed();
+      }
+      throw error;
+    }
+  },
   fetchPages: ({ tabId, choice }) => sessionOf(tabId).fetchPages(choice),
   dismissFetch: ({ id }) => store.dismiss(id),
   cancelFetch: ({ id }) => store.cancel(id),
@@ -92,10 +110,10 @@ const commands = {
   newPages: ({ id, unasked, withTitles }) => store.newPages(id, unasked, withTitles),
   headings: ({ id, order }) => store.engine.call('headings', [id, order]),
   chapter: ({ id, order }) => store.chapter(id, order),
-  exportBooks: async ({ ids, css, plugins }) => {
-    await read;
+  exportBooks: async ({ ids, css, plugins }, signal) => {
+    await exportStep(signal, 'opening the library', () => read);
     if (store.errorMessage) throw new Error(store.errorMessage);
-    return store.exportBooks(ids, css, plugins);
+    return store.exportBooks(ids, css, plugins, signal);
   },
   readPlugin: ({ source, library }) => store.plugin(source, library),
   checkPlugins: ({ repository }) => store.checkPlugins(repository),
@@ -111,7 +129,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   let work;
   if (message.type === 'picked' && sender.tab) {
     work = sessionOf(sender.tab.id).picked(message).then((count) => ({ count }));
-  } else if (message.to === 'engine' && isOwn(sender) && Object.hasOwn(commands, message.command)) {
+  } else if (message.to === 'engine' && isOwn(sender)) {
+    if (exportControl(message, sendResponse)) return false;
+    if (message.jobId && ['exportBooks', 'submitPages'].includes(message.command)) {
+      runExport(message.jobId, async signal => ({ value: await commands[message.command](message, signal) }), sendResponse);
+      return true;
+    }
+    if (!Object.hasOwn(commands, message.command)) return false;
     work = Promise.resolve().then(() => commands[message.command](message));
   } else {
     return false;

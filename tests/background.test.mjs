@@ -49,6 +49,56 @@ test('erasing an active download ends the export and releases both listeners', a
   assert.equal(listeners.size, 0);
 });
 
+test('download deadlines follow byte progress and release a stalled save for retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const listeners = new Set();
+  const event = {
+    addListener: fn => listeners.add(fn),
+    removeListener: fn => listeners.delete(fn),
+  };
+  const canceled = [];
+  let bytesReceived = 0, complete = false;
+  chrome.downloads = {
+    download: async () => 12,
+    cancel: async id => canceled.push(id),
+    search: async () => [{ state: complete ? 'complete' : 'in_progress', bytesReceived, filename: 'book.epub' }],
+    onChanged: event, onErased: event,
+  };
+  const save = () => new Promise(resolve =>
+    onMessage({ to: 'background', command: 'download', filename: 'book.epub' }, {}, resolve));
+  const result = save();
+  await flush();
+  bytesReceived = 200;
+  t.mock.timers.tick(100_000);
+  await flush();
+  t.mock.timers.tick(100_000);
+  await flush();
+  assert.deepEqual(canceled, []);
+  t.mock.timers.tick(20_001);
+  assert.match((await result).error, /Download stalled/);
+  await flush();
+  assert.deepEqual(canceled, [12]);
+  assert.equal(listeners.size, 0);
+  complete = true;
+  assert.deepEqual(await save(), { id: 12, filename: 'book.epub' });
+  assert.equal(listeners.size, 0);
+});
+
+test('cancel before Chrome assigns a download ID stops the late download', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = Promise.withResolvers();
+  const canceled = [];
+  chrome.downloads = { download: () => pending.promise, cancel: async id => canceled.push(id) };
+  const request = { to: 'background', command: 'download', jobId: 'pending', filename: 'book.epub' };
+  const result = new Promise(resolve => onMessage(request, {}, resolve));
+  onMessage({ ...request, command: 'cancelExport' }, {}, () => {});
+  assert.match((await result).error, /Export canceled/);
+  pending.resolve(71);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(canceled, [71]);
+});
+
 test('failed snapshots preserve watch history and schedule another check', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   const unavailable = { errorMessage: 'Library unavailable', books: [], refetches: {} };

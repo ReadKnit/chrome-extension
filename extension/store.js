@@ -1,4 +1,5 @@
 import { askBackground } from './messages.js';
+import { exportStep } from './export-job.js';
 import { Engine } from './engine/bridge.js';
 import { loaderFor } from './loading.js';
 import { attachMedia, removeMedia } from './media.js';
@@ -67,7 +68,7 @@ class BookFetch {
 
   get progressText() {
     if (this.cancelling) return 'Canceling…';
-    if (this.exporting) return 'Exporting…';
+    if (this.exporting) return this.exportStage;
     const counted = [[this.pagesDone, this.pagesTotal, 'pages'], [this.imagesDone, this.imagesTotal, 'images']]
       .filter(([, total]) => total > 0)
       .map(([done, total, name]) => this.state === 'done' && done === total
@@ -200,7 +201,9 @@ class BookFetch {
   }
 
   cancel() {
-    if (!this.isBusy || this.cancelling || this.exporting) {
+    if (!this.isBusy || this.cancelling) return;
+    if (this.exporting) {
+      this.exportController.abort(new Error('Export canceled'));
       return;
     }
     this.cancelling = true;
@@ -227,18 +230,26 @@ class BookFetch {
       if (!exportOnly) this.bookId = await this.keep(document);
       if (plugins) {
         this.exporting = true;
+        this.exportController = new AbortController();
+        const { signal } = this.exportController;
+        this.exportStage = 'Preparing export…';
         this.store.changed();
         try {
           // Merge exports the full updated book. Export alone never touches the library.
           const book = exportOnly ? { ...document.details, document }
             : merge ? this.store.requireBook(this.bookId) : { ...document.details, id: this.bookId };
-          const render = await this.store.prepareExport(plugins);
-          const file = await render(book, css);
-          this.filename = (await save(file.bytes, file.filename)).filename;
+          const render = await exportStep(signal, 'preparing export formats', () => this.store.prepareExport(plugins, signal));
+          this.exportStage = 'Exporting…';
+          this.store.changed();
+          const file = await renderFile(render, book, css, plugins, signal);
+          this.exportStage = 'Saving to Downloads…';
+          this.store.changed();
+          this.filename = (await save(file.bytes, file.filename, signal)).filename;
         } catch (error) {
-          this.reason = "Couldn't export: " + error.message;
+          this.reason = signal.aborted ? 'Export canceled.' : "Couldn't export: " + error.message;
           if (exportOnly) throw new Error(this.reason);
         } finally {
+          this.exportController = null;
           this.exporting = false;
         }
       }
@@ -343,12 +354,18 @@ const DOWNLOAD_TYPES = new Map([
 // direction marks copied from a page title. Keep them in the book itself.
 const downloadName = name => name.replace(/[\p{Cc}\p{Cf}\p{Noncharacter_Code_Point}]/gu, '-');
 
-async function save(bytes, filename) {
+function renderFile(render, book, css, plugins, signal) {
+  // Each plugin gets up to a minute in the sandbox.
+  return exportStep(signal, 'rendering the book', () => render(book, css), 120_000 + plugins.length * 60_000);
+}
+
+async function save(bytes, filename, signal) {
+  signal?.throwIfAborted();
   const extension = filename.split('.').pop().toLowerCase();
   const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   try {
-    return await askBackground('download', { url, filename: downloadName(filename) });
+    return await askBackground('download', { url, filename: downloadName(filename), signal });
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -600,40 +617,42 @@ export class Store {
     return forgetUpdate();
   }
 
-  async exportBooks(ids, css, plugins) {
+  async exportBooks(ids, css, plugins, signal) {
     if (!ids.length) throw new Error('Select at least one book');
     if (!plugins.length) throw new Error('Select at least one export format');
-    const render = await this.prepareExport(plugins);
+    const render = await exportStep(signal, 'preparing export formats', () => this.prepareExport(plugins, signal));
     const failed = [];
     const renderBook = (id) => {
       this.requireIdle(id);
-      return render(this.requireBook(id), css[id] ?? '');
+      return renderFile(render, this.requireBook(id), css[id] ?? '', plugins, signal);
     };
     if (ids.length === 1) {
       const { bytes, filename } = await renderBook(ids[0]);
-      const saved = await save(bytes, filename);
+      const saved = await save(bytes, filename, signal);
       return { download: saved.id, path: saved.filename, failed };
     }
-    const saved = await saveArchive(await navigator.storage.getDirectory(), async (add) => {
+    const root = await exportStep(signal, 'opening temporary storage', () => navigator.storage.getDirectory());
+    const saved = await saveArchive(root, async (add) => {
       for (const id of ids) {
         let file;
         try {
           file = await renderBook(id);
         } catch (error) {
+          signal?.throwIfAborted();
           failed.push({ id, title: this.book(id)?.title ?? String(id), reason: error.message });
           continue;
         }
         // A write error invalidates the entire archive.
-        await add(downloadName(file.filename), file.bytes);
+        await exportStep(signal, 'writing the archive', () => add(downloadName(file.filename), file.bytes));
       }
       if (failed.length === ids.length) {
         throw new Error(`None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);
       }
-    }, file => save(file, `ReadKnit ${ids.length - failed.length} books.zip`));
+    }, file => save(file, `ReadKnit ${ids.length - failed.length} books.zip`, signal), signal);
     return { download: saved.id, path: saved.filename, failed };
   }
 
-  async prepareExport(plugins) {
+  async prepareExport(plugins, signal) {
     const formats = new Map();
     const tokenizers = new Map();
     for (const { metadata, manifest, source, library, options: set } of plugins) {
@@ -646,16 +665,17 @@ export class Store {
       formats.set(metadata.id, { name: metadata.name, source, library, options });
     }
     const exports = await Promise.all(plugins.map(async (plugin) => ({
-      metadata: plugin.metadata, assets: await assetsOf(plugin), folder: exportFolder(plugin.group),
+      metadata: plugin.metadata, assets: await assetsOf(plugin, signal), folder: exportFolder(plugin.group),
     })));
     const all = exports.length > 1 && (await providedPlugins()).plugins.every(({ id }) => formats.has(id));
     return async (book, css) => {
       const cover = { type: 'png', data: await coverPng(book.title, book.publisher) };
+      signal?.throwIfAborted();
       const loader = {
         async render(plugin, document, assets) {
           const { name, source, library, options } = formats.get(plugin);
           try {
-            return await renderingOf(source, document, assets, { css, cover, options }, library);
+            return await renderingOf(source, document, assets, { css, cover, options }, library, signal);
           } catch (error) {
             throw Object.assign(error, { message: `${name}: ${error.message}` });
           }

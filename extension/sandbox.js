@@ -54,11 +54,14 @@ function runner() {
 
 const script = URL.createObjectURL(new Blob([`(${runner})()`], { type: 'text/javascript' }));
 
-function answer({ ask, source, document, assets, extension, library }) {
+const running = new Map();
+
+function answer({ id, ask, source, document, assets, extension, library }) {
   const worker = new Worker(script);
   return new Promise((resolve) => {
     const done = (reply) => {
       clearTimeout(timer);
+      running.delete(id);
       worker.terminate();
       resolve(reply);
     };
@@ -66,12 +69,17 @@ function answer({ ask, source, document, assets, extension, library }) {
       () => done({ error: `${ask === 'describe' ? 'Plugin script' : 'Plugin'} timed out after ${TIME[ask] / 1000} s` }),
       TIME[ask],
     );
+    running.set(id, () => done(null));
     worker.onmessage = ({ data }) => done(data);
     worker.onerror = (event) => {
       event.preventDefault();
       done({ error: event.message || 'Plugin execution failed' });
     };
-    worker.postMessage({ ask, source, document, assets, extension, library });
+    try {
+      worker.postMessage({ ask, source, document, assets, extension, library });
+    } catch (error) {
+      done({ error: error.message });
+    }
   });
 }
 
@@ -79,7 +87,9 @@ window.addEventListener('message', async (event) => {
   if (event.source !== window.parent) {
     return;
   }
-  const { id, ...question } = event.data ?? {};
-  window.parent.postMessage({ id, ...(await answer(question)) }, '*');
+  const { id, cancel } = event.data ?? {};
+  if (cancel != null) return running.get(cancel)?.();
+  const reply = await answer(event.data);
+  if (reply) window.parent.postMessage({ id, ...reply }, '*');
 });
 window.parent.postMessage({ ready: true }, '*');

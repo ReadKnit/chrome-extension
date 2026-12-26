@@ -5,6 +5,7 @@ import { SETTINGS_TITLE, markingUpdates, updateLibraryNotices } from './settings
 import { h, fill, count, setProgress, shortcutsBlocked } from './dom.js';
 import { bookIcon, byBookRank, collectionNames, groupBooks, readSort, SORT, NEXT } from './library-rows.js';
 import { engine, isOwn, onEngineChange } from './messages.js';
+import { exportStep } from './export-job.js';
 import { quickAccess, quickShortcut } from './quick-access.js';
 import { forgetReading, onReadingChange, savedPercent } from './reading-history.js';
 import { BookView, statusLine } from './book-view.js';
@@ -332,7 +333,14 @@ class LibraryPage {
       this.state.books.map((book) => this.fetchLine(book, named, previous)),
       this.exports.map((task) => [
         task.working
-          ? statusLine('working', [h('span.spinner'), named(task.name, task.working)])
+          ? statusLine('working', [h('span.spinner'), named(task.name, task.working),
+            task.controller ? h('button.small', {
+              disabled: task.controller.signal.aborted,
+              onclick: () => {
+                task.controller.abort(new Error('Export canceled'));
+                this.refreshTasks();
+              },
+            }, 'Cancel export') : null])
           : statusLine(task.error ? 'error' : 'ok', [
             named(task.name, task.message),
             task.action ? h('button.small', { onclick: task.action.onclick }, task.action.label) : null,
@@ -387,13 +395,17 @@ class LibraryPage {
     const task = this.tell({
       name,
       ids: new Set(books.map((book) => book.id)),
+      controller: new AbortController(),
       working: `Exporting ${describeExportSelection(formats, catalog)}…`,
     });
     try {
       // Options were saved and another tab may have changed the enabled plugins.
-      const plugins = (await enabledPlugins()).filter(({ metadata }) => formats.includes(metadata.id));
+      const { signal } = task.controller;
+      const enabled = await exportStep(signal, 'loading export formats', () => enabledPlugins());
+      const plugins = enabled.filter(({ metadata }) => formats.includes(metadata.id));
       if (plugins.length !== formats.length) throw new Error('Export formats changed. Reopen the export dialog and select the formats again.');
       const saved = await engine('exportBooks', {
+        signal,
         ids: [...task.ids],
         css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),
         plugins: approximately ? plugins.map((plugin) => ({ ...plugin, options: countingApproximately(plugin.manifest, plugin.options) })) : plugins,

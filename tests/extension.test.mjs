@@ -2510,6 +2510,169 @@ async function exportedFrom(sheet, named) {
   return downloadsSince(sheet.page(), started, named);
 }
 
+test('Both recovers a lost duplicate lookup reply after closing the popup', async () => {
+  const url = base + '/book/toc.html?lost-lookup';
+  await seedPage(url);
+  const tab = await tabShowing(url);
+  const page = await libraryPage();
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Both', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const apply = await thisPageAlone(popup);
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async message => {
+      const result = await send(message);
+      if (message.command !== 'submitPages' || self.lost) return result;
+      self.lost = true;
+      return new Promise(() => {});
+    };
+  });
+  await apply.click();
+  await popup.close();
+  const again = await popupOver(tab);
+  const dialog = again.locator('dialog.duplicate');
+  await dialog.waitFor({ timeout: 8000 });
+  assert.equal(await worker.evaluate(() => self.lost), true);
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+  await dialog.getByRole('button', { name: 'Create new' }).click();
+  await again.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length), 1);
+  assert.equal(await page.evaluate(async () => (await (await import('./messages.js')).engine('state')).books.length), 2);
+});
+
+test('closing the popup during an export setup error keeps the reason visible and permits retry', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?setup-error');
+  const page = await libraryPage();
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const apply = await thisPageAlone(popup);
+  await page.evaluate(() => chrome.storage.local.set({ pluginsOff: ['epub'] }));
+  await apply.click();
+  await popup.close();
+  const again = await popupOver(tab);
+  await again.locator('.fetch-item p.error', { hasText: 'Export formats changed' }).waitFor({ timeout: 5000 });
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+  await page.evaluate(() => chrome.storage.local.remove('pluginsOff'));
+  await again.getByRole('button', { name: 'Download As', exact: true }).click();
+  await again.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const retry = await started(again, await thisPageAlone(again));
+  await retry.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length), 1);
+});
+
+test('library and popup recover missing download events and save once per export', async () => {
+  const page = await openHandbook();
+  const worker = context.serviceWorkers()[0];
+  // Keep the actual download, suppress only its notification and return
+  // the initial in-progress snapshot even on very fast filesystems.
+  await worker.evaluate(() => {
+    const api = chrome.downloads;
+    const search = api.search.bind(api);
+    const seen = new Set();
+    api.onChanged.addListener = () => {};
+    api.search = async query => {
+      if (query.id != null && !seen.has(query.id)) {
+        seen.add(query.id);
+        return [{ id: query.id, state: 'in_progress', bytesReceived: 0 }];
+      }
+      return search(query);
+    };
+    self.observed = seen;
+  });
+  const files = () => page.evaluate(() => chrome.downloads.search({}));
+  for (let count = 1; count <= 2; count++) {
+    const sheet = await exportOptions(page);
+    await sheet.getByRole('button', { name: 'Export EPUB' }).click();
+    const saved = page.locator('.task-lines p.ok', { hasText: 'Saved to Downloads' });
+    await saved.waitFor({ timeout: 8000 });
+    assert.equal((await files()).length, count);
+    await saved.getByRole('button', { name: 'Dismiss' }).click();
+  }
+  const tab = await tabShowing(base + '/book/toc.html?reconcile');
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const task = await started(popup, await thisPageAlone(popup));
+  await task.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 8000 });
+  assert.equal(await worker.evaluate(() => self.observed.size), 3);
+  const items = await files();
+  assert.equal(items.length, 3);
+  for (const item of items) {
+    assert.equal(item.state, 'complete');
+    assert.ok(unzipped(readFileSync(item.filename)).has('META-INF/container.xml'));
+  }
+});
+
+test('a lost library export reply does not block reading or duplicate the next download', async () => {
+  const page = await openHandbook();
+  await page.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async message => {
+      const result = await send(message);
+      if (message.command !== 'exportBooks' || window.dropped) return result;
+      window.dropped = true;
+      return new Promise(() => {});
+    };
+  });
+  await (await exportOptions(page)).getByRole('button', { name: 'Export EPUB' }).click();
+  await page.waitForFunction(() => window.dropped, null, { timeout: 8000 });
+  await page.evaluate(async () => {
+    const { engine } = await import('./messages.js');
+    engine('state').then(({ books }) => { window.readCount = books.length; });
+  });
+  await page.waitForFunction(() => window.readCount === 1, null, { timeout: 5000 });
+  const saved = page.locator('.task-lines p.ok', { hasText: 'Saved to Downloads' });
+  await saved.waitFor({ timeout: 8000 });
+  await saved.getByRole('button', { name: 'Dismiss' }).click();
+  await (await exportOptions(page)).getByRole('button', { name: 'Export EPUB' }).click();
+  await saved.waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({ state: 'complete' })).length), 2);
+});
+
+test('canceling a stalled renderer in the library and Both allows a new export and keeps saved chapters', async () => {
+  const page = await openHandbook();
+  await page.evaluate(async () => {
+    const metadata = { id: 'waiting', name: 'Waiting', version: '1.0.0', description: 'Never completes' };
+    const source = 'module.exports = { metadata: ' + JSON.stringify(metadata) + ', render: () => new Promise(() => {}) };';
+    const { addPlugin } = await import('./plugins.js');
+    await addPlugin(source, metadata);
+  });
+  const sheet = await exportOptions(page);
+  await chooseOnly(sheet, 'Waiting');
+  await sheet.locator('.sheet-actions button.primary').click();
+  const cancel = page.getByRole('button', { name: 'Cancel export', exact: true });
+  await cancel.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(500);
+  await cancel.click();
+  await page.locator('.task-lines p.error', { hasText: 'Export canceled' }).waitFor({ timeout: 5000 });
+  const tab = await tabShowing(base + '/book/toc.html?cancel-render');
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Both', exact: true }).click();
+  await popup.locator('.popup-formats').getByRole('checkbox', { name: 'Waiting', exact: true }).check();
+  const task = await started(popup, await thisPageAlone(popup));
+  await task.getByText('Exporting…', { exact: true }).waitFor({ timeout: 8000 });
+  await task.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await task.getByRole('button', { name: 'Confirm cancellation' }).click();
+  await task.getByText('Saved to library.').waitFor({ timeout: 5000 });
+  await task.getByText(/Export canceled/).waitFor();
+  await popup.close();
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+  await page.locator('#sidebar .book-row').nth(1).waitFor();
+  const chapters = await page.evaluate(async () => {
+    const { engine } = await import('./messages.js');
+    const { books } = await engine('state');
+    return Promise.all(books.map(async ({ id }) => (await engine('outline', { id })).sections.length));
+  });
+  assert.deepEqual(chapters.sort(), [1, 5]);
+  const retry = await exportOptions(page);
+  await chooseOnly(retry, 'EPUB (.epub)');
+  await exportedFrom(retry, /Saved to Downloads: .*\.epub/);
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length), 1);
+});
+
 test('exports wait for a restarted library and tolerate invisible characters in titles', async () => {
   const page = await libraryPage();
   const files = await page.evaluate(async () => {

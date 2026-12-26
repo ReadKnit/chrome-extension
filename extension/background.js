@@ -1,4 +1,5 @@
 import { serial } from './serial.js';
+import { exportControl, runExport, exportStep } from './export-job.js';
 import {
   cssOf, PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences,
 } from './preferences.js';
@@ -69,15 +70,37 @@ function duplicateDecision(tabId, message = {}) {
   });
 }
 
-async function download(url, filename) {
-  const id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
-  let changed, erased;
+async function download(url, filename, signal) {
+  let id, changed, erased, timer, idle, cancel;
+  const starting = chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
   try {
+    id = await exportStep(signal, 'starting the download', () => starting);
     const item = await new Promise((resolve, reject) => {
-      const inspect = () => chrome.downloads.search({ id }).then(([item]) => {
-        if (!item) reject(new Error('Download was removed'));
-        else if (item.state !== 'in_progress') resolve(item);
-      }, reject);
+      let bytes = -1;
+      const progress = () => {
+        clearTimeout(idle);
+        idle = setTimeout(() => reject(new Error('Download stalled. Check Chrome Downloads for a pause or prompt.')), 120_000);
+      };
+      // State events can be missed. Recheck the same ID until Chrome confirms
+      // a terminal state, and reset the idle deadline only on byte progress.
+      let reading = false;
+      const inspect = async () => {
+        if (reading) return;
+        reading = true;
+        try {
+          const [item] = await chrome.downloads.search({ id });
+          if (!item) reject(new Error('Download was removed'));
+          else if (item.state !== 'in_progress') resolve(item);
+          else if (item.bytesReceived > bytes && idle) {
+            bytes = item.bytesReceived;
+            progress();
+          }
+        } catch (error) {
+          reject(error);
+        } finally {
+          reading = false;
+        }
+      };
       changed = (delta) => {
         if (delta.id === id && delta.state) inspect();
       };
@@ -86,15 +109,26 @@ async function download(url, filename) {
       };
       chrome.downloads.onChanged.addListener(changed);
       chrome.downloads.onErased.addListener(erased);
+      cancel = () => reject(signal.reason);
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted) return cancel();
+      progress();
+      timer = setInterval(inspect, 1000);
       inspect();
     });
     if (item.state !== 'complete') throw new Error(stopped(item.error));
     return { id, filename: item.filename.split(/[\\/]/).pop() };
   } catch (error) {
+    // A pending Save As dialog may yield its ID after cancellation.
+    starting.then(id => chrome.downloads.cancel(id)).catch(() => {});
     throw new Error("Couldn't save " + filename + ': ' + error.message);
   } finally {
-    chrome.downloads.onChanged.removeListener(changed);
-    chrome.downloads.onErased.removeListener(erased);
+    clearInterval(timer);
+    clearTimeout(idle);
+    idle = null;
+    if (cancel) signal?.removeEventListener('abort', cancel);
+    if (changed) chrome.downloads.onChanged.removeListener(changed);
+    if (erased) chrome.downloads.onErased.removeListener(erased);
   }
 }
 
@@ -284,6 +318,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.to !== 'background') {
     return false;
   }
+  if (exportControl(message, sendResponse)) return false;
   let work;
   switch (message.command) {
     case 'mcp':
@@ -294,6 +329,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then((running) => (running.length ? chrome.offscreen.closeDocument() : undefined)).then(() => ({ ok: true }));
       break;
     case 'download':
+      if (message.jobId) {
+        runExport(message.jobId, signal => download(message.url, message.filename, signal), sendResponse);
+        return true;
+      }
       work = download(message.url, message.filename);
       break;
     case 'submitPages':
@@ -327,6 +366,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     default:
       return false;
   }
-  work.then(sendResponse, (error) => sendResponse({ error: error.message }));
+  if (message.jobId && ['submitPages', 'answerDuplicate'].includes(message.command)) {
+    runExport(message.jobId, () => work, sendResponse);
+  } else {
+    work.then(sendResponse, (error) => sendResponse({ error: error.message }));
+  }
   return true;
 });
