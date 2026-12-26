@@ -152,6 +152,7 @@ function advanced() {
   const deleteAll = async (everything, then = async () => {}) => {
     if (everything) await configureMcp(false);
     await engine('deleteAll', { everything });
+    await askBackground('forgetDuplicates');
     forgetReading();
     await forgetBooks();
     await then();

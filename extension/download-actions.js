@@ -35,8 +35,11 @@ export function downloadActions(onCancel, ...buttons) {
   function update({ state, cancelling, exporting }, title) {
     const busy = state === 'fetching';
     cancel.hidden = !busy;
-    cancel.disabled = cancelling || exporting;
-    cancel.title = title;
+    cancel.disabled = cancelling;
+    cancel.title = exporting ? 'Cancel the export only' : title;
+    const question = exporting ? 'Cancel export?' : 'Cancel download?';
+    prompt.firstElementChild.textContent = question;
+    prompt.setAttribute('aria-label', question);
     if (controls.inert && (!busy || cancel.disabled)) confirmMode(false);
   }
   const element = h('span.fetch-actions', {

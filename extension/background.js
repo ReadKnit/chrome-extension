@@ -1,10 +1,11 @@
 import { serial } from './serial.js';
+import { exportControl, runExport, exportStep } from './export-job.js';
 import {
-  PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences,
+  cssOf, PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences,
 } from './preferences.js';
 import { engineApart as engine, isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
-import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-storage.js';
+import { PLUGINS_SOURCE, PLUGINS_UPDATE, OPTIONS, readPluginSettings, setPluginOptions } from './plugin-storage.js';
 
 const WATCH = 'watch';
 const CHECK_PLUGINS = 'check-plugins';
@@ -17,27 +18,117 @@ const stopped = (reason) => (reason === 'USER_CANCELED'
   ? 'download was canceled'
   : reason ? reason.toLowerCase().replace(/_/g, ' ') : 'download stopped');
 
-async function download(url, filename) {
-  const id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
-  let changed;
+// The popup can close as soon as Apply is clicked. Keep storage access and
+// engine startup in the worker so the job can continue without its sender.
+async function submitPages(request, choice) {
+  const { selection, formats, options } = request;
+  const job = { ...request, choice };
+  if (formats) {
+    const settings = await readPluginSettings();
+    settings[OPTIONS] = { ...settings[OPTIONS], ...options };
+    job.settings = settings;
+    job.css = cssOf({ id: choice?.replacing, source: JSON.stringify({ address: selection.page.url }) }, await readPreferences());
+  }
+  const matches = await engine('submitPages', job);
+  if (!matches.length && options && Object.keys(options).length) await setPluginOptions(options);
+  return matches;
+}
+
+// Reopening the popup can race the original lookup. Keep the request in
+// session storage until the user answers, even if the service worker sleeps.
+const DUPLICATE = 'duplicate:';
+
+function duplicateDecision(tabId, message = {}) {
+  const key = DUPLICATE + tabId;
+  return navigator.locks.request(key, async () => {
+    let pending = (await chrome.storage.session.get(key))[key];
+    const clear = async () => {
+      await chrome.storage.session.remove(key);
+      await chrome.action.setBadgeText({ tabId, text: null }).catch(() => {});
+    };
+    const url = message.request?.selection.page.url ?? message.url;
+    if (pending && pending.request.selection.page.url !== url) {
+      await clear();
+      pending = null;
+    }
+    if (message.command === 'answerDuplicate') {
+      if (!pending || pending.decision.token !== message.token) {
+        throw new Error('This decision is no longer pending. Reopen ReadKnit to check the download.');
+      }
+      await clear();
+      if (message.choice) await submitPages(pending.request, message.choice);
+      return { ok: true };
+    }
+    if (pending) return pending.decision;
+    if (!message.request) return {};
+    const matches = await submitPages(message.request);
+    if (!matches.length) return {};
+    const decision = { token: crypto.randomUUID(), matches, exporting: !!message.request.formats };
+    await chrome.storage.session.set({ [key]: { request: message.request, decision } });
+    await chrome.action.setBadgeText({ tabId, text: '?' }).catch(() => {});
+    return decision;
+  });
+}
+
+async function download(url, filename, signal) {
+  let id, changed, erased, timer, idle, cancel;
+  const starting = chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
   try {
+    id = await exportStep(signal, 'starting the download', () => starting);
     const item = await new Promise((resolve, reject) => {
-      const inspect = () => chrome.downloads.search({ id }).then(([item]) => {
-        if (!item) reject(new Error('Download was removed'));
-        else if (item.state !== 'in_progress') resolve(item);
-      }, reject);
+      let bytes = -1;
+      const progress = () => {
+        clearTimeout(idle);
+        idle = setTimeout(() => reject(new Error('Download stalled. Check Chrome Downloads for a pause or prompt.')), 120_000);
+      };
+      // State events can be missed. Recheck the same ID until Chrome confirms
+      // a terminal state, and reset the idle deadline only on byte progress.
+      let reading = false;
+      const inspect = async () => {
+        if (reading) return;
+        reading = true;
+        try {
+          const [item] = await chrome.downloads.search({ id });
+          if (!item) reject(new Error('Download was removed'));
+          else if (item.state !== 'in_progress') resolve(item);
+          else if (item.bytesReceived > bytes && idle) {
+            bytes = item.bytesReceived;
+            progress();
+          }
+        } catch (error) {
+          reject(error);
+        } finally {
+          reading = false;
+        }
+      };
       changed = (delta) => {
         if (delta.id === id && delta.state) inspect();
       };
+      erased = (removed) => {
+        if (removed === id) reject(new Error('Download was removed'));
+      };
       chrome.downloads.onChanged.addListener(changed);
+      chrome.downloads.onErased.addListener(erased);
+      cancel = () => reject(signal.reason);
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted) return cancel();
+      progress();
+      timer = setInterval(inspect, 1000);
       inspect();
     });
     if (item.state !== 'complete') throw new Error(stopped(item.error));
     return { id, filename: item.filename.split(/[\\/]/).pop() };
   } catch (error) {
+    // A pending Save As dialog may yield its ID after cancellation.
+    starting.then(id => chrome.downloads.cancel(id)).catch(() => {});
     throw new Error("Couldn't save " + filename + ': ' + error.message);
   } finally {
-    chrome.downloads.onChanged.removeListener(changed);
+    clearInterval(timer);
+    clearTimeout(idle);
+    idle = null;
+    if (cancel) signal?.removeEventListener('abort', cancel);
+    if (changed) chrome.downloads.onChanged.removeListener(changed);
+    if (erased) chrome.downloads.onErased.removeListener(erased);
   }
 }
 
@@ -205,6 +296,7 @@ function showProgress(fraction) {
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await duplicateDecision(tabId);
   const running = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
   if (running.length) {
     chrome.runtime.sendMessage({ to: 'engine', command: 'closeSession', tabId }).catch(() => {});
@@ -226,6 +318,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.to !== 'background') {
     return false;
   }
+  if (exportControl(message, sendResponse)) return false;
   let work;
   switch (message.command) {
     case 'mcp':
@@ -236,7 +329,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then((running) => (running.length ? chrome.offscreen.closeDocument() : undefined)).then(() => ({ ok: true }));
       break;
     case 'download':
+      if (message.jobId) {
+        runExport(message.jobId, signal => download(message.url, message.filename, signal), sendResponse);
+        return true;
+      }
       work = download(message.url, message.filename);
+      break;
+    case 'submitPages':
+      work = duplicateDecision(message.request.tabId, message);
+      break;
+    case 'pendingDuplicate':
+    case 'answerDuplicate':
+      work = duplicateDecision(message.tabId, message);
+      break;
+    case 'forgetDuplicates':
+      work = chrome.storage.session.get().then(async entries => {
+        for (const key of Object.keys(entries)) {
+          if (key.startsWith(DUPLICATE)) await duplicateDecision(Number(key.slice(DUPLICATE.length)));
+        }
+        return { ok: true };
+      });
       break;
     case 'checkPlugins':
       work = plugins(checkPlugins).then((record) => ({ record }));
@@ -254,6 +366,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     default:
       return false;
   }
-  work.then(sendResponse, (error) => sendResponse({ error: error.message }));
+  if (message.jobId && ['submitPages', 'answerDuplicate'].includes(message.command)) {
+    runExport(message.jobId, () => work, sendResponse);
+  } else {
+    work.then(sendResponse, (error) => sendResponse({ error: error.message }));
+  }
   return true;
 });

@@ -215,7 +215,7 @@ function serve() {
       answer(200, MEDIA_TYPES.html, `<!doctype html><title>Plain Links</title><article>
         <p>More chapters are available now. Read the new material on
         <a href="/extra/one">counting</a>, <a href="/extra/two">borrowing</a>
-        and <a href="/extra/three">windows</a>. The <a href="/excluded">excluded page</a> stays out.</p>
+        and <a href="/extra/three">windows</a>.</p>
         </article>`);
       return;
     }
@@ -1970,6 +1970,9 @@ test('book toolbar groups uniform icon capsules and relocates the sidebar toggle
 test('compact and expanded chapter rails fit the same chapters as the window resizes', async () => {
   const book = await openHandbook();
   await book.emulateMedia({ colorScheme: 'dark' });
+  // Initial navigation selects the chapter by row index. Prepending the
+  // synthetic rows before it finishes can select the first clone instead.
+  await book.locator('iframe.preview[data-ready="true"]').waitFor();
   const stack = book.locator('.chapter-rows');
   // Extend the fixture on both sides of the active chapter.
   await stack.evaluate((list) => {
@@ -2506,6 +2509,205 @@ async function exportedFrom(sheet, named) {
   await sheet.locator('.sheet-actions button.primary').click();
   return downloadsSince(sheet.page(), started, named);
 }
+
+test('Both recovers a lost duplicate lookup reply after closing the popup', async () => {
+  const url = base + '/book/toc.html?lost-lookup';
+  await seedPage(url);
+  const tab = await tabShowing(url);
+  const page = await libraryPage();
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Both', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const apply = await thisPageAlone(popup);
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async message => {
+      const result = await send(message);
+      if (message.command !== 'submitPages' || self.lost) return result;
+      self.lost = true;
+      return new Promise(() => {});
+    };
+  });
+  await apply.click();
+  await popup.close();
+  const again = await popupOver(tab);
+  const dialog = again.locator('dialog.duplicate');
+  await dialog.waitFor({ timeout: 8000 });
+  assert.equal(await worker.evaluate(() => self.lost), true);
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+  await dialog.getByRole('button', { name: 'Create new' }).click();
+  await again.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length), 1);
+  assert.equal(await page.evaluate(async () => (await (await import('./messages.js')).engine('state')).books.length), 2);
+});
+
+test('closing the popup during an export setup error keeps the reason visible and permits retry', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?setup-error');
+  const page = await libraryPage();
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const apply = await thisPageAlone(popup);
+  await page.evaluate(() => chrome.storage.local.set({ pluginsOff: ['epub'] }));
+  await apply.click();
+  await popup.close();
+  const again = await popupOver(tab);
+  await again.locator('.fetch-item p.error', { hasText: 'Export formats changed' }).waitFor({ timeout: 5000 });
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+  await page.evaluate(() => chrome.storage.local.remove('pluginsOff'));
+  await again.getByRole('button', { name: 'Download As', exact: true }).click();
+  await again.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const retry = await started(again, await thisPageAlone(again));
+  await retry.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length), 1);
+});
+
+test('library and popup recover missing download events and save once per export', async () => {
+  const page = await openHandbook();
+  const worker = context.serviceWorkers()[0];
+  // Keep the actual download, suppress only its notification and return
+  // the initial in-progress snapshot even on very fast filesystems.
+  await worker.evaluate(() => {
+    const api = chrome.downloads;
+    const search = api.search.bind(api);
+    const seen = new Set();
+    api.onChanged.addListener = () => {};
+    api.search = async query => {
+      if (query.id != null && !seen.has(query.id)) {
+        seen.add(query.id);
+        return [{ id: query.id, state: 'in_progress', bytesReceived: 0 }];
+      }
+      return search(query);
+    };
+    self.observed = seen;
+  });
+  const files = () => page.evaluate(() => chrome.downloads.search({}));
+  for (let count = 1; count <= 2; count++) {
+    const sheet = await exportOptions(page);
+    await sheet.getByRole('button', { name: 'Export EPUB' }).click();
+    const saved = page.locator('.task-lines p.ok', { hasText: 'Saved to Downloads' });
+    await saved.waitFor({ timeout: 8000 });
+    assert.equal((await files()).length, count);
+    await saved.getByRole('button', { name: 'Dismiss' }).click();
+  }
+  const tab = await tabShowing(base + '/book/toc.html?reconcile');
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+  await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+  const task = await started(popup, await thisPageAlone(popup));
+  await task.getByText(/Saved to Downloads: .*\.epub/).waitFor({ timeout: 8000 });
+  assert.equal(await worker.evaluate(() => self.observed.size), 3);
+  const items = await files();
+  assert.equal(items.length, 3);
+  for (const item of items) {
+    assert.equal(item.state, 'complete');
+    assert.ok(unzipped(readFileSync(item.filename)).has('META-INF/container.xml'));
+  }
+});
+
+test('a lost library export reply does not block reading or duplicate the next download', async () => {
+  const page = await openHandbook();
+  await page.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async message => {
+      const result = await send(message);
+      if (message.command !== 'exportBooks' || window.dropped) return result;
+      window.dropped = true;
+      return new Promise(() => {});
+    };
+  });
+  await (await exportOptions(page)).getByRole('button', { name: 'Export EPUB' }).click();
+  await page.waitForFunction(() => window.dropped, null, { timeout: 8000 });
+  await page.evaluate(async () => {
+    const { engine } = await import('./messages.js');
+    engine('state').then(({ books }) => { window.readCount = books.length; });
+  });
+  await page.waitForFunction(() => window.readCount === 1, null, { timeout: 5000 });
+  const saved = page.locator('.task-lines p.ok', { hasText: 'Saved to Downloads' });
+  await saved.waitFor({ timeout: 8000 });
+  await saved.getByRole('button', { name: 'Dismiss' }).click();
+  await (await exportOptions(page)).getByRole('button', { name: 'Export EPUB' }).click();
+  await saved.waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({ state: 'complete' })).length), 2);
+});
+
+test('canceling a stalled renderer in the library and Both allows a new export and keeps saved chapters', async () => {
+  const page = await openHandbook();
+  await page.evaluate(async () => {
+    const metadata = { id: 'waiting', name: 'Waiting', version: '1.0.0', description: 'Never completes' };
+    const source = 'module.exports = { metadata: ' + JSON.stringify(metadata) + ', render: () => new Promise(() => {}) };';
+    const { addPlugin } = await import('./plugins.js');
+    await addPlugin(source, metadata);
+  });
+  const sheet = await exportOptions(page);
+  await chooseOnly(sheet, 'Waiting');
+  await sheet.locator('.sheet-actions button.primary').click();
+  const cancel = page.getByRole('button', { name: 'Cancel export', exact: true });
+  await cancel.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(500);
+  await cancel.click();
+  await page.locator('.task-lines p.error', { hasText: 'Export canceled' }).waitFor({ timeout: 5000 });
+  const tab = await tabShowing(base + '/book/toc.html?cancel-render');
+  const popup = await popupOver(tab);
+  await popup.getByRole('button', { name: 'Both', exact: true }).click();
+  await popup.locator('.popup-formats').getByRole('checkbox', { name: 'Waiting', exact: true }).check();
+  const task = await started(popup, await thisPageAlone(popup));
+  await task.getByText('Exporting…', { exact: true }).waitFor({ timeout: 8000 });
+  await task.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await task.getByRole('button', { name: 'Confirm cancellation' }).click();
+  await task.getByText('Saved to library.').waitFor({ timeout: 5000 });
+  await task.getByText(/Export canceled/).waitFor();
+  await popup.close();
+  assert.deepEqual(await page.evaluate(() => chrome.downloads.search({})), []);
+  await page.locator('#sidebar .book-row').nth(1).waitFor();
+  const chapters = await page.evaluate(async () => {
+    const { engine } = await import('./messages.js');
+    const { books } = await engine('state');
+    return Promise.all(books.map(async ({ id }) => (await engine('outline', { id })).sections.length));
+  });
+  assert.deepEqual(chapters.sort(), [1, 5]);
+  const retry = await exportOptions(page);
+  await chooseOnly(retry, 'EPUB (.epub)');
+  await exportedFrom(retry, /Saved to Downloads: .*\.epub/);
+  assert.equal(await page.evaluate(async () => (await chrome.downloads.search({})).length), 1);
+});
+
+test('exports wait for a restarted library and tolerate invisible characters in titles', async () => {
+  const page = await libraryPage();
+  const files = await page.evaluate(async () => {
+    const { engine, askBackground } = await import('./messages.js');
+    const { enabledPlugins } = await import('./plugins.js');
+    const id = await engine('sample');
+    const plugins = (await enabledPlugins()).filter(plugin => plugin.metadata.id === 'epub');
+    const book = (await engine('state')).books.find(book => book.id === id);
+    const files = [];
+    for (const title of ['Coast', 'Co\u00adast', 'Co\u200east', 'Co\u200bast']) {
+      await engine('update', { id, details: { ...book, title } });
+      await askBackground('stopEngine');
+      const saved = await engine('exportBooks', { ids: [id], css: {}, plugins });
+      const [item] = await chrome.downloads.search({ id: saved.download });
+      files.push(item.filename);
+    }
+    return files;
+  });
+  assert.equal(new Set(files).size, 4);
+  for (const file of files) {
+    assert.doesNotMatch(basename(file), /\p{Cf}/u);
+    assert.ok(unzipped(readFileSync(file)).has('META-INF/container.xml'));
+  }
+});
+
+test('a format disabled while the export dialog is open cannot silently shrink a bundle', async () => {
+  const book = await openHandbook();
+  const sheet = await exportOptions(book);
+  await sheet.getByRole('checkbox', { name: EXPORTER_PLUGINS.markdown, exact: true }).check();
+  const other = await tabShowing(`chrome-extension://${id}/library.html`);
+  await other.evaluate(() => chrome.storage.local.set({ pluginsOff: ['markdown'] }));
+  await sheet.locator('.sheet-actions button.primary').click();
+  await book.locator('.task-lines p.error', { hasText: 'Export formats changed' }).waitFor();
+  assert.deepEqual(await book.evaluate(() => chrome.downloads.search({})), []);
+});
 
 test('Export modal centers over the library, closes on backdrop click, exports a valid EPUB, and bundles all formats into one .zip', async () => {
   const book = await openHandbook();
@@ -3967,6 +4169,33 @@ test('stops requesting pages from a site after repeated consecutive refusals', a
   }
 });
 
+test('upgrades replace stale exporter snapshots and retain newer individual updates', async () => {
+  const page = await libraryPage();
+  const result = await page.evaluate(async () => {
+    const { providedPlugins, UPDATE } = await import('./plugin-repository.js');
+    const bundled = await providedPlugins();
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(UPDATE, { create: true });
+    async function write(dir, path, text) {
+      const file = await (await dir.getFileHandle(path, { create: true })).createWritable();
+      await file.write(text);
+      await file.close();
+    }
+    const snapshot = await folder.getDirectoryHandle('snapshot-test', { create: true });
+    const newer = { id: 'markdown', source: 'new', release: '99.0.0', library: { helper: 'new' } };
+    await write(snapshot, 'plugins.json', JSON.stringify({
+      version: '0.0.0', library: {}, plugins: [{ id: 'epub', source: 'old' }, newer],
+    }));
+    await write(folder, 'current', 'snapshot-test');
+    const active = await providedPlugins();
+    return {
+      version: active.version === bundled.version,
+      scripts: JSON.stringify(active.library) === JSON.stringify(bundled.library),
+      plugins: JSON.stringify(active.plugins) === JSON.stringify(bundled.plugins.map(p => p.id === newer.id ? newer : p)),
+    };
+  });
+  assert.deepEqual(result, { version: true, scripts: true, plugins: true });
+});
+
 test('Debugging simulates plugin updates in one Library tab without changing installed plugins', async () => {
   const page = await tabShowing(`chrome-extension://${id}/library.html`);
   watched(page, 'plugin simulation');
@@ -4280,6 +4509,9 @@ test('chapter preview follows the saved order even with a custom exporter that r
   await settings.getByText('Removed My EPUB.').waitFor();
   await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
   book = await openBookWithId(crawled);
+  await preview.locator('.rk-chapter[aria-current] > h1.title_head', { hasText: titles.at(-1) }).waitFor();
+  await openChapters(book);
+  await chaptersOf(book).first().click();
   await book.frameLocator('iframe.preview').locator('h3', { hasText: 'Moving a Tally' }).waitFor();
   assert.equal(await book.frameLocator('iframe.preview').locator('h2.mine').count(), 0);
 });
@@ -4722,6 +4954,36 @@ test('toolbar popup sizes to the page picker and keeps Apply visible without scr
     return grid?.childElementCount === 10 && grid.clientHeight >= 30 &&
       controls.bottom <= popup.innerHeight && controls.right <= popup.innerWidth && popup.scrollY === 0;
   }, null, { timeout: 10000 });
+});
+
+test('popup exports survive engine loss and closing immediately after Apply', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?handoff');
+  const library = await libraryPage();
+  for (const [index, mode] of ['Download As', 'Both'].entries()) {
+    const popup = await popupOver(tab);
+    await scanned(popup);
+    await popup.getByRole('button', { name: mode, exact: true }).click();
+    await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+    const apply = await thisPageAlone(popup);
+    await apply.waitFor();
+    await library.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'stopEngine' }));
+    await apply.click();
+    await popup.close();
+    const items = await waitUntil(async () => {
+      const saved = await library.evaluate(() => chrome.downloads.search({ state: 'complete' }));
+      return saved.length > index && saved;
+    }, mode + ' after closing the popup');
+    assert.equal(items.length, index + 1);
+    for (const item of items) assert.ok(unzipped(readFileSync(item.filename)).has('META-INF/container.xml'));
+    const latest = await waitUntil(async () => {
+      const [job] = await library.evaluate(async () => (await import('./messages.js')).engine('fetches'));
+      return job?.state === 'done' && job;
+    }, 'completed popup job');
+    const links = await library.evaluate(async id => (await import('./messages.js')).engine('fetchLinks', { id }), latest.id);
+    assert.deepEqual(links.processed.map(page => page.url), [tab.url()]);
+    assert.equal(latest.exportOnly, mode === 'Download As');
+    assert.equal(await library.evaluate(async () => (await (await import('./messages.js')).engine('state')).books.length), index);
+  }
 });
 
 test('popup keeps destination controls visible, exports multiple formats without storing and can do both', async () => {
@@ -5381,7 +5643,10 @@ test('capture and reading controls work without first-run tips or toolbar labels
   const tools = book.getByRole('button', { name: 'Reading Tools' });
   await revealTitleBar(book);
   await tools.waitFor();
-  assert.equal(await book.locator('.guide, .guide-label, .library-search button').count(), 0);
+  assert.equal(await book.locator('.guide, .guide-label').count(), 0);
+  const searchButtons = book.locator('.library-search button');
+  assert.equal(await searchButtons.count(), 1);
+  assert.equal(await searchButtons.getAttribute('aria-label'), 'Quick access');
   assert.equal(await tools.innerText(), '');
   await book.setViewportSize({ width: 680, height: 650 });
   assert.ok(await book.locator('.book-toolbar').evaluate((bar) => bar.scrollWidth <= bar.clientWidth));
@@ -5996,6 +6261,92 @@ if (process.env.READKNIT_TEST_RELEASE_CLI) test('installed CLI offers the tools 
   await share.uncheck();
   await settings.getByText('Disabled', { exact: true }).waitFor();
   await assert.rejects(client.call('list_documents'));
+});
+
+test('Download As saves exactly once per Apply when the popup closes immediately with a running engine', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?quick');
+  const library = await libraryPage();
+  const engineId = () => library.evaluate(async () =>
+    (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }))[0]?.documentId);
+  const downloads = () => library.evaluate(() => chrome.downloads.search({}));
+  const first = await popupOver(tab);
+  const running = await engineId();
+  assert.ok(running);
+  for (let count = 1; count <= 5; count++) {
+    const popup = count === 1 ? first : await popupOver(tab);
+    await scanned(popup);
+    await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+    await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+    await (await thisPageAlone(popup)).click();
+    await popup.close();
+    await waitUntil(async () => (await downloads()).filter(item => item.state === 'complete').length >= count,
+      'completed EPUB ' + count);
+    assert.equal(await engineId(), running);
+    assert.equal((await downloads()).length, count);
+  }
+  const files = await downloads();
+  assert.equal(new Set(files.map(item => item.filename)).size, 5);
+  for (const item of files) assert.ok(unzipped(readFileSync(item.filename)).has('META-INF/container.xml'));
+  assert.equal(await library.locator('.book-row').count(), 0);
+});
+
+test('Both restores a pending duplicate decision after popup closure without silently exporting or replacing', async () => {
+  const url = base + '/book/toc.html?pending';
+  const original = await seedPage(url, { links: [base + CRAWLED_PAGES[0]] });
+  const tab = await tabShowing(url);
+  const library = await libraryPage();
+  const books = () => library.evaluate(async () => (await (await import('./messages.js')).engine('state')).books);
+  const chapters = id => library.evaluate(async id =>
+    (await (await import('./messages.js')).engine('outline', { id })).sections.map(section => section.source_url), id);
+  const downloads = () => library.evaluate(() => chrome.downloads.search({}));
+  const originalPages = await chapters(original);
+  const pending = popup => popup.locator('dialog.duplicate');
+  const submit = async popup => {
+    await scanned(popup);
+    await popup.getByRole('button', { name: 'Both', exact: true }).click();
+    await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+    await (await thisPageAlone(popup)).click();
+    await popup.close();
+  };
+  await submit(await popupOver(tab));
+  const reopened = await popupOver(tab);
+  await pending(reopened).waitFor({ timeout: 8000 });
+  const badge = () => library.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({ url });
+    return chrome.action.getBadgeText({ tabId: tab.id });
+  }, url);
+  assert.equal(await badge(), '?');
+  assert.deepEqual(await downloads(), []);
+  assert.deepEqual(await chapters(original), originalPages);
+  await pending(reopened).getByRole('button', { name: 'Cancel' }).click();
+  await reopened.close();
+
+  const fresh = await popupOver(tab);
+  await scanned(fresh);
+  await applyTo(fresh, 1).waitFor();
+  assert.equal(await pending(fresh).count(), 0);
+  assert.notEqual(await badge(), '?');
+  assert.equal((await books()).length, 1);
+  assert.deepEqual(await downloads(), []);
+  await submit(fresh);
+  const again = await popupOver(tab);
+  await pending(again).waitFor({ timeout: 8000 });
+  await again.close();
+  await library.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'stopEngine' }));
+  const decide = await popupOver(tab);
+  await pending(decide).getByRole('button', { name: 'Create new' }).click();
+  await decide.close();
+  await waitUntil(async () => (await downloads()).some(item => item.state === 'complete'), 'one completed download');
+  await waitUntil(async () => (await books()).length === 2, 'a second copy in the library');
+  const last = await popupOver(tab);
+  await last.getByText(/Saved to Downloads: .*\.epub/).first().waitFor();
+  assert.equal(await pending(last).count(), 0);
+  const files = await downloads();
+  assert.equal(files.length, 1);
+  assert.ok(unzipped(readFileSync(files[0].filename)).has('META-INF/container.xml'));
+  assert.deepEqual(await chapters(original), originalPages);
+  const copy = (await books()).find(book => book.id !== original);
+  assert.deepEqual(await chapters(copy.id), [url]);
 });
 
 test('duplicate URLs let the reader cancel, merge, replace or save another copy', async () => {

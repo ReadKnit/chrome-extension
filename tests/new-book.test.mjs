@@ -24,7 +24,7 @@ test('Deselect All survives late results and Reload, keeping only explicit choic
   assert.equal(book.source().includes_address, false);
   book.checkAll(false);
   assert.equal(book.snapshot().pageCount, 0);
-  book.fetchPages();
+  assert.throws(() => book.fetchPages(), /Select at least one page/);
   const id = book.entries[1].id;
   book.setChecked(id, true);
   const full = [first, { url: 'https://example.org/book' }, second];

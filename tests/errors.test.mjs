@@ -305,6 +305,8 @@ test('an in-place fetch blocks concurrent writes and can be canceled before the 
   const work = fetch.start([{ url: 'https://example.org/' }], { address: 'https://example.org/' }, null, { replacing: 1 });
   assert.throws(() => store.newFetch('Another', 1), /already being downloaded/);
   assert.throws(() => store.refetch(1), /already being downloaded/);
+  store.prepareExport = async () => () => assert.fail('Rendered an unfinished book');
+  await assert.rejects(store.exportBooks([1], {}, [{}]), /already being downloaded/);
   fetch.cancel();
   pending.resolve({});
   await work;

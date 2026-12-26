@@ -1,11 +1,12 @@
 import { startEngine } from './start-engine.js';
 import { serial } from './serial.js';
+import { sendExport } from './export-job.js';
 
 const enqueue = serial();
 
 export const isOwn = (sender) => [sender.origin, sender.url].every((from) => from === undefined || from.startsWith(location.origin));
 
-// Bound startup and quick snapshots only. Fetches and exports can take much longer.
+// Startup and quick snapshots have a shorter deadline than export stages.
 async function withinDeadline(work, description) {
   let timer;
   try {
@@ -22,13 +23,15 @@ async function withinDeadline(work, description) {
   }
 }
 
-async function request(message) {
+async function request({ signal, ...message }) {
   const { to, command } = message;
   const snapshot = to === 'engine' && ['state', 'session', 'fetches', 'fetchLinks'].includes(command);
   if (to === 'engine' && !snapshot) {
     await withinDeadline(startEngine(), 'library engine during startup');
   }
-  const work = snapshot ? startEngine(message) : chrome.runtime.sendMessage(message);
+  const exporting = ['exportBooks', 'download', 'submitPages', 'answerDuplicate'].includes(command);
+  const work = exporting ? sendExport(message, signal)
+    : snapshot ? startEngine(message) : chrome.runtime.sendMessage(message);
   const bounded = snapshot || command === 'open' || (command === 'mcp' && message.checkHost);
   const answer = bounded ? await withinDeadline(work, `${to} (${command})`) : await work;
   if (!answer) {
@@ -49,6 +52,7 @@ export async function engineApart(command, details = {}) {
 }
 
 export function engine(command, details) {
+  if (command === 'exportBooks') return engineApart(command, details);
   return enqueue(() => engineApart(command, details));
 }
 

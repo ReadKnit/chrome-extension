@@ -1,3 +1,5 @@
+import { exportStep } from './export-job.js';
+
 const CRC = Uint32Array.from({ length: 256 }, (_, byte) => {
   let value = byte;
   for (let bit = 0; bit < 8; bit += 1) {
@@ -70,22 +72,24 @@ export function zipWriter(output) {
 }
 
 // Keep the backing file until the downloads API reports a terminal state.
-export async function saveArchive(root, render, save) {
+export async function saveArchive(root, render, save, signal) {
   const name = 'export-' + crypto.randomUUID() + '.zip';
-  const file = await root.getFileHandle(name, { create: true });
+  const file = await exportStep(signal, 'creating the archive', () => root.getFileHandle(name, { create: true }));
   try {
-    const output = await file.createWritable();
+    const output = await exportStep(signal, 'opening the archive', () => file.createWritable());
     try {
       const writer = zipWriter(output);
       await render(writer.add);
-      await writer.finish();
-      await output.close();
+      await exportStep(signal, 'finishing the archive', () => writer.finish());
+      await exportStep(signal, 'closing the archive', () => output.close());
     } catch (error) {
-      await output.abort().catch(() => {});
+      await exportStep(null, 'aborting the archive', () => output.abort(), 10_000).catch(() => {});
       throw error;
     }
-    return await save(await file.getFile());
+    return await save(await exportStep(signal, 'reading the archive', () => file.getFile()));
   } finally {
-    await root.removeEntry(name);
+    // A cleanup error must not turn a completed download into a failed export.
+    await exportStep(null, 'removing the temporary archive', () => root.removeEntry(name), 10_000)
+      .catch(error => console.warn('Could not remove temporary archive', error));
   }
 }

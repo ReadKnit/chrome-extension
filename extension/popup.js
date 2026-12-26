@@ -6,8 +6,8 @@ import { tabContext, webPage } from './popup-context.js';
 import { ICONS, svg } from './icons.js';
 import { ExportForm } from './export-form.js';
 import { catalogOf, enabledPlugins } from './plugins.js';
-import { cssOf, readPreferences } from './preferences.js';
-import { engine, onEngineChange } from './messages.js';
+import { saveFormats } from './exports.js';
+import { askBackground, engine, onEngineChange } from './messages.js';
 
 followReadingTheme();
 
@@ -21,7 +21,7 @@ function failed(error) {
 async function ask(command, details = {}) {
   try {
     await engine(command, { tabId: tab.id, ...details });
-    if (!['fetchPages', 'cancelFetch', 'dismissFetch'].includes(command)) await refresh();
+    if (!['cancelFetch', 'dismissFetch'].includes(command)) await refresh();
   } catch (error) {
     failed(error);
   }
@@ -255,40 +255,45 @@ async function selectDestination(name) {
   }
 }
 
+async function resolveDuplicate({ token, matches, exporting }) {
+  showFetch = false;
+  const { id: tabId, url } = tab;
+  const target = h('select', { 'aria-label': 'Saved book' }, matches.map(({ id, title }) =>
+    h('option', { value: id }, matches.length > 1 ? title + ' (#' + id + ')' : title)));
+  const { show, done } = sheet('sheet.duplicate',
+    h('h2', 'Already in your library'),
+    h('p', exporting ? 'Saving and downloading are paused until you choose what to do.' : 'Saving is paused until you choose what to do.'),
+    target,
+    h('p', 'Merge updates matching pages and adds new ones. Replace removes pages outside this selection.'),
+    h('div.sheet-actions',
+      h('button', { onclick: () => done(null) }, 'Cancel'),
+      h('button', { onclick: () => done({}) }, 'Create new'),
+      h('button', { onclick: () => done({ replacing: Number(target.value) }) }, 'Replace'),
+      h('button.primary', { onclick: () => done({ replacing: Number(target.value), merge: true }) }, 'Merge')));
+  const choice = await show();
+  showFetch = !!choice;
+  await askBackground('answerDuplicate', { tabId, url, token, choice });
+}
+
 async function fetchSelected() {
   starting = true;
   updateDownload();
   view.inert = true;
   try {
-    const exportOnly = destination === 'export';
-    const matches = exportOnly ? [] : await engine('matchingBooks', { tabId: tab.id });
-    let choice = {};
-    if (matches.length) {
-      const target = h('select', { 'aria-label': 'Saved book' }, matches.map(({ id, title }) =>
-        h('option', { value: id }, matches.length > 1 ? title + ' (#' + id + ')' : title)));
-      const { show, done } = sheet('sheet.duplicate',
-        h('h2', 'Already in your library'),
-        target,
-        h('p', 'Merge updates matching pages and adds new ones. Replace removes pages outside this selection.'),
-        h('div.sheet-actions',
-          h('button', { onclick: () => done(null) }, 'Cancel'),
-          h('button', { onclick: () => done({}) }, 'Create new'),
-          h('button', { onclick: () => done({ replacing: Number(target.value) }) }, 'Replace'),
-          h('button.primary', { onclick: () => done({ replacing: Number(target.value), merge: true }) }, 'Merge')));
-      choice = await show();
-      if (!choice) return;
-    }
+    const { fetches, ...selection } = session;
+    const request = { tabId: tab.id, selection, exportOnly: destination === 'export' };
     if (destination !== 'store') {
-      if (!await form.save(chosen)) return;
-      const plugins = (await enabledPlugins()).filter(({ metadata }) => chosen.includes(metadata.id));
-      if (plugins.length !== chosen.length) return form.say('Export formats changed. Reopen ReadKnit to refresh.', true);
-      const css = cssOf({ id: choice.replacing, source: JSON.stringify({ address: session.page.url }) }, await readPreferences());
-      Object.assign(choice, { plugins, css, exportOnly });
+      request.formats = chosen;
+      request.options = form.optionsFor(chosen);
+      saveFormats([...form.selectedFormats]);
     }
     showFetch = true;
-    await ask('fetchPages', { choice });
+    const decision = await askBackground('submitPages', { request });
+    if (decision.matches) await resolveDuplicate(decision);
   } catch (error) {
-    failed(error);
+    showFetch = false;
+    if (destination === 'store') failed(error);
+    else form.say(error.message, true);
   } finally {
     view.inert = false;
     starting = false;
@@ -422,8 +427,11 @@ async function selectTab(id) {
     }
     const page = await pageInTab();
     heading.textContent = page || !tab.url || tab.url.startsWith('chrome://newtab/') ? 'New Book' : 'ReadKnit';
-    if (page) await ask('open', { page });
-    else {
+    if (page) {
+      await ask('open', { page });
+      const decision = await askBackground('pendingDuplicate', { tabId: tab.id, url: page.url });
+      if (decision.matches && !starting) await resolveDuplicate(decision);
+    } else {
       context = await tabContext(tab, selectTab, openLibrary);
       await ask('closeSession');
     }
