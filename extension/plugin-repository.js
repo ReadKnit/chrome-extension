@@ -92,12 +92,28 @@ async function kept(revision) {
   return { revision, version: index.version, ...await scriptsOf(index, read) };
 }
 
+async function installedPlugins(revision) {
+  const bundled = await shipped();
+  if (!revision) return bundled;
+  const saved = await kept(revision).catch(() => null);
+  if (!saved) return bundled;
+  if (!later(bundled.version, saved.version)) return saved;
+
+  // An extension upgrade can overtake the saved collection. Retain individual
+  // updates that are still newer, along with their matching helper scripts.
+  const plugins = new Map(bundled.plugins.map(plugin => [plugin.id, plugin]));
+  for (const plugin of saved.plugins) {
+    if (plugin.release && later(plugin.release, bundled.version)) plugins.set(plugin.id, plugin);
+  }
+  return { ...bundled, revision, plugins: [...plugins.values()] };
+}
+
 let read = null;
 
 export async function providedPlugins() {
   const revision = await revisionInUse();
   if (read?.revision !== revision) {
-    const reading = (revision === null ? shipped() : kept(revision).catch(shipped)).catch((error) => {
+    const reading = installedPlugins(revision).catch((error) => {
       if (read?.provided === reading) {
         read = null;
       }

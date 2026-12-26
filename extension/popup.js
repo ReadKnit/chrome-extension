@@ -6,8 +6,8 @@ import { tabContext, webPage } from './popup-context.js';
 import { ICONS, svg } from './icons.js';
 import { ExportForm } from './export-form.js';
 import { catalogOf, enabledPlugins } from './plugins.js';
-import { cssOf, readPreferences } from './preferences.js';
-import { engine, onEngineChange } from './messages.js';
+import { saveFormats } from './exports.js';
+import { askBackground, engine, onEngineChange } from './messages.js';
 
 followReadingTheme();
 
@@ -21,7 +21,7 @@ function failed(error) {
 async function ask(command, details = {}) {
   try {
     await engine(command, { tabId: tab.id, ...details });
-    if (!['fetchPages', 'cancelFetch', 'dismissFetch'].includes(command)) await refresh();
+    if (!['cancelFetch', 'dismissFetch'].includes(command)) await refresh();
   } catch (error) {
     failed(error);
   }
@@ -260,10 +260,17 @@ async function fetchSelected() {
   updateDownload();
   view.inert = true;
   try {
-    const exportOnly = destination === 'export';
-    const matches = exportOnly ? [] : await engine('matchingBooks', { tabId: tab.id });
-    let choice = {};
+    const { fetches, ...selection } = session;
+    const request = { tabId: tab.id, selection, exportOnly: destination === 'export' };
+    if (destination !== 'store') {
+      request.formats = chosen;
+      request.options = form.optionsFor(chosen);
+      saveFormats([...form.selectedFormats]);
+    }
+    showFetch = true;
+    const { matches } = await askBackground('submitPages', { request });
     if (matches.length) {
+      showFetch = false;
       const target = h('select', { 'aria-label': 'Saved book' }, matches.map(({ id, title }) =>
         h('option', { value: id }, matches.length > 1 ? title + ' (#' + id + ')' : title)));
       const { show, done } = sheet('sheet.duplicate',
@@ -275,20 +282,15 @@ async function fetchSelected() {
           h('button', { onclick: () => done({}) }, 'Create new'),
           h('button', { onclick: () => done({ replacing: Number(target.value) }) }, 'Replace'),
           h('button.primary', { onclick: () => done({ replacing: Number(target.value), merge: true }) }, 'Merge')));
-      choice = await show();
+      const choice = await show();
       if (!choice) return;
+      showFetch = true;
+      await askBackground('submitPages', { request: { ...request, choice } });
     }
-    if (destination !== 'store') {
-      if (!await form.save(chosen)) return;
-      const plugins = (await enabledPlugins()).filter(({ metadata }) => chosen.includes(metadata.id));
-      if (plugins.length !== chosen.length) return form.say('Export formats changed. Reopen ReadKnit to refresh.', true);
-      const css = cssOf({ id: choice.replacing, source: JSON.stringify({ address: session.page.url }) }, await readPreferences());
-      Object.assign(choice, { plugins, css, exportOnly });
-    }
-    showFetch = true;
-    await ask('fetchPages', { choice });
   } catch (error) {
-    failed(error);
+    showFetch = false;
+    if (destination === 'store') failed(error);
+    else form.say(error.message, true);
   } finally {
     view.inert = false;
     starting = false;

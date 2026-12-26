@@ -2,6 +2,7 @@ import { Store } from './store.js';
 import { NewBook } from './new-book.js';
 import { saveSample } from './sample.js';
 import { isOwn } from './messages.js';
+import { enabledPlugins } from './plugins.js';
 
 const store = new Store();
 const sessions = new Map();
@@ -14,6 +15,28 @@ function sessionOf(tabId) {
     }));
   }
   return sessions.get(tabId);
+}
+
+async function submitPages({ tabId, selection, choice, formats, settings, css, exportOnly }) {
+  await read;
+  const book = sessionOf(tabId);
+  if (!book.page) book.restore(selection);
+  if (book.page.url !== selection.page.url) {
+    throw new Error('The page selection changed. Reopen ReadKnit and choose the pages again.');
+  }
+  if (!exportOnly && !choice) {
+    const matches = await book.matchingBooks();
+    if (matches.length) return matches;
+  }
+  const job = { ...choice, exportOnly };
+  if (formats) {
+    const enabled = await enabledPlugins({ settings, describe: (source, library) => store.plugin(source, library) });
+    job.plugins = enabled.filter(({ metadata }) => formats.includes(metadata.id));
+    if (job.plugins.length !== formats.length) throw new Error('Export formats changed. Reopen ReadKnit to refresh.');
+    job.css = css;
+  }
+  book.fetchPages(job);
+  return [];
 }
 
 const commands = {
@@ -46,7 +69,7 @@ const commands = {
   cancelAdding: ({ tabId }) => sessionOf(tabId).cancelAdding(),
   addLinks: ({ tabId, text }) => sessionOf(tabId).addLinks(text),
   followInternalLinks: ({ tabId, follow }) => sessionOf(tabId).setFollowInternalLinks(follow),
-  matchingBooks: ({ tabId }) => sessionOf(tabId).matchingBooks(),
+  submitPages,
   fetchPages: ({ tabId, choice }) => sessionOf(tabId).fetchPages(choice),
   dismissFetch: ({ id }) => store.dismiss(id),
   cancelFetch: ({ id }) => store.cancel(id),
@@ -63,7 +86,11 @@ const commands = {
   newPages: ({ id, unasked, withTitles }) => store.newPages(id, unasked, withTitles),
   headings: ({ id, order }) => store.engine.call('headings', [id, order]),
   chapter: ({ id, order }) => store.chapter(id, order),
-  exportBooks: ({ ids, css, plugins }) => store.exportBooks(ids, css, plugins),
+  exportBooks: async ({ ids, css, plugins }) => {
+    await read;
+    if (store.errorMessage) throw new Error(store.errorMessage);
+    return store.exportBooks(ids, css, plugins);
+  },
   readPlugin: ({ source, library }) => store.plugin(source, library),
   checkPlugins: ({ repository }) => store.checkPlugins(repository),
   updatePlugins: ({ revision, repository, ids, complete }) => store.updatePlugins(revision, repository, ids, complete),

@@ -339,12 +339,16 @@ const DOWNLOAD_TYPES = new Map([
   ['txt', 'text/plain'],
 ]);
 
+// Chrome rejects invisible formatting characters, including soft hyphens and
+// direction marks copied from a page title. Keep them in the book itself.
+const downloadName = name => name.replace(/[\p{Cc}\p{Cf}\p{Noncharacter_Code_Point}]/gu, '-');
+
 async function save(bytes, filename) {
   const extension = filename.split('.').pop().toLowerCase();
   const blob = new Blob([bytes], { type: DOWNLOAD_TYPES.get(extension) ?? 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   try {
-    return await askBackground('download', { url, filename });
+    return await askBackground('download', { url, filename: downloadName(filename) });
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -601,7 +605,10 @@ export class Store {
     if (!plugins.length) throw new Error('Select at least one export format');
     const render = await this.prepareExport(plugins);
     const failed = [];
-    const renderBook = (id) => render(this.requireBook(id), css[id] ?? '');
+    const renderBook = (id) => {
+      this.requireIdle(id);
+      return render(this.requireBook(id), css[id] ?? '');
+    };
     if (ids.length === 1) {
       const { bytes, filename } = await renderBook(ids[0]);
       const saved = await save(bytes, filename);
@@ -617,7 +624,7 @@ export class Store {
           continue;
         }
         // A write error invalidates the entire archive.
-        await add(file.filename, file.bytes);
+        await add(downloadName(file.filename), file.bytes);
       }
       if (failed.length === ids.length) {
         throw new Error(`None of the ${ids.length} books could be exported (e.g. “${failed[0].title}”: ${failed[0].reason})`);

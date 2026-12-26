@@ -392,6 +392,7 @@ class LibraryPage {
     try {
       // Options were saved and another tab may have changed the enabled plugins.
       const plugins = (await enabledPlugins()).filter(({ metadata }) => formats.includes(metadata.id));
+      if (plugins.length !== formats.length) throw new Error('Export formats changed. Reopen the export dialog and select the formats again.');
       const saved = await engine('exportBooks', {
         ids: [...task.ids],
         css: Object.fromEntries(books.map((book) => [book.id, cssOf(book, this.preferences)])),

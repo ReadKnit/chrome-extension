@@ -1,10 +1,10 @@
 import { serial } from './serial.js';
 import {
-  PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences,
+  cssOf, PREFERENCE_KEYS, WATCHED, isWatching, nextCheckOf, readPreferences,
 } from './preferences.js';
 import { engineApart as engine, isOwn } from './messages.js';
 import { mcpBridge } from './mcp-bridge.js';
-import { PLUGINS_SOURCE, PLUGINS_UPDATE } from './plugin-storage.js';
+import { PLUGINS_SOURCE, PLUGINS_UPDATE, OPTIONS, readPluginSettings, setPluginOptions } from './plugin-storage.js';
 
 const WATCH = 'watch';
 const CHECK_PLUGINS = 'check-plugins';
@@ -17,9 +17,24 @@ const stopped = (reason) => (reason === 'USER_CANCELED'
   ? 'download was canceled'
   : reason ? reason.toLowerCase().replace(/_/g, ' ') : 'download stopped');
 
+// The popup can close as soon as Apply is clicked. Keep storage access and
+// engine startup in the worker so the job can continue without its sender.
+async function submitPages(request) {
+  const { selection, choice, formats, options } = request;
+  if (formats) {
+    const settings = await readPluginSettings();
+    settings[OPTIONS] = { ...settings[OPTIONS], ...options };
+    request.settings = settings;
+    request.css = cssOf({ id: choice?.replacing, source: JSON.stringify({ address: selection.page.url }) }, await readPreferences());
+  }
+  const matches = await engine('submitPages', request);
+  if (!matches.length && options && Object.keys(options).length) await setPluginOptions(options);
+  return { matches };
+}
+
 async function download(url, filename) {
   const id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
-  let changed;
+  let changed, erased;
   try {
     const item = await new Promise((resolve, reject) => {
       const inspect = () => chrome.downloads.search({ id }).then(([item]) => {
@@ -29,7 +44,11 @@ async function download(url, filename) {
       changed = (delta) => {
         if (delta.id === id && delta.state) inspect();
       };
+      erased = (removed) => {
+        if (removed === id) reject(new Error('Download was removed'));
+      };
       chrome.downloads.onChanged.addListener(changed);
+      chrome.downloads.onErased.addListener(erased);
       inspect();
     });
     if (item.state !== 'complete') throw new Error(stopped(item.error));
@@ -38,6 +57,7 @@ async function download(url, filename) {
     throw new Error("Couldn't save " + filename + ': ' + error.message);
   } finally {
     chrome.downloads.onChanged.removeListener(changed);
+    chrome.downloads.onErased.removeListener(erased);
   }
 }
 
@@ -237,6 +257,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
     case 'download':
       work = download(message.url, message.filename);
+      break;
+    case 'submitPages':
+      work = submitPages(message.request);
       break;
     case 'checkPlugins':
       work = plugins(checkPlugins).then((record) => ({ record }));

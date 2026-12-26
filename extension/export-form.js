@@ -2,7 +2,7 @@ import { h, fill, sheet } from './dom.js';
 import { ICONS, toolButton } from './icons.js';
 import { engine } from './messages.js';
 import { NOT_DOWNLOADED } from './tokenizers.js';
-import { setPluginOptions } from './plugins.js';
+import { setPluginOptions } from './plugin-storage.js';
 import { fieldsOf, optionsOf } from './plugin-manifest.js';
 import { PluginOptions } from './plugin-options.js';
 import { EXPORT_GROUPS, primaryExportButtonLabel, readFormats, saveFormats } from './exports.js';
@@ -44,13 +44,18 @@ export class ExportForm {
     this.render();
   }
 
+  optionsFor(chosen) {
+    const options = {};
+    for (const id of chosen) {
+      const fields = this.options.get(id);
+      if (fields) options[id] = optionsOf(fields.manifest, fields.values);
+    }
+    return options;
+  }
+
   async save(chosen) {
     try {
-      const options = {};
-      for (const id of chosen) {
-        const fields = this.options.get(id);
-        if (fields) options[id] = optionsOf(fields.manifest, fields.values);
-      }
+      const options = this.optionsFor(chosen);
       if (Object.keys(options).length) await setPluginOptions(options);
       saveFormats([...this.selectedFormats]);
       return chosen;

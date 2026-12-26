@@ -26,6 +26,29 @@ globalThis.chrome = {
 };
 await import('../extension/background.js');
 
+test('erasing an active download ends the export and releases both listeners', async () => {
+  const listeners = new Set();
+  const event = () => ({
+    addListener(listener) { listeners.add(listener); },
+    removeListener(listener) { listeners.delete(listener); },
+  });
+  const started = Promise.withResolvers();
+  globalThis.chrome.downloads = {
+    download: async () => 7,
+    search: async () => {
+      started.resolve();
+      return [{ state: 'in_progress' }];
+    },
+    onChanged: event(), onErased: event(),
+  };
+  const result = new Promise(resolve => onMessage({ to: 'background', command: 'download', filename: 'one.epub' }, {}, resolve));
+  await started.promise;
+  assert.equal(listeners.size, 2);
+  for (const listener of listeners) listener(7);
+  assert.match((await result).error, /Download was removed/);
+  assert.equal(listeners.size, 0);
+});
+
 test('failed snapshots preserve watch history and schedule another check', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   const unavailable = { errorMessage: 'Library unavailable', books: [], refetches: {} };

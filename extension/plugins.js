@@ -2,22 +2,17 @@ import { engine } from './messages.js';
 import { OTHER_GROUP } from './exports.js';
 import { checkManifest } from './plugin-manifest.js';
 import { fetchAsset, providedPlugins } from './plugin-repository.js';
-
-const PLUGINS = 'plugins';
-
-const SHIPPED_OFF = 'pluginsOff';
-
-const OPTIONS = 'pluginOptions';
+import { PLUGINS, SHIPPED_OFF, OPTIONS, optionsSet, readPluginSettings } from './plugin-storage.js';
 
 export const ASSETS = 'plugin-assets';
 
 let shipped = null;
 
-async function shippedPlugins() {
+async function shippedPlugins(describe = (source, library) => engine('readPlugin', { source, library })) {
   const provided = await providedPlugins();
   if (shipped?.provided !== provided) {
     const plugins = Promise.all(provided.plugins.map(async ({ source, library }) => (
-      { ...await engine('readPlugin', { source, library }), source, library, shipped: true }
+      { ...await describe(source, library), source, library, shipped: true }
     ))).catch((error) => {
       if (shipped?.plugins === plugins) {
         shipped = null;
@@ -39,14 +34,9 @@ async function shippedOff() {
   return off;
 }
 
-async function optionsSet() {
-  const { [OPTIONS]: options = {} } = await chrome.storage.local.get(OPTIONS);
-  return options;
-}
-
-export async function readPlugins() {
+export async function readPlugins({ describe, settings } = {}) {
   const [{ [PLUGINS]: added = [], [SHIPPED_OFF]: off = [], [OPTIONS]: options = {} }, shipped] = await Promise.all([
-    chrome.storage.local.get([PLUGINS, SHIPPED_OFF, OPTIONS]), shippedPlugins(),
+    settings ?? readPluginSettings(), shippedPlugins(describe),
   ]);
   const replaced = new Set(added.filter((plugin) => plugin.enabled).map((plugin) => plugin.metadata.id));
   const listed = (plugin) => {
@@ -69,12 +59,8 @@ export async function readPlugins() {
   ];
 }
 
-export async function enabledPlugins() {
-  return (await readPlugins()).filter((plugin) => plugin.enabled).sort((one, other) => one.place - other.place);
-}
-
-export async function setPluginOptions(options) {
-  await chrome.storage.local.set({ [OPTIONS]: { ...await optionsSet(), ...options } });
+export async function enabledPlugins(context) {
+  return (await readPlugins(context)).filter((plugin) => plugin.enabled).sort((one, other) => one.place - other.place);
 }
 
 export async function resetPluginOptions() {

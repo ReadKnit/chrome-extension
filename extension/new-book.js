@@ -44,6 +44,17 @@ export class NewBook {
     return checkedSitemap(this.entries, this.excluded);
   }
 
+  restore(selection) {
+    this.page = selection.page;
+    this.entries = selection.entries;
+    this.ownId = selection.ownId;
+    this.excluded = new Set(selection.excluded);
+    this.arranged = selection.arranged;
+    this.selectNew = selection.selectNew;
+    this.followInternalLinks = selection.followInternalLinks;
+    for (const entry of everyEntry(this.entries)) entryIds = Math.max(entryIds, entry.id);
+  }
+
   open(page) {
     if (this.page?.url === page.url) {
       this.page = page;
@@ -242,7 +253,7 @@ export class NewBook {
 
   fetchPages(choice) {
     const pages = this.sitemap;
-    if (!this.page || !pages.length) return;
+    if (!this.page || !pages.length) throw new Error('Select at least one page before downloading.');
     const [first] = pages;
     const name = first.title || (first.url === this.page.url && this.page.title) || new URL(first.url).host;
     const source = this.source(pages);
@@ -257,7 +268,9 @@ export class NewBook {
       if (!this.excluded.has(url)) pageCount++;
     }
     return {
-      page: this.page && { url: this.page.url, title: this.page.title },
+      page: this.page && { url: this.page.url, title: this.page.title, faviconUrl: this.page.faviconUrl },
+      arranged: this.arranged,
+      selectNew: this.selectNew,
       entries: this.entries,
       ownId: this.ownId,
       excluded: [...this.excluded],
