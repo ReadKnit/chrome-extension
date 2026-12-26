@@ -19,17 +19,54 @@ const stopped = (reason) => (reason === 'USER_CANCELED'
 
 // The popup can close as soon as Apply is clicked. Keep storage access and
 // engine startup in the worker so the job can continue without its sender.
-async function submitPages(request) {
-  const { selection, choice, formats, options } = request;
+async function submitPages(request, choice) {
+  const { selection, formats, options } = request;
+  const job = { ...request, choice };
   if (formats) {
     const settings = await readPluginSettings();
     settings[OPTIONS] = { ...settings[OPTIONS], ...options };
-    request.settings = settings;
-    request.css = cssOf({ id: choice?.replacing, source: JSON.stringify({ address: selection.page.url }) }, await readPreferences());
+    job.settings = settings;
+    job.css = cssOf({ id: choice?.replacing, source: JSON.stringify({ address: selection.page.url }) }, await readPreferences());
   }
-  const matches = await engine('submitPages', request);
+  const matches = await engine('submitPages', job);
   if (!matches.length && options && Object.keys(options).length) await setPluginOptions(options);
-  return { matches };
+  return matches;
+}
+
+// Reopening the popup can race the original lookup. Keep the request in
+// session storage until the user answers, even if the service worker sleeps.
+const DUPLICATE = 'duplicate:';
+
+function duplicateDecision(tabId, message = {}) {
+  const key = DUPLICATE + tabId;
+  return navigator.locks.request(key, async () => {
+    let pending = (await chrome.storage.session.get(key))[key];
+    const clear = async () => {
+      await chrome.storage.session.remove(key);
+      await chrome.action.setBadgeText({ tabId, text: null }).catch(() => {});
+    };
+    const url = message.request?.selection.page.url ?? message.url;
+    if (pending && pending.request.selection.page.url !== url) {
+      await clear();
+      pending = null;
+    }
+    if (message.command === 'answerDuplicate') {
+      if (!pending || pending.decision.token !== message.token) {
+        throw new Error('This decision is no longer pending. Reopen ReadKnit to check the download.');
+      }
+      await clear();
+      if (message.choice) await submitPages(pending.request, message.choice);
+      return { ok: true };
+    }
+    if (pending) return pending.decision;
+    if (!message.request) return {};
+    const matches = await submitPages(message.request);
+    if (!matches.length) return {};
+    const decision = { token: crypto.randomUUID(), matches, exporting: !!message.request.formats };
+    await chrome.storage.session.set({ [key]: { request: message.request, decision } });
+    await chrome.action.setBadgeText({ tabId, text: '?' }).catch(() => {});
+    return decision;
+  });
 }
 
 async function download(url, filename) {
@@ -225,6 +262,7 @@ function showProgress(fraction) {
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await duplicateDecision(tabId);
   const running = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
   if (running.length) {
     chrome.runtime.sendMessage({ to: 'engine', command: 'closeSession', tabId }).catch(() => {});
@@ -259,7 +297,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       work = download(message.url, message.filename);
       break;
     case 'submitPages':
-      work = submitPages(message.request);
+      work = duplicateDecision(message.request.tabId, message);
+      break;
+    case 'pendingDuplicate':
+    case 'answerDuplicate':
+      work = duplicateDecision(message.tabId, message);
+      break;
+    case 'forgetDuplicates':
+      work = chrome.storage.session.get().then(async entries => {
+        for (const key of Object.keys(entries)) {
+          if (key.startsWith(DUPLICATE)) await duplicateDecision(Number(key.slice(DUPLICATE.length)));
+        }
+        return { ok: true };
+      });
       break;
     case 'checkPlugins':
       work = plugins(checkPlugins).then((record) => ({ record }));

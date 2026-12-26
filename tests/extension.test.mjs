@@ -6100,6 +6100,92 @@ if (process.env.READKNIT_TEST_RELEASE_CLI) test('installed CLI offers the tools 
   await assert.rejects(client.call('list_documents'));
 });
 
+test('Download As saves exactly once per Apply when the popup closes immediately with a running engine', async () => {
+  const tab = await tabShowing(base + '/book/toc.html?quick');
+  const library = await libraryPage();
+  const engineId = () => library.evaluate(async () =>
+    (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] }))[0]?.documentId);
+  const downloads = () => library.evaluate(() => chrome.downloads.search({}));
+  const first = await popupOver(tab);
+  const running = await engineId();
+  assert.ok(running);
+  for (let count = 1; count <= 5; count++) {
+    const popup = count === 1 ? first : await popupOver(tab);
+    await scanned(popup);
+    await popup.getByRole('button', { name: 'Download As', exact: true }).click();
+    await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+    await (await thisPageAlone(popup)).click();
+    await popup.close();
+    await waitUntil(async () => (await downloads()).filter(item => item.state === 'complete').length >= count,
+      'completed EPUB ' + count);
+    assert.equal(await engineId(), running);
+    assert.equal((await downloads()).length, count);
+  }
+  const files = await downloads();
+  assert.equal(new Set(files.map(item => item.filename)).size, 5);
+  for (const item of files) assert.ok(unzipped(readFileSync(item.filename)).has('META-INF/container.xml'));
+  assert.equal(await library.locator('.book-row').count(), 0);
+});
+
+test('Both restores a pending duplicate decision after popup closure without silently exporting or replacing', async () => {
+  const url = base + '/book/toc.html?pending';
+  const original = await seedPage(url, { links: [base + CRAWLED_PAGES[0]] });
+  const tab = await tabShowing(url);
+  const library = await libraryPage();
+  const books = () => library.evaluate(async () => (await (await import('./messages.js')).engine('state')).books);
+  const chapters = id => library.evaluate(async id =>
+    (await (await import('./messages.js')).engine('outline', { id })).sections.map(section => section.source_url), id);
+  const downloads = () => library.evaluate(() => chrome.downloads.search({}));
+  const originalPages = await chapters(original);
+  const pending = popup => popup.locator('dialog.duplicate');
+  const submit = async popup => {
+    await scanned(popup);
+    await popup.getByRole('button', { name: 'Both', exact: true }).click();
+    await popup.locator('.popup-formats').getByLabel(/^EPUB/).waitFor();
+    await (await thisPageAlone(popup)).click();
+    await popup.close();
+  };
+  await submit(await popupOver(tab));
+  const reopened = await popupOver(tab);
+  await pending(reopened).waitFor({ timeout: 8000 });
+  const badge = () => library.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({ url });
+    return chrome.action.getBadgeText({ tabId: tab.id });
+  }, url);
+  assert.equal(await badge(), '?');
+  assert.deepEqual(await downloads(), []);
+  assert.deepEqual(await chapters(original), originalPages);
+  await pending(reopened).getByRole('button', { name: 'Cancel' }).click();
+  await reopened.close();
+
+  const fresh = await popupOver(tab);
+  await scanned(fresh);
+  await applyTo(fresh, 1).waitFor();
+  assert.equal(await pending(fresh).count(), 0);
+  assert.notEqual(await badge(), '?');
+  assert.equal((await books()).length, 1);
+  assert.deepEqual(await downloads(), []);
+  await submit(fresh);
+  const again = await popupOver(tab);
+  await pending(again).waitFor({ timeout: 8000 });
+  await again.close();
+  await library.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'stopEngine' }));
+  const decide = await popupOver(tab);
+  await pending(decide).getByRole('button', { name: 'Create new' }).click();
+  await decide.close();
+  await waitUntil(async () => (await downloads()).some(item => item.state === 'complete'), 'one completed download');
+  await waitUntil(async () => (await books()).length === 2, 'a second copy in the library');
+  const last = await popupOver(tab);
+  await last.getByText(/Saved to Downloads: .*\.epub/).first().waitFor();
+  assert.equal(await pending(last).count(), 0);
+  const files = await downloads();
+  assert.equal(files.length, 1);
+  assert.ok(unzipped(readFileSync(files[0].filename)).has('META-INF/container.xml'));
+  assert.deepEqual(await chapters(original), originalPages);
+  const copy = (await books()).find(book => book.id !== original);
+  assert.deepEqual(await chapters(copy.id), [url]);
+});
+
 test('duplicate URLs let the reader cancel, merge, replace or save another copy', async () => {
   const url = base + '/book/toc.html?duplicate';
   const original = await seedPage(url, { links: [base + CRAWLED_PAGES[0]] });

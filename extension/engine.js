@@ -19,14 +19,20 @@ function sessionOf(tabId) {
 
 async function submitPages({ tabId, selection, choice, formats, settings, css, exportOnly }) {
   await read;
-  const book = sessionOf(tabId);
-  if (!book.page) book.restore(selection);
-  if (book.page.url !== selection.page.url) {
+  const session = sessionOf(tabId);
+  if (!session.page) session.restore(selection);
+  if (session.page.url !== selection.page.url) {
     throw new Error('The page selection changed. Reopen ReadKnit and choose the pages again.');
   }
-  if (!exportOnly && !choice) {
+  // A new scan may have finished since Apply. Use only the submitted pages.
+  const book = new NewBook(store);
+  book.restore(selection);
+  if (!exportOnly && (!choice || choice.replacing != null)) {
     const matches = await book.matchingBooks();
-    if (matches.length) return matches;
+    if (!choice && matches.length) return matches;
+    if (choice && !matches.some(match => match.id === choice.replacing)) {
+      throw new Error('The saved book changed. Check your library and try again.');
+    }
   }
   const job = { ...choice, exportOnly };
   if (formats) {
