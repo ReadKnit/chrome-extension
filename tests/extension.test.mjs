@@ -650,6 +650,30 @@ test('Debugging simulates new pages in multiple books without changing watched s
   }
 });
 
+async function checkMcpSetupCommands(page, settings) {
+  const commands = settings.locator('code.command');
+  assert.deepEqual(await commands.allTextContents(), [
+    'brew tap readknit/tap\nbrew trust --formula readknit/tap/rknit\nbrew install readknit/tap/rknit',
+    'cargo install rknit',
+    `rknit share --extension ${id}`,
+  ]);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => { window.copiedCommand = text; };
+  });
+  const checkCopy = async (i) => {
+    const button = settings.locator('.command-row button').nth(i);
+    const icon = await button.innerHTML();
+    await button.click();
+    assert.equal(await page.evaluate(() => window.copiedCommand), await commands.nth(i).textContent());
+    assert.equal(await button.innerHTML(), icon);
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), '');
+  };
+  await checkCopy(0);
+  await checkCopy(1);
+  await checkCopy(2);
+  return checkCopy;
+}
+
 test('MCP setup follows the host platform and keeps browser-only users out of native setup', async () => {
   const page = await libraryPage();
   for (const [os, platform] of [['linux', 'Linux'], ['mac', 'macOS'], ['win', null]]) {
@@ -659,6 +683,7 @@ test('MCP setup follows the host platform and keeps browser-only users out of na
       await settings.getByRole('heading', { name: 'Connect Chrome to ReadKnit' }).waitFor();
       assert.equal(await share.count(), 0);
       assert.equal(await settings.locator('.mcp-steps > li').count(), 3);
+      await checkMcpSetupCommands(page, settings);
     } else {
       await settings.getByText(/supported on macOS and Linux/).waitFor();
       assert.equal(await share.count(), 0);
@@ -4863,27 +4888,14 @@ test('MCP only reads on demand, keeps browser books and preferences, and disconn
   await page.evaluate((bookId) => chrome.storage.local.set({ bookPreferences: { [bookId]: { css: 'p { color: teal; }' } } }), styled.id);
 
   let { settings, share } = await mcpSettings(page);
-  const commands = settings.locator('code.command');
   const picker = settings.locator('.mcp-picker');
   const master = settings.getByLabel('Select all books', { exact: true });
   assert.equal(await settings.getByRole('radio').count(), 0);
   assert.equal(await picker.count(), 0);
   assert.equal(await share.count(), 0);
-  assert.deepEqual(await commands.allTextContents(), ['cargo install rknit', `rknit share --extension ${id}`]);
-  await page.evaluate(() => {
-    navigator.clipboard.writeText = async (text) => { window.copiedCommand = text; };
-  });
-  const checkCopy = async (i) => {
-    const button = settings.locator('.command-row button').nth(i);
-    const icon = await button.innerHTML();
-    await button.click();
-    assert.equal(await page.evaluate(() => window.copiedCommand), await commands.nth(i).textContent());
-    assert.equal(await button.innerHTML(), icon);
-    assert.equal(await page.evaluate(() => window.getSelection().toString()), '');
-  };
+  const commands = settings.locator('code.command');
+  const checkCopy = await checkMcpSetupCommands(page, settings);
   await screenshot(page, 'settings-mcp-setup');
-  await checkCopy(0);
-  await checkCopy(1);
   const retry = settings.getByRole('button', { name: 'Check again' });
   await retry.click();
   await settings.getByRole('alert').waitFor();

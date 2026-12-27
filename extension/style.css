@@ -1081,6 +1081,7 @@ ul.plugin-approvals select, ul.plugin-approvals input { width: 100%; }
 .mcp-steps > li::before { content: counter(step); display: grid; place-items: center; height: 24px; border-radius: 50%; color: var(--on-selected); background: var(--selected); font-size: 12px; font-weight: 600; }
 .mcp-steps > li:not(:last-child)::after { content: ""; position: absolute; left: 11px; top: 29px; bottom: -13px; width: 1px; background: var(--line); }
 .mcp-steps h3:first-of-type { margin: 2px 0 6px; }
+.mcp-setup code.command { white-space: pre-wrap; }
 .mcp-steps .primary { margin-top: 6px; }
 .command-row { position: relative; display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .command-row code { flex: 1; min-width: 0; font: 12px/1.5 var(--mono); user-select: text; overflow-wrap: anywhere; }

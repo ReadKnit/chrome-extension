@@ -40,7 +40,25 @@ Right-click a book and choose **Export Selection**. Pick any combination of ten 
 
 Browse the [export plugins](https://github.com/ReadKnit/js-plugins) or load a custom format like the [AsciiDoc example](examples/asciidoc.js) in **Settings → Plugins**.
 
-On macOS and Linux, **Settings → MCP** lets you choose which books an AI assistant can access through [rknit](https://github.com/ReadKnit/rknit).
+## Connect an AI assistant
+
+On macOS and Linux, choose either [Homebrew](https://github.com/ReadKnit/homebrew-tap) or Cargo to install the `rknit` CLI and MCP server.
+
+**Homebrew**
+
+```bash
+brew tap readknit/tap
+brew trust --formula readknit/tap/rknit
+brew install readknit/tap/rknit
+```
+
+Skip the trust command if your version of Homebrew doesn’t support it. To update, run `brew upgrade rknit`.
+
+**Cargo**
+
+With Rust and a C compiler installed, run `cargo install rknit`.
+
+Open **Settings → MCP** and copy the registration command for your extension ID. Check the connection, then choose which books to share with your assistant. See the [CLI guide](https://github.com/ReadKnit/rknit) for more details.
 
 ---
 
