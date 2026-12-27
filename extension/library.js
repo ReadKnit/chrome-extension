@@ -651,14 +651,14 @@ class LibraryPage {
       SEPARATOR,
       ...(book ? [{ label: 'Go to Source', icon: BAR_ICONS.link, act: () => chrome.tabs.create({ url: source.address }), disabled: !source, title: source?.address ?? 'This book has no saved source URL' }] : []),
       {
-        label: 'Sync with Source', icon: BAR_ICONS.refetch,
+        label: 'Refresh from Source', icon: BAR_ICONS.refetch,
         act: () => this.refetch(books),
         disabled: this.deleting || missing || busy,
         title: missing ? `“${missing.title}” has no saved source URL`
-          : busy ? `“${busy.title}” is already downloading` : `Sync the content by refetching their source links`,
+          : busy ? `“${busy.title}” is already downloading` : 'Download the latest content from the original source',
       },
       ...(book ? [
-        { label: 'Updates Notifications', icon: ICONS.watch, act: () => editBookWatch(book) },
+        { label: 'New Page Alerts', icon: ICONS.watch, act: () => editBookWatch(book) },
         { label: 'Advanced CSS Styling', icon: ICONS.css, act: () => editBookCss(book) },
       ] : []),
       SEPARATOR,
@@ -790,7 +790,7 @@ class LibraryPage {
       this.state.errorMessage || (this.state.books.length && !place?.welcome) ? [
         h('h1', {}, 'Library'),
         this.state.errorMessage ? h('p.error', { role: 'alert' }, this.state.errorMessage)
-          : h('p.meta', {}, 'Select a book from the sidebar to read, edit, download again, or export it.'),
+          : h('p.meta', {}, 'Select a book from the sidebar to read, edit, refresh, or export it.'),
       ] : this.welcome()));
 
     this.refreshSidebar({ navigating: true });

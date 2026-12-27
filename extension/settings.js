@@ -796,7 +796,7 @@ export async function editBookWatch(book) {
   });
 
   const { done, show } = sheet('sheet',
-    h('h2.sheet-title', {}, 'Watch for New Pages'),
+    h('h2.sheet-title', {}, 'New Page Alerts'),
     h('p.meta', {}, hasSource
       ? `${book.title}: checks ${sourceOf(book).address} for new pages once the interval has elapsed since the last download or check.`
       : `${book.title} has no saved source URL, so it cannot be watched for new pages.`),

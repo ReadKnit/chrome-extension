@@ -30,7 +30,7 @@ Turn on **Rearrange** at the bottom of the sidebar. Select related books, click 
 
 <p align="left"><img src="art/selection-actions.png" width="880" alt="Four books from a flat list now sit together in the Astronomy collection."></p>
 
-Following an ongoing series? Right-click its title and choose **Watch for New Pages**.
+Right-click a book and choose **Refresh from Source** to download the latest content. Choose **New Page Alerts** to set how often ReadKnit checks for new pages.
 
 ## Export and share
 

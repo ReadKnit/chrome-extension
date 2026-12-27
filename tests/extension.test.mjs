@@ -546,11 +546,11 @@ test('popup on a new tab, Chrome Extensions and the Web Store offers relevant ac
   const article = await tabShowing(base + '/drawing.html');
   const popup = await context.newPage();
   watched(popup, 'popup');
-  // Loading popup.html in a test tab doesn't issue a toolbar click's activeTab grant.
+  // Chrome may omit the URL for a protected tab. Exercise both cases.
   await popup.addInitScript(() => {
     const get = chrome.tabs.get.bind(chrome.tabs);
     chrome.tabs.get = async (id) => id === 0
-      ? { id, url: new URLSearchParams(location.search).get('source') } : get(id);
+      ? { id, url: new URLSearchParams(location.search).get('source') || undefined } : get(id);
   });
   const show = (source) => popup.goto(`chrome-extension://${id}/popup.html?tab=0&source=${encodeURIComponent(source)}`);
   await show('chrome://extensions/');
@@ -560,6 +560,8 @@ test('popup on a new tab, Chrome Extensions and the Web Store offers relevant ac
   await popup.locator('.tab-choices button', { hasText: article.url() }).waitFor();
   assert.equal(await popup.getByText('Read a sample →').count(), 0);
   await show('chrome://newtab/');
+  await popup.getByText('Read a sample →').waitFor();
+  await show('');
   await popup.getByText('Read a sample →').waitFor();
   const surface = popup.locator('.popup-surface');
   assert.equal(await surface.locator('.popup-header, .popup-body, .fetches').count(), 3);
@@ -1389,7 +1391,7 @@ test('temporarily unavailable image is recorded as missing and recovered via Ret
 
 async function refetchBook(book) {
   await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Download Again' }).click();
+  await book.getByRole('menuitem', { name: 'Refresh from Source' }).click();
 }
 
 test('Refetch re-crawls a TOC book in place while keeping excluded pages out', async () => {
@@ -3146,9 +3148,8 @@ test('clicking outside Settings or per-book dialogs discards unsaved edits while
   const sheet = book.locator('dialog.sheet');
   const typed = (field) => [(locator) => locator.fill(field), (locator) => locator.inputValue()];
   const dialogs = [
-    ['Details…', sheet.getByLabel('Title', { exact: true }), ...typed('Not Kept')],
-    ['Custom CSS…', sheet.getByRole('textbox', { name: 'Custom CSS' }), ...typed('h1 { color: red; }')],
-    ['Watch for New Pages…', sheet.getByRole('radio', { name: 'Never', exact: true }), (locator) => locator.check(), (locator) => locator.isChecked()],
+    ['Advanced CSS Styling', sheet.getByRole('textbox', { name: 'Custom CSS' }), ...typed('h1 { color: red; }')],
+    ['New Page Alerts', sheet.getByRole('radio', { name: 'Never', exact: true }), (locator) => locator.check(), (locator) => locator.isChecked()],
   ];
   for (const [item, field, change, read] of dialogs) {
     const open = async () => {
@@ -3172,16 +3173,22 @@ test('renaming and deleting a book updates the library persistently across reloa
   await seedPage(base + '/book/ch04-03-windows.html');
   const book = await openBook('The Window Type');
   const books = await book.locator('#sidebar .book-row').count();
-  await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Details…' }).click();
-  await book.getByLabel('Title', { exact: true }).fill('Windows over a Tally');
-  await screenshot(book, 'details');
-  await book.getByRole('button', { name: 'Save', exact: true }).click();
+  const title = book.locator('#sidebar .book-row.selected .book-title');
+  const field = book.getByLabel('Title', { exact: true });
+  const original = await title.textContent();
+  await title.dblclick();
+  await field.fill('Not Kept');
+  await field.press('Escape');
+  assert.equal(await title.textContent(), original);
+  await title.dblclick();
+  await field.fill('Windows over a Tally');
+  await screenshot(book, 'rename-book');
+  await field.press('Enter');
   await book.locator('#sidebar .book-row.selected', { hasText: 'Windows over a Tally' }).waitFor();
   await book.locator('.book-toolbar .book-name', { hasText: 'Windows over a Tally' }).waitFor();
   book.once('dialog', (dialog) => dialog.accept());
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Custom CSS…' }).waitFor();
+  await book.getByRole('menuitem', { name: 'Advanced CSS Styling' }).waitFor();
   await screenshot(book, 'preview-menu');
   await book.getByRole('menuitem', { name: 'Delete Selection' }).click();
   await book.waitForFunction((count) => document.querySelectorAll('#sidebar .book-row').length === count, books - 1);
@@ -3450,17 +3457,15 @@ test('batch-selecting books via Cmd/Shift-click, arrows or Select All exports th
   assert.ok(several >= 2, 'the library has books to select');
   const foot = sidebar.locator('.library-foot');
   assert.equal(await foot.getByRole('group', { name: 'Sort books' }).getByRole('button').count(), 2);
-  const selection = foot.locator('.selected-count');
   const exportBooks = book.getByRole('menuitem', { name: 'Export Selection' });
   const picked = sidebar.locator('.book-row.picked');
   const list = sidebar.locator('.book-list');
   const before = await list.boundingBox();
   await book.emulateMedia({ colorScheme: 'dark' });
-  assert.ok(await selection.isHidden());
   await screenshot(foot, 'footer-empty');
   await rows.first().click({ modifiers: ['ControlOrMeta'] });
   assert.equal(await picked.count(), 1);
-  assert.equal(await selection.textContent(), '1 selected');
+  assert.equal(await foot.locator('.selected-count').count(), 0);
   await screenshot(foot, 'footer-partial');
   assert.deepEqual(await list.boundingBox(), before);
   await book.keyboard.press('Shift+ArrowDown');
@@ -3482,7 +3487,6 @@ test('batch-selecting books via Cmd/Shift-click, arrows or Select All exports th
   assert.equal(await picked.count(), 1);
   await book.keyboard.press('ControlOrMeta+a');
   assert.equal(await picked.count(), several);
-  assert.equal(await selection.textContent(), `${several} selected`);
   await screenshot(foot, 'footer-all');
   await book.emulateMedia({ colorScheme: null });
   await screenshot(book, 'selection');
@@ -3498,7 +3502,7 @@ test('batch-selecting books via Cmd/Shift-click, arrows or Select All exports th
   assert.equal(await picked.count(), 2);
   const titles = await sidebar.locator('.book-row.picked').evaluateAll((all) => all.map((row) => row.title));
 
-  await selection.click();
+  await picked.first().click({ button: 'right' });
   await exportBooks.click();
   const sheet = book.locator('dialog.export-sheet');
   await sheet.getByText('Export 2 Books').waitFor();
@@ -3512,13 +3516,12 @@ test('batch-selecting books via Cmd/Shift-click, arrows or Select All exports th
   assert.equal(files.size, titles.length);
   assert.ok([...files.keys()].every((name) => name.endsWith('.epub')), [...files.keys()].join(', '));
   assert.equal(await sidebar.locator('.book-row.picked').count(), 0);
-  assert.ok(await selection.isHidden());
   await told.getByRole('button', { name: 'Dismiss' }).click();
   await told.waitFor({ state: 'detached' });
 
   await rows.nth(shown).hover();
   await rows.nth(shown).click({ modifiers: ['ControlOrMeta'] });
-  await selection.click();
+  await picked.first().click({ button: 'right' });
   await exportBooks.click();
   await sheet.getByRole('button', { name: 'Export EPUB' }).waitFor();
   const single = await exportedFrom(sheet, /Saved to Downloads: .*\.epub/);
@@ -3577,7 +3580,7 @@ test('row and keyboard deletion confirm the target and preserve unselected books
   await confirmDelete('Meta+Delete', true);
   await second.waitFor({ state: 'detached' });
   await third.waitFor({ state: 'detached' });
-  assert.ok(await book.locator('.selected-count').isHidden());
+  assert.equal(await book.locator('#sidebar .book-row[aria-selected="true"]').count(), 0);
   await book.reload();
   await rows.nth(original.length - 1).waitFor();
   assert.deepEqual(await ids(), original);
@@ -3590,7 +3593,7 @@ test('book context menu matches on sidebar rows and previews, opens source, expo
   const row = book.locator(`#sidebar [data-book="${methodBookId}"]`);
   const methodTitle = await row.getAttribute('title');
   const menu = book.getByRole('menu', { name: 'Book' });
-  const items = ['Export Selection', 'New Collection with Selection', 'Go to Source', 'Download Again', 'Details…', 'Watch for New Pages…', 'Custom CSS…', 'Delete Selection'];
+  const items = ['Export Selection', 'Move to New Collection', 'Go to Source', 'Refresh from Source', 'New Page Alerts', 'Advanced CSS Styling', 'Delete Selection'];
   await book.frameLocator('iframe.preview').locator('p').first().click({ button: 'right' });
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), items);
   await book.keyboard.press('Escape');
@@ -3647,7 +3650,7 @@ test('site CSS styles all books from that site and per-book Custom CSS overrides
   await titleColored(book, 'rgb(1, 2, 3)');
 
   await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Custom CSS…' }).click();
+  await book.getByRole('menuitem', { name: 'Advanced CSS Styling' }).click();
   const sheet = book.locator('dialog.sheet', { hasText: 'Custom CSS' });
   assert.match(await sheet.getByRole('textbox', { name: 'Custom CSS' }).getAttribute('placeholder'), /site CSS configured for 127\.0\.0\.1 in Settings/);
   await sheet.getByRole('textbox', { name: 'Custom CSS' }).fill('h1.title_head { color: rgb(4, 5, 6); }');
@@ -3681,8 +3684,8 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   await settings.getByRole('button', { name: 'Unmute 127.0.0.1' }).waitFor();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await row.click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
-  const sheet = book.locator('dialog.sheet', { hasText: 'Watch for New Pages' });
+  await book.getByRole('menuitem', { name: 'New Page Alerts' }).click();
+  const sheet = book.locator('dialog.sheet', { hasText: 'New Page Alerts' });
   assert.ok(await sheet.getByRole('radio', { name: 'Use default: never (127.0.0.1 is muted)' }).isChecked());
   await sheet.getByText('No check is scheduled.').waitFor();
 
@@ -3702,7 +3705,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
 
   feedEntries.push({ title: 'Reader', path: '/book/reader.html' });
   await row.click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
+  await book.getByRole('menuitem', { name: 'New Page Alerts' }).click();
   const checkNow = sheet.getByRole('button', { name: 'Check Now' });
   await book.evaluate(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
@@ -3777,7 +3780,7 @@ test('source watching respects muted sites, custom intervals, manual Check Now, 
   assert.equal(left.error, `The site's robots.txt asks programs not to fetch ${base}/book/news.html?watched: it is checked only when you ask`);
   assert.equal(timesAsked('/book/feed.xml'), listed);
   await row.click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Watch for New Pages…' }).click();
+  await book.getByRole('menuitem', { name: 'New Page Alerts' }).click();
   await sheet.getByText(/^Last checked .*: check failed \(The site's robots\.txt asks programs not to fetch .*: it is checked only when you ask\)\.$/).waitFor();
   await sheet.getByRole('button', { name: 'Check Now' }).click();
   await sheet.getByText(/^Last checked .*: no new pages\.$/).waitFor({ timeout: 30_000 });
@@ -5513,7 +5516,7 @@ test('rich chapter preview typesets math, highlights code and reversibly sorts d
 async function createCollection(row, name) {
   const page = row.page();
   await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'New Collection with Selection' }).click();
+  await page.getByRole('menuitem', { name: 'Move to New Collection' }).click();
   const field = page.getByRole('textbox', { name: 'Collection name' });
   await field.waitFor();
   const box = await field.boundingBox();
@@ -5735,7 +5738,7 @@ test('move selected books together and refetch the selection from the sidebar me
   const order = () => members.evaluateAll((all) => all.map((el) => el.dataset.book));
   for (const id of [last, first]) await row(id).click({ modifiers: ['ControlOrMeta'] });
   await page.getByRole('button', { name: 'Rearrange' }).click();
-  await page.getByRole('button', { name: 'New Collection with Selection' }).click();
+  await page.getByRole('button', { name: 'Move to New Collection' }).click();
   const field = page.getByLabel('Collection name');
   await field.fill('Together');
   await field.press('Enter');
@@ -5790,8 +5793,8 @@ test('move selected books together and refetch the selection from the sidebar me
   await screenshot(page.locator('#sidebar'), 'bulk-rearrange');
   await row(first).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: '2 selected books' });
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export Selection', 'Move to New Collection', 'Move To', 'Sync with Source', 'Delete Selection']);
-  await menu.getByRole('menuitem', { name: 'Sync with Source' }).click();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Export Selection', 'Move to New Collection', 'Move To', 'Refresh from Source', 'Delete Selection']);
+  await menu.getByRole('menuitem', { name: 'Refresh from Source' }).click();
   const refetches = await waitUntil(async () => {
     const tasks = await page.evaluate(async () => (await chrome.runtime.sendMessage({ to: 'engine', command: 'state' })).value.refetches);
     return [first, last].every(id => tasks[id]?.first === undefined && tasks[id]?.fetch.state === 'done') && tasks;
@@ -5930,6 +5933,22 @@ const readerSteps = ['[aria-label="Settings"]', '[aria-label="Reading Tools"]', 
   '[aria-label="Reading mode"]', '.chapter-pager', '.chapters-button', '.quick-key', '.book-row', '.rearrange', '.sort-buttons'];
 
 async function checkTourPlacement(page) {
+  const tip = page.locator('.tour [role="status"]');
+  const text = await tip.innerText();
+  assert.ok(text.trim());
+  assert.doesNotMatch(text, /^\s*\d+\s*\/\s*\d+/);
+  const aligned = await tip.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const bounds = element.getBoundingClientRect();
+    const lines = new Map();
+    for (const rect of range.getClientRects()) {
+      if (rect.width && !lines.has(rect.top)) lines.set(rect.top, rect.left);
+      if (rect.right > bounds.right + 1) return false;
+    }
+    return [...lines.values()].every(left => Math.abs(left - bounds.left) < 1);
+  });
+  assert.ok(aligned, text);
   const blocked = await page.locator('.tour, .tour button, .tour-target').evaluateAll(elements => elements.flatMap(el => {
     const box = el.getBoundingClientRect();
     const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -6057,10 +6076,9 @@ test('guided tour follows the popup, reader and collections without changing boo
     return edge;
   });
   assert.ok(right <= 400, `Tour extends to ${right}px after resizing to 400px`);
-  for (const [i, control] of readerSteps.entries()) {
+  for (const control of readerSteps) {
     await page.locator(control + '.tour-target').waitFor();
     await checkTourPlacement(page);
-    assert.equal(await page.locator('.tour .meta').textContent(), (i + 1) + '/' + readerSteps.length);
     await next.click();
   }
   await page.locator('.tour-toast button').click();
@@ -6097,7 +6115,6 @@ test('reader tour arrows expose the real controls beside the tip without startin
     const target = page.locator(readerSteps[index] + '.tour-target');
     await target.waitFor();
     await checkTourPlacement(page);
-    assert.equal(await page.locator('.tour .meta').textContent(), (index + 1) + '/' + readerSteps.length);
     const [rect, tip] = await target.evaluate(el => [
       el.getBoundingClientRect().toJSON(), document.querySelector('.tour').getBoundingClientRect().toJSON(),
     ]);
@@ -6166,8 +6183,8 @@ test('single-chapter tour skips the pager and follows keyboard selection through
   await page.keyboard.press('ArrowRight');
   await page.locator('.tour-next:focus').waitFor();
   await page.locator('.rearrange.tour-target').click();
-  await page.locator('.selected-count.tour-target').waitFor();
-  assert.equal(await page.locator('.tour .meta').textContent(), steps.length + '/' + steps.length);
+  await page.locator('.sort-buttons.tour-target').waitFor();
+  assert.equal(await next.getAttribute('aria-label'), 'Finish tour');
   await page.keyboard.press('Escape');
   await page.locator('.sort-buttons.tour-target').waitFor();
   assert.equal(await page.locator('.book-row.picked').count(), 0);

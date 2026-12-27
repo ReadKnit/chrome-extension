@@ -24,7 +24,6 @@
     "type": "module"
   },
   "permissions": [
-    "activeTab",
     "alarms",
     "scripting",
     "downloads",

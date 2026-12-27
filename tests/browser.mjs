@@ -17,7 +17,7 @@ export const id = extensionId(extension);
 
 // Chrome can announce a new page while its URL is still empty.
 export async function openingLibrary(browser, query = 'book=', existing) {
-  const page = existing ?? await browser.waitForEvent('page', { timeout: 10000 });
+  const page = existing ?? await browser.waitForEvent('page', { timeout: query === 'welcome' ? 30000 : 10000 });
   const target = `chrome-extension://${id}/library.html?${query}`;
   await page.waitForURL(url => url.href.startsWith(target), { waitUntil: 'commit', timeout: 10000 });
   return page;

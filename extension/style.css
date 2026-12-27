@@ -1139,7 +1139,7 @@ body:has(dialog[open], .reading-tools:popover-open, .contents.expanded) .tour-la
 }
 .tour { width: min(232px, 100vw - 16px); animation: tour-arrive .24s ease-out; }
 @keyframes tour-arrive { from { opacity: .55; box-shadow: 0 1px 4px #0002; } }
-.tour .meta { font-size: 11.5px; margin-right: 7px; font-variant-numeric: tabular-nums; }
+.tour [role="status"] { text-align: start; text-wrap: pretty; }
 .tour::before {
   content: ""; position: absolute; width: 9px; height: 9px; background: inherit;
   border: inherit; border-width: 1px 0 0 1px;

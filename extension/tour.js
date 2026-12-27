@@ -194,7 +194,7 @@ function tour(name, steps, onClose) {
     });
     const last = index === steps.length - 1;
     fill(card,
-      h('div', { role: 'status' }, h('span.meta', (index + 1) + '/' + steps.length), ' ', step().text),
+      h('div', { role: 'status' }, step().text),
       h('div.tour-actions', button('tour-skip', 'Dismiss tour', cross, dismiss), h('span.spacer'),
         index ? button('tour-prev', 'Back', arrow, () => advance(-1)) : null,
         button('tour-next', last ? 'Finish tour' : 'Next', last ? ICONS.check : arrow, () => advance(1))));
@@ -292,30 +292,28 @@ function startReader(book) {
   tour('reader', [
     {
       target: () => book.settingsButton, accept: clicked,
-      text: 'Content, MCP and plugins configurations',
+      text: 'Manage content, MCP, and plugins in Settings.',
     },
     {
       target: () => book.toolsButton, panel: book.tools.element,
-      text: 'Reading text typeface, layout, and color themes',
+      text: 'Adjust the font, layout, and color theme.',
     },
     {
       target: () => book.speakButton, accept: clicked,
-      text: 'Listen and chose the reading voice and speed',
+      text: 'Listen to the book and adjust the voice and speed.',
     },
     {
       target: () => book.modeButtons, accept: clickedButton,
-      text: 'Chose between continuous scrolling or one chapter at a time',
+      text: 'Scroll continuously or read one chapter at a time.',
     },
-    ...(book.pager.element.hidden ? [] : [
-      {
+    ...(book.pager.element.hidden ? [] : [{
       target: () => book.pager.element, accept: clickedButton,
-      text: 'Move between chapters from the arrows below.' +
+      text: 'Use the arrows to change chapters.' +
         (mac ? ' Hold ⌘ to see shortcuts.' : ''),
-    }
-    ]),
+    }]),
     {
       target: () => book.chaptersButton, panel: book.contents,
-      text: 'Use this button to see and navigate through the full table of content',
+      text: 'Open the table of contents to jump to a chapter.',
       leave: delta => {
         if (delta > 0 && page.folded) {
           page.fold(false, { remember: false });
@@ -325,19 +323,19 @@ function startReader(book) {
     },
     {
       target: () => page.quickKey, accept: clicked,
-      text: `Search your library or press ${mac ? '⌘K' : 'Ctrl+K'} for quick open and recently visited content`,
+      text: `Press ${mac ? '⌘K' : 'Ctrl+K'} to search your library or reopen a recent page.`,
     },
     {
       target: row, bookRow: true, accept: clicked,
-      text: `Navigate the library with ↑ or ↓ keys, Enter to open, hold Shift, ${mac ? '⌘' : 'Ctrl'}-click, or press ${mac ? '⌘A' : 'Ctrl+A'} for multi-selection. Right-click for actions.`,
+      text: `Use ↑ and ↓ to move, then Enter to open a book. Shift-click a range or ${mac ? '⌘' : 'Ctrl'}-click individual books. Press ${mac ? '⌘A' : 'Ctrl+A'} to select all. Right-click for actions.`,
     },
     {
       target: () => page.rearrange, accept: clicked,
-      text: 'Toggle the library rearrange mode for easier content organization',
+      text: 'Turn on Rearrange to reorder books or create a collection.',
     },
     {
       target: () => page.sortButtons, accept: clickedButton,
-      text: 'Library sort options by recency or alphabetically'
+      text: 'Sort books by date added or title.'
     },
   ], () => page.finishTour());
 }
@@ -362,7 +360,7 @@ export function collectionTour(page, name) {
       return rows.find(row => page.collectionOf(Number(row.dataset.book)) !== name) ?? rows[0];
     },
     after: row => row,
-    text: 'Drag a book onto a collection to add it. Right-click the collection for more actions or double-click its name to rename it.',
+    text: 'Drag a book into a collection. Double-click the collection name to rename it, or right-click for more actions.',
     demo: (layer, row) => demonstrateDrag(layer, row, heading, () => active?.advance(1)),
   }]);
 }
