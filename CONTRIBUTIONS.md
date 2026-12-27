@@ -50,6 +50,13 @@ Choose one source per build.
 
 ## Work on export plugins
 
+The extension supplies `readknit/*` modules from `extension/plugin-library/`.
+Edit shared helpers here and run `npm run plugins` to regenerate reader assets.
+Plugin updates download exporter scripts only. Changes to helpers ship with the extension.
+Local builds use working scripts so you can test drafts. The public installer
+restores the approved Git blob for any exporter with pending edits. Release
+packaging checks each script against its own entry in the plugin index.
+
 The installer uses a sibling `js-plugins` checkout when present. Run
 `npm run plugins` after editing it. To try a custom exporter, load the
 [AsciiDoc example](examples/asciidoc.js) under **Settings → Plugins**.

@@ -8,11 +8,11 @@ export const ASSETS = 'plugin-assets';
 
 let shipped = null;
 
-async function shippedPlugins(describe = (source, library) => engine('readPlugin', { source, library })) {
+async function shippedPlugins(describe = (source) => engine('readPlugin', { source })) {
   const provided = await providedPlugins();
   if (shipped?.provided !== provided) {
-    const plugins = Promise.all(provided.plugins.map(async ({ source, library }) => (
-      { ...await describe(source, library), source, library, shipped: true }
+    const plugins = Promise.all(provided.plugins.map(async ({ source }) => (
+      { ...await describe(source), source, shipped: true }
     ))).catch((error) => {
       if (shipped?.plugins === plugins) {
         shipped = null;

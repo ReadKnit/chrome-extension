@@ -2,7 +2,7 @@ import { VERSION, later, requiresNewerExtension } from './plugin-version.js';
 
 const REPOSITORY = {
   head: 'https://api.github.com/repos/ReadKnit/js-plugins/commits/main',
-  trees: 'https://api.github.com/repos/ReadKnit/js-plugins/git/trees',
+  blobs: 'https://api.github.com/repos/ReadKnit/js-plugins/git/blobs',
   files: 'https://raw.githubusercontent.com/ReadKnit/js-plugins',
 };
 
@@ -16,28 +16,22 @@ const NAME = /^[a-z][a-z0-9-]*$/;
 
 function indexOf(text) {
   const index = JSON.parse(text);
-  if (typeof index?.version !== 'string' || !VERSION.test(index.version)) {
-    throw new Error('The plugin index is missing a valid version');
+  if (!Array.isArray(index.plugins) || !index.plugins.every(name => typeof name === 'string' && NAME.test(name))) {
+    throw new Error('The plugin index has an invalid plugins list');
   }
-  const changes = index.changes;
-  if (!Array.isArray(changes) || !changes.every((entry) => typeof entry?.version === 'string' && VERSION.test(entry.version)
-    && Array.isArray(entry.changes) && entry.changes.every((line) => typeof line === 'string'))) {
-    throw new Error('The plugin index has an invalid changes list');
-  }
-  for (const list of ['plugins', 'library']) {
-    if (!Array.isArray(index?.[list]) || !index[list].every((name) => typeof name === 'string' && NAME.test(name))) {
-      throw new Error(`The plugin index has an invalid ${list} list`);
+  for (const [id, release] of Object.entries(index.releases ?? {})) {
+    if (!index.plugins.includes(id) || !VERSION.test(release?.version) ||
+        !/^[a-f0-9]{40}$/.test(release.blob) || typeof release.notes !== 'string') {
+      throw new Error(`Invalid release for ${id}`);
     }
   }
   return index;
 }
 
-async function scriptsOf(index, read) {
-  const [plugins, library] = await Promise.all([
-    Promise.all(index.plugins.map(async (id) => ({ id, source: await read(`${id}.js`) }))),
-    Promise.all(index.library.map(async (name) => [`readknit/${name}`, await read(`library/${name}.js`)])),
-  ]);
-  return { plugins, library: Object.fromEntries(library) };
+function scriptsOf(index, read) {
+  return Promise.all(index.plugins.map(async id => ({
+    id, source: await read(`${id}.js`), version: index.releases?.[id]?.version,
+  })));
 }
 
 async function updateFolder(create = false) {
@@ -79,7 +73,7 @@ async function shipped() {
     return response.text();
   };
   const index = indexOf(await read(INDEX));
-  return { revision: null, version: index.version, ...await scriptsOf(index, read) };
+  return { revision: null, plugins: await scriptsOf(index, read) };
 }
 
 async function kept(revision) {
@@ -89,7 +83,7 @@ async function kept(revision) {
   }
   const read = (path) => textIn(folder, path);
   const index = indexOf(await read(INDEX));
-  return { revision, version: index.version, ...await scriptsOf(index, read) };
+  return { revision, plugins: await scriptsOf(index, read) };
 }
 
 async function installedPlugins(revision) {
@@ -97,15 +91,17 @@ async function installedPlugins(revision) {
   if (!revision) return bundled;
   const saved = await kept(revision).catch(() => null);
   if (!saved) return bundled;
-  if (!later(bundled.version, saved.version)) return saved;
-
-  // An extension upgrade can overtake the saved collection. Retain individual
-  // updates that are still newer, along with their matching helper scripts.
   const plugins = new Map(bundled.plugins.map(plugin => [plugin.id, plugin]));
-  for (const plugin of saved.plugins) {
-    if (plugin.release && later(plugin.release, bundled.version)) plugins.set(plugin.id, plugin);
+  for (const { id, source, version } of saved.plugins) {
+    // Legacy snapshots recorded the collection number in "release". Read
+    // the individual metadata literal without running a downloaded script.
+    const installed = version ?? /^  version: "([0-9.]+)",$/m.exec(source)?.[1];
+    const current = plugins.get(id);
+    if (current && VERSION.test(installed) && (!current.version || later(installed, current.version))) {
+      plugins.set(id, { id, source, version: installed });
+    }
   }
-  return { ...bundled, revision, plugins: [...plugins.values()] };
+  return { revision, plugins: [...plugins.values()] };
 }
 
 let read = null;
@@ -152,29 +148,11 @@ async function blobId(source) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function repositoryFiles(repository, revision) {
-  const { tree, truncated } = JSON.parse(await textAt(`${repository.trees}/${revision}?recursive=1`));
-  if (truncated || !Array.isArray(tree)) throw new Error('Incomplete plugin file list');
-  return new Map(tree.map(({ path, sha }) => [path, sha]));
-}
-
-// Track each format's script and literal shared imports, including nested imports.
-// An unrelated release should not revive a dismissed update.
-async function changesFor(id, plugin, library, files) {
-  const changes = [];
-  const seen = new Set();
-  async function compare(path, source) {
-    if (seen.has(path)) return;
-    seen.add(path);
-    const sha = files.get(path);
-    if (!source || sha !== await blobId(source)) changes.push(`${path}:${sha}`);
-    if (!source) return;
-    for (const [, name] of source.matchAll(/require\s*\(\s*['"]readknit\/([a-z0-9-]+)['"]/g)) {
-      await compare(`library/${name}.js`, library[`readknit/${name}`]);
-    }
-  }
-  await compare(`${id}.js`, plugin?.source);
-  return changes.join(',');
+function offered(index, installed, id) {
+  const release = index.releases?.[id];
+  const current = installed.plugins.find(plugin => plugin.id === id);
+  if (!current || !release || requiresNewerExtension(release['min-extension-version'])) return null;
+  return !current.version || later(release.version, current.version) ? release : null;
 }
 
 export async function checkPlugins(repository = REPOSITORY) {
@@ -185,23 +163,16 @@ export async function checkPlugins(repository = REPOSITORY) {
   const index = indexOf(await textAt(`${repository.files}/${revision}/${INDEX}`));
   if (requiresNewerExtension(index['min-extension-version'])) return null;
   const installed = await providedPlugins();
-  if (!later(index.version, installed.version)) return null;
-
-  const files = await repositoryFiles(repository, revision);
-  const updates = {};
+  const releases = {};
   for (const id of index.plugins) {
-    const plugin = installed.plugins.find((each) => each.id === id);
-    if (!files.has(`${id}.js`)) throw new Error(`Missing ${id}.js in the plugin repository`);
-    if (plugin?.release && !later(index.version, plugin.release)) continue;
-    const change = await changesFor(id, plugin, plugin?.library ?? installed.library, files);
-    if (change) updates[id] = change;
+    const release = offered(index, installed, id);
+    if (release) releases[id] = release;
   }
-  const ids = Object.keys(updates);
-  if (!ids.length) return null;
-  return { revision, version: index.version, ids, updates, changes: index.changes.filter((entry) => later(entry.version, installed.version)) };
+  const ids = Object.keys(releases);
+  return ids.length ? { revision, ids, releases } : null;
 }
 
-export async function updatePlugins(readPlugin, revision, repository = REPOSITORY, ids, complete) {
+export async function updatePlugins(readPlugin, revision, repository = REPOSITORY, ids) {
   if (!/^[0-9a-f]{7,64}$/.test(revision)) {
     throw new Error('No plugin repository commit hash was specified');
   }
@@ -212,39 +183,30 @@ export async function updatePlugins(readPlugin, revision, repository = REPOSITOR
   }
   if (!ids?.length || !ids.every((id) => index.plugins.includes(id))) throw new Error('Invalid plugin selection');
   const installed = await providedPlugins();
-  const { plugins, library } = await scriptsOf({ ...index, plugins: ids }, download);
-  for (const { id, source } of plugins) {
+  const merged = new Map(installed.plugins.map(plugin => [plugin.id, plugin]));
+  for (const id of ids) {
+    const release = offered(index, installed, id);
+    if (!release) throw new Error(`No compatible newer release for ${id}`);
+    const source = await textAt(`${repository.blobs}/${release.blob}`, { Accept: 'application/vnd.github.raw+json' });
+    if (await blobId(source) !== release.blob) throw new Error(`Unexpected file for ${id}`);
     let metadata;
     try {
-      ({ metadata } = await readPlugin(source, library));
+      ({ metadata } = await readPlugin(source));
     } catch (error) {
       throw new Error(`${id}.js is not a valid plugin: ${error.message}`);
     }
     if (metadata.id !== id) {
       throw new Error(`${id}.js declared mismatched plugin id "${metadata.id}"`);
     }
+    if (metadata.version !== release.version) throw new Error(`Unexpected version for ${id}`);
+    merged.set(id, { id, source, version: metadata.version });
   }
-  // Publish a single snapshot only after every selected plugin has passed validation.
-  // Partial installs keep the previous shared helpers for the remaining formats.
-  const merged = new Map(installed.plugins.map((plugin) => [plugin.id, plugin]));
-  for (const plugin of plugins) merged.set(plugin.id, { ...plugin, release: index.version, library });
-  const snapshot = {
-    version: complete ? index.version : installed.version,
-    library: complete ? library : installed.library,
-    plugins: [...merged.values()].map((plugin) => {
-      if (!complete || !index.plugins.includes(plugin.id)) return plugin;
-      return { id: plugin.id, source: plugin.source };
-    }),
-  };
+  // Publish atomically after every selected script passes validation.
+  const snapshot = { plugins: [...merged.values()] };
   const update = await updateFolder(true);
   const name = `snapshot-${crypto.randomUUID()}`;
   const folder = await update.getDirectoryHandle(name, { create: true });
   await writeIn(folder, 'plugins.json', JSON.stringify(snapshot));
   await writeIn(update, CURRENT, name);
   if (installed.revision) await update.removeEntry(installed.revision, { recursive: true }).catch(() => {});
-  return snapshot.version;
-}
-
-export async function forgetUpdate() {
-  await (await navigator.storage.getDirectory()).removeEntry(UPDATE, { recursive: true }).catch(() => {});
 }

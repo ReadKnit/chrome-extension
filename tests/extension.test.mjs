@@ -56,7 +56,13 @@ const slower = new Map();
 const thrown = [];
 const watched = (page, name) => page.on('pageerror', (error) => thrown.push(`${name}: ${error.message}`));
 
-const pluginsRepository = { revision: '', changed: (path, text) => text };
+const pluginsRepository = { revision: '', releases: {}, blobs: new Map() };
+function publishPlugin(id, version, notes, source) {
+  const blob = createHash('sha1').update(`blob ${Buffer.byteLength(source)}\0${source}`).digest('hex');
+  pluginsRepository.blobs.set(blob, source);
+  pluginsRepository.releases[id] = { version, notes, blob };
+  return blob;
+}
 const robots = { text: null };
 const episodeNotes = Promise.withResolvers();
 const refusal = { pattern: null, status: 403, retryAfter: null, left: Infinity, at: [], then: null };
@@ -149,21 +155,15 @@ function serve() {
       answer(200, 'text/plain', `${pluginsRepository.revision}\n`);
       return;
     }
-    if (path === `/js-plugins/trees/${pluginsRepository.revision}`) {
-      const read = (file) => pluginsRepository.changed(file, readFileSync(resolve(extension, 'plugins', file), 'utf8'));
-      const { plugins, library } = JSON.parse(read('index.json'));
-      const files = [...plugins.map((id) => `${id}.js`), ...library.map((id) => `library/${id}.js`)];
-      const tree = files.map((path) => {
-        const text = read(path);
-        const sha = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
-        return { path, sha };
-      });
-      answer(200, MEDIA_TYPES.json, JSON.stringify({ tree }));
+    if (path === `/js-plugins/files/${pluginsRepository.revision}/index.json`) {
+      const index = JSON.parse(readFileSync(resolve(extension, 'plugins/index.json')));
+      Object.assign(index.releases, pluginsRepository.releases);
+      answer(200, MEDIA_TYPES.json, JSON.stringify(index));
       return;
     }
-    if (path.startsWith(`/js-plugins/files/${pluginsRepository.revision}/`)) {
-      const file = path.slice(`/js-plugins/files/${pluginsRepository.revision}/`.length);
-      answer(200, 'text/plain', pluginsRepository.changed(file, readFileSync(resolve(here, '../extension/plugins', file), 'utf8')));
+    if (path.startsWith('/js-plugins/blobs/')) {
+      const source = pluginsRepository.blobs.get(path.split('/').pop());
+      answer(source ? 200 : 404, 'text/plain', source ?? 'missing');
       return;
     }
     if (path === '/old-chapter') {
@@ -4075,8 +4075,6 @@ async function iconsOf(settings, name) {
   return format.locator('img.export-format-icon').count();
 }
 
-const shippedPluginsVersion = () => JSON.parse(readFileSync(resolve(extension, 'plugins/index.json'), 'utf8')).version;
-
 const shippedPluginVersion = (pluginId) => readFileSync(resolve(extension, 'plugins', `${pluginId}.js`), 'utf8')
   .match(/version:\s*["']([^"']+)["']/)?.[1];
 
@@ -4089,7 +4087,7 @@ test('built-in plugins export all ten formats with CSS/cover/chunk options, bund
   const book = await openHandbook();
   await book.evaluate(() => chrome.storage.local.remove('plugins'));
   await book.locator('#sidebar .book-row.selected').click({ button: 'right' });
-  await book.getByRole('menuitem', { name: 'Custom CSS…' }).click();
+  await book.getByRole('menuitem', { name: 'Advanced CSS Styling' }).click();
   const sheet = book.locator('dialog.sheet', { hasText: 'Custom CSS' });
   await sheet.getByRole('textbox', { name: 'Custom CSS' }).fill('p { line-height: 1.7; }');
   await sheet.getByRole('button', { name: 'Save' }).click();
@@ -4441,19 +4439,18 @@ test('upgrades replace stale exporter snapshots and retain newer individual upda
       await file.close();
     }
     const snapshot = await folder.getDirectoryHandle('snapshot-test', { create: true });
-    const newer = { id: 'markdown', source: 'new', release: '99.0.0', library: { helper: 'new' } };
+    const newer = { id: 'markdown', source: '  version: "99.0.0",', version: '99.0.0' };
     await write(snapshot, 'plugins.json', JSON.stringify({
-      version: '0.0.0', library: {}, plugins: [{ id: 'epub', source: 'old' }, newer],
+      version: '0.0.0', library: {}, plugins: [{ id: 'epub', source: '  version: "0.0.1",' }, { id: newer.id, source: newer.source, release: '0.0.7', library: { helper: 'old' } }],
     }));
     await write(folder, 'current', 'snapshot-test');
     const active = await providedPlugins();
     return {
-      version: active.version === bundled.version,
-      scripts: JSON.stringify(active.library) === JSON.stringify(bundled.library),
+      scripts: !('library' in active),
       plugins: JSON.stringify(active.plugins) === JSON.stringify(bundled.plugins.map(p => p.id === newer.id ? newer : p)),
     };
   });
-  assert.deepEqual(result, { version: true, scripts: true, plugins: true });
+  assert.deepEqual(result, { scripts: true, plugins: true });
 });
 
 test('Debugging simulates plugin updates in one Library tab without changing installed plugins', async () => {
@@ -4541,23 +4538,18 @@ test('Debugging simulates plugin updates in one Library tab without changing ins
 test('checks for built-in plugin updates, badges Settings, applies opt-in updates, and rejects invalid update commits', async () => {
   const book = await openHandbook();
   await book.evaluate((source) => chrome.storage.local.set({ pluginsRepository: source }),
-    { head: `${base}/js-plugins/head`, trees: `${base}/js-plugins/trees`, files: `${base}/js-plugins/files` });
-  const versioned = (version, changes, jsonl) => (path, text) => {
-    if (path === 'index.json') {
-      const index = JSON.parse(text);
-      return JSON.stringify({ ...index, version, changes: [...changes, ...index.changes] });
-    }
-    return path === 'jsonl.js' ? jsonl(text) : text;
+    { head: `${base}/js-plugins/head`, blobs: `${base}/js-plugins/blobs`, files: `${base}/js-plugins/files` });
+  const publish = (id, version, notes = 'Fix export') => {
+    const source = readFileSync(resolve(extension, 'plugins', id + '.js'), 'utf8');
+    return publishPlugin(id, version, notes, source.replace(`version: "${shippedPluginVersion(id)}"`, `version: "${version}"`));
   };
-  const baseVersion = shippedPluginsVersion();
-  const nextVersion = bumpPatch(baseVersion, 1);
-  const brokenVersion = bumpPatch(baseVersion, 3);
+  const nextVersion = '9.9.9';
+  const brokenVersion = '9.9.10';
   const jsonlVersion = shippedPluginVersion('jsonl');
   const settingsButton = book.getByRole('button', { name: 'Settings', exact: true });
   try {
     pluginsRepository.revision = 'a1'.repeat(20);
-    pluginsRepository.changed = versioned(nextVersion, [{ version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
-      (text) => text.replace(`version: "${jsonlVersion}"`, 'version: "9.9.9"'));
+    publish('jsonl', nextVersion, 'Sections JSONL numbers its records');
     let settings = await pluginSettings(book);
     await settings.locator('.plugin-name', { hasText: `Sections JSONL (.jsonl) ${jsonlVersion}` }).waitFor();
     const tab = settings.getByRole('tab', { name: 'Plugins', exact: true });
@@ -4598,49 +4590,43 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
     await addedPlugins(settings, 0);
 
     pluginsRepository.revision = 'a2'.repeat(20);
-    const multiVersion = bumpPatch(baseVersion, 2);
-    const previous = pluginsRepository.changed;
-    pluginsRepository.changed = (file, text) => {
-      if (file === 'index.json') return JSON.stringify({ ...JSON.parse(text), version: multiVersion });
-      if (file === 'library/html.js') return text + '\n// Shared HTML update';
-      if (['epub.js', 'html.js', 'markdown.js', 'chunks.js'].includes(file)) {
-        return text.replace(`version: "${shippedPluginVersion(file.slice(0, -3))}"`, 'version: "8.8.8"');
-      }
-      return previous(file, text);
-    };
+    const epubBlob = publish('epub', '8.8.8');
+    const htmlBlob = publish('html', '8.8.8');
+    publish('markdown', '8.8.8');
+    publish('chunks', '8.8.8');
     const check = settings.getByRole('button', { name: 'Check for Updates' });
     await check.click();
-    // The unchanged JSONL script also depends on the updated HTML helper.
-    await settings.getByText('5 updates available').waitFor();
-    assert.equal(timesAsked(`/js-plugins/files/${pluginsRepository.revision}/epub.js`), 0);
+    // The collection version did not change. Only four exporters advanced.
+    await settings.getByText('4 updates available').waitFor();
+    assert.equal(timesAsked(`/js-plugins/blobs/${epubBlob}`), 0);
     const epub = settings.locator('li.plugin', { hasText: 'EPUB (.epub)' });
     await epub.getByRole('button', { name: /^Update EPUB/ }).waitFor();
     await screenshot(book, 'inline-updates');
     await epub.getByRole('button', { name: /^Update EPUB/ }).click();
-    await epub.getByText('8.8.8').waitFor();
-    const formats = await book.evaluate(async () => {
-      const { providedPlugins } = await import('./plugin-repository.js');
-      const { plugins, library } = await providedPlugins();
-      return plugins.filter((plugin) => (plugin.library ?? library)['readknit/html'].includes('Shared HTML update'))
-        .map((plugin) => plugin.id);
+    await epub.getByText('8.8.8', { exact: true }).waitFor();
+    const snapshot = await book.evaluate(async () => {
+      const { revisionInUse, UPDATE } = await import('./plugin-repository.js');
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(UPDATE);
+      const saved = await root.getDirectoryHandle(await revisionInUse());
+      const handle = await saved.getFileHandle('plugins.json');
+      return JSON.parse(await (await handle.getFile()).text());
     });
-    assert.deepEqual(formats, ['epub']);
-    assert.equal(timesAsked(`/js-plugins/files/${pluginsRepository.revision}/html.js`), 0);
+    assert.ok(!('library' in snapshot));
+    assert.ok(snapshot.plugins.every(plugin => !('library' in plugin)));
+    assert.equal(timesAsked(`/js-plugins/blobs/${epubBlob}`), 1);
+    assert.equal(timesAsked(`/js-plugins/blobs/${htmlBlob}`), 0);
     const chunks = settings.locator('li.plugin', { hasText: 'Embedding Chunks' });
     await tab.locator('.notice-count').waitFor({ state: 'hidden' });
     pluginsRepository.revision = 'a3'.repeat(20);
     await check.click();
-    await settings.getByText('4 updates available').waitFor();
+    await settings.getByText('3 updates available').waitFor();
     assert.equal(await settings.locator('.plugin-version', { hasText: '8.8.8' }).count(), 1);
     await settings.getByRole('button', { name: 'Update all' }).click();
     await settings.getByText('Up to date', { exact: true }).waitFor();
-    await chunks.getByText('8.8.8').waitFor();
+    await chunks.getByText('8.8.8', { exact: true }).waitFor();
 
     pluginsRepository.revision = 'b2'.repeat(20);
-    const multiple = pluginsRepository.changed;
-    const broken = versioned(brokenVersion, [{ version: brokenVersion, changes: ['Broken'] }, { version: nextVersion, changes: ['Sections JSONL numbers its records'] }],
-      () => 'module.exports = {};');
-    pluginsRepository.changed = (file, text) => broken(file, multiple(file, text));
+    publishPlugin('jsonl', brokenVersion, 'Broken', 'module.exports = {};');
     await settings.getByRole('tab', { name: 'Content Updates' }).click();
     await book.evaluate(() => chrome.runtime.sendMessage({ to: 'background', command: 'checkPlugins' }));
     await tab.getByText('1', { exact: true }).waitFor();
@@ -4662,9 +4648,9 @@ test('checks for built-in plugin updates, badges Settings, applies opt-in update
       await chrome.storage.local.remove(['pluginsRepository', 'pluginsUpdate']);
       await (await navigator.storage.getDirectory()).removeEntry('plugins-update', { recursive: true }).catch(() => {});
     });
-    await chooseOnly(await exportOptions(book), 'EPUB (.epub)');
-    await exportedFrom(book.locator('dialog.export-sheet'), /Saved to Downloads: .*\.epub/);
   }
+  await chooseOnly(await exportOptions(book), 'EPUB (.epub)');
+  await exportedFrom(book.locator('dialog.export-sheet'), /Saved to Downloads: .*\.epub/);
 });
 
 async function setEnabled(settings, name, enabled) {

@@ -8,7 +8,7 @@ import { coverPng, faviconPng } from './cover.js';
 import { exportFolder } from './exports.js';
 import { describedBy, renderingOf } from './plugin-host.js';
 import { checkManifest, optionsOf, tokenizersOf } from './plugin-manifest.js';
-import { UPDATE, checkPlugins, forgetUpdate, providedPlugins, updatePlugins } from './plugin-repository.js';
+import { UPDATE, checkPlugins, providedPlugins, updatePlugins } from './plugin-repository.js';
 import { ASSETS, assetsOf } from './plugins.js';
 import { saveArchive } from './zip.js';
 import { OPFS_DIR, TokenizerStore } from './tokenizers.js';
@@ -590,31 +590,27 @@ export class Store {
   }
 
   async countsWith(tokenizer) {
-    const { source, library } = (await providedPlugins()).plugins.find(({ id }) => id === 'chunks');
-    const { manifest } = await this.plugin(source, library);
+    const { source } = (await providedPlugins()).plugins.find(({ id }) => id === 'chunks');
+    const { manifest } = await this.plugin(source);
     const options = optionsOf(manifest);
     for (const name of tokenizersOf(manifest)) {
       options[name] = tokenizer;
     }
-    await renderingOf(source, EMPTY, {}, { css: '', cover: null, options }, library);
+    await renderingOf(source, EMPTY, {}, { css: '', cover: null, options });
   }
 
-  async plugin(source, library = null) {
-    const { metadata, chrome } = await describedBy(source, library);
+  async plugin(source) {
+    const { metadata, chrome } = await describedBy(source);
     return { metadata: await this.engine.call('checkPluginMetadata', [metadata]), manifest: checkManifest(chrome) };
   }
 
   async checkPlugins(repository) {
     const available = await checkPlugins(repository ?? undefined);
-    return { version: (await providedPlugins()).version, available };
+    return { available };
   }
 
-  updatePlugins(revision, repository, ids, complete) {
-    return updatePlugins((source, library) => this.plugin(source, library), revision, repository ?? undefined, ids, complete);
-  }
-
-  forgetPluginsUpdate() {
-    return forgetUpdate();
+  updatePlugins(revision, repository, ids) {
+    return updatePlugins((source) => this.plugin(source), revision, repository ?? undefined, ids);
   }
 
   async exportBooks(ids, css, plugins, signal) {
@@ -655,14 +651,14 @@ export class Store {
   async prepareExport(plugins, signal) {
     const formats = new Map();
     const tokenizers = new Map();
-    for (const { metadata, manifest, source, library, options: set } of plugins) {
+    for (const { metadata, manifest, source, options: set } of plugins) {
       const options = optionsOf(manifest, set);
       for (const name of tokenizersOf(manifest)) {
         const spec = options[name];
         if (!tokenizers.has(spec)) tokenizers.set(spec, await this.tokenizers.ensure(spec));
         options[name] = tokenizers.get(spec);
       }
-      formats.set(metadata.id, { name: metadata.name, source, library, options });
+      formats.set(metadata.id, { name: metadata.name, source, options });
     }
     const exports = await Promise.all(plugins.map(async (plugin) => ({
       metadata: plugin.metadata, assets: await assetsOf(plugin, signal), folder: exportFolder(plugin.group),
@@ -673,9 +669,9 @@ export class Store {
       signal?.throwIfAborted();
       const loader = {
         async render(plugin, document, assets) {
-          const { name, source, library, options } = formats.get(plugin);
+          const { name, source, options } = formats.get(plugin);
           try {
-            return await renderingOf(source, document, assets, { css, cover, options }, library, signal);
+            return await renderingOf(source, document, assets, { css, cover, options }, signal);
           } catch (error) {
             throw Object.assign(error, { message: `${name}: ${error.message}` });
           }

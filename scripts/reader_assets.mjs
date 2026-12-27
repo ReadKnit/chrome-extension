@@ -43,7 +43,7 @@ for (const [source, name] of [
 // Package only the shared CommonJS helpers as static browser modules.
 // Reader code never loads exporters or scripts installed through Settings.
 for (const name of ['document', 'html', 'reader']) {
-  const source = await readFile(`extension/plugins/library/${name}.js`, 'utf8');
+  const source = await readFile(`extension/plugin-library/${name}.js`, 'utf8');
   const imports = name === 'html' ? `import helpers from './document.js';
 function require(id) {
   if (id === 'readknit/document') return helpers;

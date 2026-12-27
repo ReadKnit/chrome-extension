@@ -38,7 +38,7 @@ async function submitPages({ tabId, selection, choice, formats, settings, css, e
   const job = { ...choice, exportOnly };
   if (formats) {
     const enabled = await exportStep(null, 'loading export formats', () =>
-      enabledPlugins({ settings, describe: (source, library) => store.plugin(source, library) }));
+      enabledPlugins({ settings, describe: (source) => store.plugin(source) }));
     job.plugins = enabled.filter(({ metadata }) => formats.includes(metadata.id));
     if (job.plugins.length !== formats.length) throw new Error('Export formats changed. Reopen ReadKnit to refresh.');
     job.css = css;
@@ -115,10 +115,9 @@ const commands = {
     if (store.errorMessage) throw new Error(store.errorMessage);
     return store.exportBooks(ids, css, plugins, signal);
   },
-  readPlugin: ({ source, library }) => store.plugin(source, library),
+  readPlugin: ({ source }) => store.plugin(source),
   checkPlugins: ({ repository }) => store.checkPlugins(repository),
-  updatePlugins: ({ revision, repository, ids, complete }) => store.updatePlugins(revision, repository, ids, complete),
-  forgetPluginsUpdate: () => store.forgetPluginsUpdate(),
+  updatePlugins: ({ revision, repository, ids }) => store.updatePlugins(revision, repository, ids),
   listTokenizers: () => store.listTokenizers(),
   pullTokenizer: ({ spec }) => store.pullTokenizer(spec),
   importTokenizer: ({ filename, text }) => store.importTokenizer({ filename, text }),

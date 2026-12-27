@@ -219,21 +219,18 @@ async function pluginSettings() {
   return { repository, last };
 }
 
-async function checkPlugins(fresh = false) {
+async function checkPlugins() {
   const { repository, last } = await pluginSettings();
   let record;
   try {
-    if (fresh) {
-      await engine('forgetPluginsUpdate');
-    }
     record = { checkedAt: now(), ...await engine('checkPlugins', { repository }) };
     const seen = last?.available?.seen ?? last?.available?.dismissed;
     if (record.available && seen) {
       record.available.seen = seen.filter((id) =>
-        record.available.ids.includes(id) && record.available.updates[id] === last.available.updates?.[id]);
+        record.available.ids.includes(id) && record.available.releases[id].blob === last.available.releases?.[id]?.blob);
     }
   } catch (error) {
-    record = { checkedAt: now(), version: last?.version ?? null, available: last?.available ?? null, error: `Update check failed: ${error.message}` };
+    record = { checkedAt: now(), available: last?.available?.releases ? last.available : null, error: `Update check failed: ${error.message}` };
   }
   await chrome.storage.local.set({ [PLUGINS_UPDATE]: record });
   return record;
@@ -254,8 +251,8 @@ async function changePlugins({ command, ids, revision }) {
     throw new Error('The available plugins changed. Check for updates again.');
   }
   const remaining = available.ids.filter((id) => !ids.includes(id));
-  const version = await engine('updatePlugins', { revision, repository, ids, complete: !remaining.length });
-  const record = { checkedAt: last.checkedAt, version, available: remaining.length ? { ...available, ids: remaining } : null };
+  await engine('updatePlugins', { revision, repository, ids });
+  const record = { checkedAt: last.checkedAt, available: remaining.length ? { ...available, ids: remaining } : null };
   await chrome.storage.local.set({ [PLUGINS_UPDATE]: record });
   return record;
 }
@@ -287,7 +284,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   }
   watch(watchSources);
   checkPluginsDaily();
-  plugins(() => checkPlugins(true));
+  plugins(checkPlugins);
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && PREFERENCE_KEYS.some((key) => key in changes)) {

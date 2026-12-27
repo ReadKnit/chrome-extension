@@ -1,4 +1,3 @@
-import { providedPlugins } from './plugin-repository.js';
 import { exportStep } from './export-job.js';
 
 const STARTING = 10_000;
@@ -42,8 +41,22 @@ function sandbox() {
   return frame;
 }
 
-async function ask(question, library = null, signal) {
-  const [window, scripts] = await Promise.all([sandbox(), library ?? providedPlugins().then((provided) => provided.library)]);
+let helpers;
+async function bundledLibrary() {
+  const names = ['document', 'html', 'markdown', 'pkb', 'reader'];
+  return Object.fromEntries(await Promise.all(names.map(async name => {
+    const response = await fetch(new URL(`./plugin-library/${name}.js`, import.meta.url));
+    if (!response.ok) throw new Error(`Missing bundled module readknit/${name}`);
+    return [`readknit/${name}`, await response.text()];
+  })));
+}
+
+async function ask(question, signal) {
+  helpers ??= bundledLibrary().catch(error => {
+    helpers = null;
+    throw error;
+  });
+  const [window, scripts] = await Promise.all([sandbox(), helpers]);
   const id = ++asked;
   try {
     // The sandbox has its own worker deadlines. Also bound a missing reply
@@ -57,7 +70,7 @@ async function ask(question, library = null, signal) {
   }
 }
 
-export const describedBy = (source, library = null) => ask({ ask: 'describe', source }, library);
+export const describedBy = (source) => ask({ ask: 'describe', source });
 
-export const renderingOf = (source, document, assets, extension, library = null, signal) =>
-  ask({ ask: 'render', source, document, assets, extension }, library, signal);
+export const renderingOf = (source, document, assets, extension, signal) =>
+  ask({ ask: 'render', source, document, assets, extension }, signal);

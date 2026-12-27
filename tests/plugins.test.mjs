@@ -75,11 +75,11 @@ function loaded(source, extension) {
 const libraryModules = new Map();
 function libraryModule(name) {
   const file = /^readknit\/([a-z]+)$/.exec(name)?.[1];
-  if (!file || !existsSync(new URL(`library/${file}.js`, plugins))) {
+  if (!file || !existsSync(new URL(`../plugin-library/${file}.js`, plugins))) {
     throw new Error(`Unknown ReadKnit plugin module ${JSON.stringify(name)}`);
   }
   if (!libraryModules.has(file)) {
-    libraryModules.set(file, loaded(readFileSync(new URL(`library/${file}.js`, plugins), 'utf8')));
+    libraryModules.set(file, loaded(readFileSync(new URL(`../plugin-library/${file}.js`, plugins), 'utf8')));
   }
   return libraryModules.get(file);
 }

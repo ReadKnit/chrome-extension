@@ -7,9 +7,8 @@ beside=../js-plugins
 
 install() {
   rm -rf "${into}"
-  mkdir -p "${into}/library"
+  mkdir -p "${into}"
   cp "$1"/index.json "$1"/*.js "${into}/"
-  cp "$1"/library/*.js "${into}/library/"
 }
 
 if [ "${1:-}" != "--latest" ] && [ -f "${beside}/index.json" ]; then

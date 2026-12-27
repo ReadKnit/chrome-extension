@@ -23,7 +23,10 @@ test('release records identify all inputs and reject stale, untracked or altered
   write('.gitignore', 'vendor/\ndist/\nextension/plugins/\nextension/engine/generated/\n');
   write('LICENSE', 'license');
   write('extension/manifest.json', '{"version":"1.2.3"}');
-  write('extension/plugins/index.json', '{"version":"2.0.1"}');
+  const blob = createHash('sha1').update('blob 6\0script').digest('hex');
+  const index = JSON.stringify({ plugins: ['html'], releases: { html: { version: '2.0.1', blob } } });
+  write('extension/plugins/index.json', index);
+  write('extension/plugins/html.js', 'script');
   for (const name of ['rknit_wasm.js', 'rknit_wasm_bg.wasm', 'THIRD-PARTY-LICENSES.md']) {
     write('extension/engine/generated/' + name, name);
   }
@@ -41,7 +44,7 @@ test('release records identify all inputs and reject stale, untracked or altered
   assert.equal(info.extension.commit, git('rev-parse', 'HEAD'));
   assert.equal(info.engine.commit, 'a'.repeat(40));
   assert.equal(info.plugins.commit, 'b'.repeat(40));
-  assert.equal(info.plugins.version, '2.0.1');
+  assert.equal(info.plugins.versions.html, '2.0.1');
   const original = read(zip);
   assert.equal(info.zipSha256, createHash('sha256').update(original).digest('hex'));
   assert.equal(pack('--verify', '--release').status, 0);
@@ -51,7 +54,12 @@ test('release records identify all inputs and reject stale, untracked or altered
   write('extension/plugins/index.json', '{"version":"2.0.2"}');
   assert.match(pack('--release').stderr, /Installed plugins changed/);
   assert.deepEqual(read(zip), original);
-  write('extension/plugins/index.json', '{"version":"2.0.1"}');
+  write('extension/plugins/index.json', index);
+  write('extension/plugins/html.js', 'draft');
+  rmSync(join(cwd, 'vendor/plugins.json'));
+  assert.match(pack('--release').stderr, /Unreleased plugin changes/);
+  write('extension/plugins/html.js', 'script');
+  execFileSync(process.execPath, ['scripts/build_info.mjs', 'plugins', '--commit', 'b'.repeat(40)], { cwd });
   write(zip, 'changed');
   assert.match(pack('--verify', '--release').stderr, /ZIP or build inputs changed/);
 });

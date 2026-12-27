@@ -398,10 +398,12 @@ function pluginsPane(signal) {
   const offer = (id, name) => {
     const { available, simulation } = pluginRecord;
     if (!available?.ids?.includes(id)) return null;
-    const version = simulation?.[id] ?? available.version;
-    const label = simulation ? `Simulated update · Version ${version}` : `Plugin collection · Release ${version}`;
+    const release = available.releases?.[id];
+    if (!simulation && !release) return null;
+    const version = simulation?.[id] ?? release.version;
+    const label = simulation ? `Simulated update · Version ${version}` : `${name} · Release ${version}`;
     const summary = simulation ? 'This preview only changes the displayed version.'
-      : available.changes.flatMap((entry) => entry.changes).slice(0, 2).join(' ') || 'A new release is available.';
+      : release.notes || 'A new release is available.';
     const url = `https://${PLUGINS_REPOSITORY}/blob/${simulation ? 'main' : available.revision}/index.json`;
     const button = h('button.plugin-update', {
       type: 'button', 'aria-label': `Update ${name}`, 'aria-description': `${label}. ${summary}`,

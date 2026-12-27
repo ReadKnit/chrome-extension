@@ -41,15 +41,42 @@ function installed(name) {
   return { ...stored, sha256: hash };
 }
 
+// A public checkout may include drafts. Restore the approved Git objects
+// for release builds and refuse to package any unpinned scripts.
+function releasedPlugins(restore = false) {
+  const { plugins, releases } = json('extension/plugins/index.json');
+  if (!plugins?.length || !releases) throw new Error('Missing approved plugin releases');
+  for (const id of plugins) {
+    const release = releases[id];
+    if (!/^[a-z][a-z0-9-]*$/.test(id) || !/^[a-f0-9]{40}$/.test(release?.blob)) {
+      throw new Error('Missing approved release for ' + id);
+    }
+    const path = join(paths.plugins, id + '.js');
+    const matches = data => createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex') === release.blob;
+    if (matches(readFileSync(path))) continue;
+    if (!restore) throw new Error('Unreleased plugin changes in ' + id);
+    const result = spawnSync('curl', ['--fail', '--silent', '--show-error', '--location',
+      '-H', 'Accept: application/vnd.github.raw+json',
+      'https://api.github.com/repos/ReadKnit/js-plugins/git/blobs/' + release.blob]);
+    if (result.status !== 0 || !matches(result.stdout)) throw new Error('Cannot restore approved ' + id);
+    writeFileSync(path, result.stdout);
+  }
+  for (const name of readdirSync(paths.plugins)) {
+    if (name.endsWith('.js') && !plugins.includes(name.slice(0, -3))) throw new Error('Unlisted exporter ' + name);
+  }
+}
+
 function build(zip, strict) {
+  const index = json('extension/plugins/index.json');
   const info = {
     version: json('extension/manifest.json').version,
     extension: { commit: checkout('.'), sha256: tree('extension'), licenseSha256: sha256('LICENSE') },
     engine: installed('engine'),
-    plugins: { ...installed('plugins'), version: json('extension/plugins/index.json').version },
+    plugins: { ...installed('plugins'), versions: Object.fromEntries(index.plugins.map(id => [id, index.releases?.[id]?.version ?? null])) },
     zipSha256: sha256(zip),
   };
   if (strict) {
+    releasedPlugins();
     for (const name of ['extension', 'engine', 'plugins']) {
       if (!revision(info[name].commit)) throw new Error('Missing clean ' + name + ' revision for release.');
     }
@@ -59,6 +86,7 @@ function build(zip, strict) {
 
 const [action, source, ref] = process.argv.slice(2);
 if (action === 'engine' || action === 'plugins') {
+  if (action === 'plugins' && source === '--commit') releasedPlugins(true);
   let record;
   if (source === '--public') {
     record = json(join(ref, 'release.json'));

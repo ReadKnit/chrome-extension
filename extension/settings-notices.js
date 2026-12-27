@@ -114,6 +114,8 @@ export function updateLibraryNotices(state) {
 function load(values) {
   if (PLUGINS_UPDATE in values) {
     realPlugins = values[PLUGINS_UPDATE] ?? {};
+    // A cached collection offer from an older extension has no individual pins.
+    if (realPlugins.available && !realPlugins.available.releases) realPlugins = {};
     if (!pluginRecord.simulation) {
       pluginRecord = realPlugins;
       refresh('plugins');
